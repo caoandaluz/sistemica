@@ -4,6 +4,9 @@ import * as XLSX from 'xlsx';
 import type { Banco } from '../main/db/abrir';
 import { comCopia, lerMarca, lerModelo, type Aba } from './modelo';
 
+export const FRASE_FORMULAS = 'São fórmulas sobre a aba Comentários: mudam se a aba for editada.';
+export const FRASE_ODS = 'Neste arquivo ods são números fixos, calculados na exportação: não mudam se a aba Comentários for editada.';
+
 function paraFolha(aba: Aba): XLSX.WorkSheet {
   const f: XLSX.WorkSheet = {};
   let maxC = 0;
@@ -27,6 +30,12 @@ function paraFolha(aba: Aba): XLSX.WorkSheet {
  */
 export async function exportarOds(banco: Banco, destino: string): Promise<void> {
   const abas = comCopia(banco, (copia) => lerModelo(copia, lerMarca(copia)));
+  // no ods, Contagens vai com números fixos: a "Leia primeiro" não pode dizer que são fórmulas
+  for (const aba of abas)
+    for (const linha of aba.linhas)
+      linha.forEach((v, i) => {
+        if (typeof v === 'string' && v.includes(FRASE_FORMULAS)) linha[i] = v.replace(FRASE_FORMULAS, FRASE_ODS);
+      });
   const wb = XLSX.utils.book_new();
   for (const aba of abas) XLSX.utils.book_append_sheet(wb, paraFolha(aba), aba.nome);
   const bytes = XLSX.write(wb, { bookType: 'ods', type: 'buffer' }) as Buffer;

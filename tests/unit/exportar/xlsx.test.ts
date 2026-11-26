@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, test } from 'vitest';
 import { abrirBanco, type Banco } from '../../../src/main/db/abrir';
 import { criarBancoDaOrigem } from '../../../src/main/db/criar';
 import { exportarCsv } from '../../../src/exportar/csv';
-import { exportarOds } from '../../../src/exportar/ods';
+import { exportarOds, FRASE_FORMULAS, FRASE_ODS } from '../../../src/exportar/ods';
 import { exportarXlsx } from '../../../src/exportar/xlsx';
 import { prepararProjeto } from '../../../src/origem/preparar';
 import { fixture, RAIZ_FICTICIO, VIDEO_TESTE } from '../origem/fixture';
@@ -222,6 +222,9 @@ describe('exportação (banco fictício)', () => {
     }
     expect(p.linhas('_sistemica')[0]).toEqual(['idProjeto', expect.any(String)]);
     expect(p.linhas('_sistemica')[1]).toEqual(['ultimoEvento', 1]);
+    const leia = p.linhas('Leia primeiro').flat().filter((v): v is string => typeof v === 'string').join('\n');
+    expect(leia).not.toContain(FRASE_FORMULAS);
+    expect(leia).toContain(FRASE_ODS);
   });
 
   test('csv com ponto e vírgula, BOM, aspas e quebra de linha entre aspas', async () => {
