@@ -13,5 +13,5 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["src/renderer/**/*", "src/preload/api.d.ts", "src/compartilhado/**/*", "src/origem/tipos.ts", "src/origem/texto.ts"]
+  "include": ["src/renderer/**/*", "src/preload/api.d.ts", "src/compartilhado/**/*", "src/origem/tipos.ts", "src/origem/texto.ts", "tests/unit/renderer/**/*"]
 }

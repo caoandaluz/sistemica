@@ -1,0 +1,79 @@
+import { useEffect, useState } from 'react';
+import { Info } from '../componentes/Info';
+import { Versao } from '../componentes/Versao';
+import { Voltar } from '../componentes/Voltar';
+import { lojaApp, mudarPreferencia } from '../estado/app';
+import { useLoja } from '../estado/loja';
+
+export function Configuracoes() {
+  const prefs = useLoja(lojaApp, (s) => s.preferencias);
+  const [nome, setNome] = useState(prefs?.nome ?? '');
+  useEffect(() => setNome(prefs?.nome ?? ''), [prefs?.nome]);
+  if (!prefs) return null;
+
+  const gravarNome = () => {
+    const limpo = nome.trim();
+    if (limpo && limpo !== prefs.nome) void mudarPreferencia('nome', limpo);
+    else setNome(prefs.nome);
+  };
+
+  return (
+    <section className="tela" aria-labelledby="titulo-config">
+      <div className="tela-topo">
+        <Voltar />
+      </div>
+      <h1 id="titulo-config">Configurações</h1>
+
+      <div className="campo">
+        <label htmlFor="cfg-nome">Seu nome</label>
+        <input
+          id="cfg-nome"
+          type="text"
+          value={nome}
+          onChange={(e) => setNome(e.target.value)}
+          onBlur={gravarNome}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        />
+        <Info texto="Aparece no histórico ao lado de cada mudança que você fizer." />
+      </div>
+
+      <div className="campo">
+        <label htmlFor="cfg-admin">
+          <input
+            id="cfg-admin"
+            type="checkbox"
+            checked={prefs.modoAdministrador}
+            onChange={(e) => void mudarPreferencia('modoAdministrador', e.target.checked)}
+          />{' '}
+          Modo administrador
+        </label>
+        <Info texto="Libera a edição de códigos (criar código e renomear categoria). Sem ele, o resto da revisão funciona normalmente." />
+      </div>
+
+      <fieldset className="campo">
+        <legend>Tamanho da letra</legend>
+        <label>
+          <input type="radio" name="fonte" checked={prefs.tamanhoFonte === 'normal'} onChange={() => void mudarPreferencia('tamanhoFonte', 'normal')} /> Normal
+        </label>
+        <label>
+          <input type="radio" name="fonte" checked={prefs.tamanhoFonte === 'grande'} onChange={() => void mudarPreferencia('tamanhoFonte', 'grande')} /> Grande
+        </label>
+      </fieldset>
+
+      <fieldset className="campo">
+        <legend>Aparência</legend>
+        <label>
+          <input type="radio" name="tema" checked={prefs.tema === 'claro'} onChange={() => void mudarPreferencia('tema', 'claro')} /> Claro
+        </label>
+        <label>
+          <input type="radio" name="tema" checked={prefs.tema === 'escuro'} onChange={() => void mudarPreferencia('tema', 'escuro')} /> Escuro
+        </label>
+      </fieldset>
+
+      <p className="suave">As demais configurações chegam na etapa 4.</p>
+      <p className="suave">
+        Versão <Versao />
+      </p>
+    </section>
+  );
+}
