@@ -1,6 +1,7 @@
 // Só para desenvolvimento e testes de unidade: nunca é o caminho de produção (ver api.ts).
 import type { PilhaEstado, Preferencias } from '../compartilhado/tipos';
 import type { ApiCasca, ProjetoInstalado, RespostaDesfazer } from './api';
+import { CODIGOS_SIMULADOS, fichaSimulada, LINHAS_SIMULADAS } from './dados-simulados';
 
 export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number; refazer: number } } {
   let prefs: Preferencias = {
@@ -39,6 +40,9 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
       listar: async () => [...projetos],
       abrir: async () => ({ somenteLeitura: false, videoDisponivel: { L: true, E: false } }),
     },
+    tabela: { obter: async () => LINHAS_SIMULADAS.map((l) => ({ ...l })) },
+    livro: { obter: async () => CODIGOS_SIMULADOS.map((c) => ({ ...c })) },
+    comentario: { obter: async (alvo) => fichaSimulada(alvo.video, alvo.id) },
     pilha: { obter: async () => pilha() },
     desfazer: async (): Promise<RespostaDesfazer> => {
       contadores.desfazer++;

@@ -1,4 +1,4 @@
-import type { Alvo, PilhaEstado, Preferencias } from '../compartilhado/tipos';
+import type { Alvo, CodigoInfo, Ficha, LinhaTabela, PilhaEstado, Preferencias } from '../compartilhado/tipos';
 
 export type ProjetoInstalado = { idProjeto: string; titulo: string; ultimaAbertura: string | null };
 export type RespostaAbrir =
@@ -25,6 +25,10 @@ export interface ApiCasca {
   pilha: { obter(): Promise<PilhaEstado> };
   desfazer(): Promise<RespostaDesfazer>;
   refazer(): Promise<RespostaDesfazer>;
+  /** Tabela mestre (Tarefa 7): o principal real traz os três; a tela se vira sem eles. */
+  tabela?: { obter(): Promise<LinhaTabela[]> };
+  livro?: { obter(): Promise<CodigoInfo[]> };
+  comentario?: { obter(alvo: Alvo): Promise<Ficha> };
 }
 
 let atual: ApiCasca | null = null;
