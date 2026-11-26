@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import { fluxosAbertos, registrarMidia } from './midia-registro';
+import { provaBanco } from './prova';
 import { faixasServidas, ligarRegistroDeFaixas, tratarPedido } from './protocolo';
 import { aplicarSeguranca, bloquearNavegacao, canceladas, opcoesJanela } from './seguranca';
 
@@ -73,6 +74,7 @@ if (!app.requestSingleInstanceLock()) {
     aplicarSeguranca(session.defaultSession, ORIGEM_DEV, TESTE);
     session.defaultSession.protocol.handle('sistemica', tratarPedido);
     canal('app.versao', () => app.getVersion());
+    canal('prova.banco', () => provaBanco());
     janela = criarJanela();
     janela.on('closed', () => (janela = null));
   });

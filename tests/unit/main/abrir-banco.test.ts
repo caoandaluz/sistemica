@@ -1,0 +1,119 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { beforeEach, expect, test } from 'vitest';
+import { abrirBanco, backupPara, copiaInstantanea, type Banco } from '../../../src/main/db/abrir';
+
+let base = '';
+const tmp = (rel: string) => join(base, rel);
+beforeEach(() => {
+  base = mkdtempSync(join(tmpdir(), 'sistemica-banco-'));
+});
+
+const novo = (): Banco => {
+  const b = abrirBanco(tmp("João D'Ávila/Área de Trabalho – teste/projeto.sqlite")); // Review Focus 2
+  b.exec("CREATE TABLE t (a TEXT NOT NULL); INSERT INTO t VALUES ('olá 🇧🇷 \"x\"')");
+  return b;
+};
+
+test('pragmas de durabilidade', () => {
+  const b = novo();
+  expect(b.pragma('journal_mode')).toBe('delete');
+  expect(b.pragma('synchronous')).toBe(2); // FULL
+  expect(b.pragma('foreign_keys')).toBe(1);
+  expect(b.pragma('trusted_schema')).toBe(0);
+  expect(b.pragma('busy_timeout')).toBe(5000);
+  if (process.platform === 'darwin') expect(b.pragma('fullfsync')).toBe(1);
+  b.fechar();
+});
+
+test('pragma com nome inválido é recusado', () => {
+  const b = novo();
+  expect(() => b.pragma('journal_mode; DROP TABLE t')).toThrow();
+  b.fechar();
+});
+
+test('transação desfaz tudo em erro', () => {
+  const b = novo();
+  expect(() =>
+    b.transacao(() => {
+      b.prepare('INSERT INTO t VALUES (?)').run('a');
+      b.prepare('INSERT INTO t VALUES (?)').run('b');
+      throw new Error('falha no meio');
+    }),
+  ).toThrow('falha no meio');
+  expect(b.prepare('SELECT count(*) n FROM t').get()).toEqual({ n: 1 });
+  b.fechar();
+});
+
+test('transação aninhada desfaz só a interna', () => {
+  const b = novo();
+  b.transacao(() => {
+    b.prepare('INSERT INTO t VALUES (?)').run('fora');
+    expect(() =>
+      b.transacao(() => {
+        b.prepare('INSERT INTO t VALUES (?)').run('dentro');
+        throw new Error('x');
+      }),
+    ).toThrow();
+  });
+  expect(b.prepare('SELECT a FROM t ORDER BY rowid').all().map((r) => r.a)).toEqual(['olá 🇧🇷 "x"', 'fora']);
+  b.fechar();
+});
+
+test('transação devolve o valor', () => {
+  const b = novo();
+  expect(b.transacao(() => 42)).toBe(42);
+  b.fechar();
+});
+
+test('chaves estrangeiras valem', () => {
+  const b = novo();
+  b.exec('CREATE TABLE pai (id INTEGER PRIMARY KEY); CREATE TABLE filho (p INTEGER NOT NULL REFERENCES pai(id))');
+  expect(() => b.exec('INSERT INTO filho VALUES (7)')).toThrow(/FOREIGN KEY/);
+  b.fechar();
+});
+
+test('cópia instantânea com apóstrofo no destino', () => {
+  const b = novo();
+  const destino = tmp("D'Ávila/cópia 'x'.sqlite");
+  copiaInstantanea(b, destino);
+  const c = abrirBanco(destino, { somenteLeitura: true });
+  expect(c.prepare('SELECT a FROM t').get()).toEqual({ a: 'olá 🇧🇷 "x"' });
+  c.fechar();
+  expect(() => copiaInstantanea(b, destino)).toThrow(); // não sobrescreve
+  b.fechar();
+});
+
+test('somente leitura recusa escrita', () => {
+  const b = novo();
+  b.fechar();
+  const r = abrirBanco(tmp("João D'Ávila/Área de Trabalho – teste/projeto.sqlite"), { somenteLeitura: true });
+  expect(() => r.exec('CREATE TABLE x(a)')).toThrow();
+  expect(() => r.exec("INSERT INTO t VALUES ('y')")).toThrow();
+  r.fechar();
+});
+
+test('somente leitura não cria arquivo', () => {
+  expect(() => abrirBanco(tmp('nao-existe/x.sqlite'), { somenteLeitura: true })).toThrow();
+  expect(existsSync(tmp('nao-existe/x.sqlite'))).toBe(false);
+});
+
+test('backup íntegro com sha256', async () => {
+  const b = novo();
+  const destino = tmp('backups/b1.sqlite');
+  const r = await backupPara(b, destino);
+  expect(r.integro).toBe(true);
+  expect(r.sha256).toMatch(/^[0-9a-f]{64}$/);
+  expect(r.sha256).toBe(createHash('sha256').update(readFileSync(destino)).digest('hex'));
+  expect(existsSync(`${destino}.parcial`)).toBe(false);
+  b.fechar();
+});
+
+test('backup não sobrescreve um existente', async () => {
+  const b = novo();
+  await backupPara(b, tmp('backups/b1.sqlite'));
+  await expect(backupPara(b, tmp('backups/b1.sqlite'))).rejects.toThrow();
+  b.fechar();
+});

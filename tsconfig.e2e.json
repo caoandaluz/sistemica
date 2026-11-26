@@ -9,5 +9,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["playwright.config.mts", "tests/e2e/**/*"]
+  "include": ["playwright.config.mts", "tests/e2e/**/*", "src/preload/api.d.ts"]
 }
