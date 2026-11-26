@@ -1,0 +1,71 @@
+import { app, type BrowserWindow } from 'electron';
+import { existsSync, writeFileSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
+import { registrarMidia } from './midia-registro';
+import { provaBanco } from './prova';
+
+export type OpcoesFumaca = { arquivoResultado: string; video: string };
+
+/** Lê `--fumaca <arquivo-resultado>` e `--fumaca-video <caminho>` da linha de comando. */
+export function lerOpcoesFumaca(argv: string[]): OpcoesFumaca | null {
+  const i = argv.indexOf('--fumaca');
+  if (i < 0) return null;
+  const arquivoResultado = argv[i + 1];
+  if (!arquivoResultado || arquivoResultado.startsWith('--')) return null;
+  const j = argv.indexOf('--fumaca-video');
+  const padrao = app.isPackaged ? join(process.resourcesPath, 'fumaca', 'teste-20s.mp4') : resolve('tests/fixtures/midia/teste-20s.mp4');
+  const video = j >= 0 && argv[j + 1] ? argv[j + 1]! : padrao;
+  return { arquivoResultado: isAbsolute(arquivoResultado) ? arquivoResultado : resolve(arquivoResultado), video: resolve(video) };
+}
+
+export const ID_VIDEO_FUMACA = 'F';
+
+export function prepararFumaca(op: OpcoesFumaca): void {
+  if (existsSync(op.video)) registrarMidia(ID_VIDEO_FUMACA, op.video);
+}
+
+// Roda na página (sem Node): versão visível, vídeo sem som carrega, busca 12 s e toca.
+const ROTEIRO_PAGINA = `(async () => {
+  const esperar = (cond, ms) => new Promise((res, rej) => {
+    const t0 = Date.now();
+    const f = () => { const v = cond(); if (v) return res(v); if (Date.now() - t0 > ms) return rej(new Error('tempo esgotado')); setTimeout(f, 50); };
+    f();
+  });
+  const versao = await esperar(() => document.querySelector('[data-testid="versao"]')?.textContent, 10000);
+  const v = await esperar(() => document.querySelector('video'), 10000);
+  v.muted = true;
+  if (v.readyState < 1) await new Promise((res, rej) => { v.addEventListener('loadedmetadata', res, { once: true }); v.addEventListener('error', () => rej(new Error('erro no vídeo')), { once: true }); });
+  const buscou = await new Promise((res) => { v.addEventListener('seeked', () => res(Math.abs(v.currentTime - 12) < 0.5), { once: true }); v.currentTime = 12; });
+  if (!buscou) throw new Error('busca não chegou a 12 s');
+  await v.play();
+  await new Promise((r) => setTimeout(r, 400));
+  v.pause();
+  if (!(v.currentTime > 12)) throw new Error('vídeo não tocou');
+  return { versao, duracao: Math.round(v.duration) };
+})()`;
+
+/** Teste de fumaça dos binários: banco, página, vídeo. Grava o resultado e encerra (0 = ok, 1 = falha). */
+export async function executarFumaca(janela: BrowserWindow, op: OpcoesFumaca): Promise<void> {
+  const fim = (linha: string, codigo: number) => {
+    try {
+      writeFileSync(op.arquivoResultado, `${linha}\n`, 'utf8');
+    } finally {
+      app.exit(codigo);
+    }
+  };
+  const relogio = setTimeout(() => fim('FALHA tempo esgotado (60 s)', 1), 60_000);
+  try {
+    const banco = provaBanco();
+    if (!banco.ok) return fim(`FALHA banco ${banco.erro ?? JSON.stringify(banco.pragmas)}`, 1);
+    if (!existsSync(op.video)) return fim(`FALHA vídeo de fumaça ausente: ${op.video}`, 1);
+    const wc = janela.webContents;
+    if (wc.isLoading()) await new Promise<void>((res) => wc.once('did-finish-load', () => res()));
+    const r = (await wc.executeJavaScript(ROTEIRO_PAGINA, true)) as { versao: string; duracao: number };
+    if (r.versao !== app.getVersion()) return fim(`FALHA versão na página ${r.versao}`, 1);
+    clearTimeout(relogio);
+    fim(`OK ${app.getVersion()} ${banco.motor} sqlite-${banco.versaoSqlite} ${process.platform}-${process.arch} video-${r.duracao}s`, 0);
+  } catch (e) {
+    clearTimeout(relogio);
+    fim(`FALHA ${String(e)}`, 1);
+  }
+}

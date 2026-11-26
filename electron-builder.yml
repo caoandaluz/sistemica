@@ -1,0 +1,47 @@
+appId: app.sistemica.desktop
+productName: Sistemica
+copyright: Sistemica
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+asar: true
+extraResources:
+  # vídeo fictício de 20 s, só para o --fumaca
+  - from: tests/fixtures/midia/teste-20s.mp4
+    to: fumaca/teste-20s.mp4
+afterPack: scripts/fusiveis.cjs
+publish: null
+electronLanguages: [pt-BR, en-US, es]
+
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: Sistemica-${version}-win-x64.${ext}
+  signAndEditExecutable: true
+nsis:
+  oneClick: true
+  perMachine: false
+  allowElevation: false
+  deleteAppDataOnUninstall: false
+  runAfterFinish: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Sistemica
+
+mac:
+  target:
+    - target: dmg
+  category: public.app-category.education
+  # assinatura ad hoc (sem certificado da Apple): obrigatória no Apple Silicon
+  identity: '-'
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  minimumSystemVersion: '12.0'
+  artifactName: Sistemica-${version}-mac-${arch}.${ext}
+dmg:
+  artifactName: Sistemica-${version}-mac-${arch}.${ext}
+  writeUpdateInfo: false

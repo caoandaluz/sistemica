@@ -1,0 +1,145 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Nenhum dado real no repositório
+        run: node scripts/checar-dados.mjs
+      - run: npm audit --audit-level=high
+      - run: npm run tipos
+      - run: npx vitest run
+
+  windows:
+    needs: verificar
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx electron-vite build
+      - name: Testes de ponta a ponta (build de teste)
+        run: npx playwright test
+      - name: Instalador NSIS
+        run: npx electron-builder --win nsis --x64 --publish never
+      - name: Fumaça no binário desempacotado
+        shell: pwsh
+        run: |
+          $r = Join-Path $env:RUNNER_TEMP 'fumaca-desempacotado.txt'
+          $p = Start-Process -FilePath 'release\win-unpacked\Sistemica.exe' -ArgumentList '--fumaca', "`"$r`"" -Wait -PassThru
+          Get-Content $r
+          if ($p.ExitCode -ne 0 -or -not ((Get-Content $r -Raw) -match '^OK ')) { throw "fumaça falhou (código $($p.ExitCode))" }
+          npx @electron/fuses read --app release\win-unpacked\Sistemica.exe
+      - name: Instalar, usar, desinstalar e reinstalar (os projetos ficam)
+        shell: pwsh
+        run: |
+          $inst = (Get-ChildItem release\Sistemica-*-win-x64.exe | Select-Object -First 1).FullName
+          $pasta = Join-Path $env:LOCALAPPDATA 'Programs\Sistemica'
+          $exe = Join-Path $pasta 'Sistemica.exe'
+          function Invoke-Fumaca([string]$nome) {
+            $r = Join-Path $env:RUNNER_TEMP "fumaca-$nome.txt"
+            $p = Start-Process -FilePath $exe -ArgumentList '--fumaca', "`"$r`"" -Wait -PassThru
+            Get-Content $r
+            if ($p.ExitCode -ne 0 -or -not ((Get-Content $r -Raw) -match '^OK ')) { throw "fumaça ($nome) falhou" }
+          }
+          function Wait-Condicao([scriptblock]$cond, [string]$o) {
+            for ($i = 0; $i -lt 120; $i++) { if (& $cond) { return }; Start-Sleep -Milliseconds 500 }
+            throw "tempo esgotado esperando: $o"
+          }
+          Start-Process -FilePath $inst -ArgumentList '/S' -Wait
+          Wait-Condicao { Test-Path $exe } 'instalação'
+          Invoke-Fumaca 'instalado'
+          $projetos = Join-Path $env:LOCALAPPDATA 'Sistemica\projetos\teste-ci'
+          New-Item -ItemType Directory -Force $projetos | Out-Null
+          Set-Content -Path (Join-Path $projetos 'marca.txt') -Value 'não apagar' -Encoding utf8
+          $desinst = Get-ChildItem $pasta -Filter 'Uninstall*.exe' | Select-Object -First 1
+          Start-Process -FilePath $desinst.FullName -ArgumentList '/S' -Wait
+          Wait-Condicao { -not (Test-Path $exe) } 'desinstalação'
+          if (-not (Test-Path (Join-Path $projetos 'marca.txt'))) { throw 'a desinstalação apagou os projetos' }
+          Start-Process -FilePath $inst -ArgumentList '/S' -Wait
+          Wait-Condicao { Test-Path $exe } 'reinstalação'
+          Start-Process -FilePath $inst -ArgumentList '/S' -Wait
+          Wait-Condicao { Test-Path $exe } 'instalação por cima'
+          Invoke-Fumaca 'reinstalado'
+          if (-not (Test-Path (Join-Path $projetos 'marca.txt'))) { throw 'a reinstalação apagou os projetos' }
+          Write-Output 'instalar/desinstalar/reinstalar: projetos preservados'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sistemica-windows-x64
+          path: release/Sistemica-*-win-x64.exe
+          retention-days: 7
+          if-no-files-found: error
+
+  mac:
+    needs: verificar
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+          - arch: x64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Máquina
+        run: uname -m && sw_vers
+      - run: npm ci
+      - run: npx electron-vite build
+      - name: Testes de ponta a ponta (build de teste)
+        run: npx playwright test
+      - name: dmg com assinatura ad hoc
+        run: npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
+      - name: Assinatura, fusíveis e fumaça
+        run: |
+          set -euo pipefail
+          APP="$(find release -maxdepth 2 -name 'Sistemica.app' -type d | head -1)"
+          echo "app: $APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | tee assinatura.txt
+          grep -q 'Signature=adhoc' assinatura.txt
+          npx @electron/fuses read --app "$APP"
+          set +e
+          "$APP/Contents/MacOS/Sistemica" --fumaca "$RUNNER_TEMP/fumaca.txt"
+          CODIGO=$?
+          set -e
+          cat "$RUNNER_TEMP/fumaca.txt"
+          test "$CODIGO" -eq 0
+          grep -q '^OK ' "$RUNNER_TEMP/fumaca.txt"
+          grep -q "darwin-${{ matrix.arch }}" "$RUNNER_TEMP/fumaca.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Sistemica-mac-${{ matrix.arch }}
+          path: release/Sistemica-*-mac-*.dmg
+          retention-days: 7
+          if-no-files-found: error

@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
+import { executarFumaca, ID_VIDEO_FUMACA, lerOpcoesFumaca, prepararFumaca } from './fumaca';
 import { fluxosAbertos, registrarMidia } from './midia-registro';
 import { provaBanco } from './prova';
 import { faixasServidas, ligarRegistroDeFaixas, tratarPedido } from './protocolo';
@@ -27,7 +28,9 @@ if (TESTE) {
     registrarMidia(par.slice(0, i), par.slice(i + 1));
   }
 }
-const VIDEO_PROVA = TESTE && /^[A-Za-z0-9_-]{1,32}$/.test(process.env.SISTEMICA_VIDEO ?? '') ? process.env.SISTEMICA_VIDEO : undefined;
+const FUMACA = lerOpcoesFumaca(process.argv);
+if (FUMACA) prepararFumaca(FUMACA);
+const VIDEO_PROVA = FUMACA ? ID_VIDEO_FUMACA : TESTE && /^[A-Za-z0-9_-]{1,32}$/.test(process.env.SISTEMICA_VIDEO ?? '') ? process.env.SISTEMICA_VIDEO : undefined;
 
 let janela: BrowserWindow | null = null;
 
@@ -53,7 +56,7 @@ function canal<T>(nome: string, fn: (e: IpcMainInvokeEvent, entrada: unknown) =>
 
 function criarJanela(): BrowserWindow {
   const w = new BrowserWindow(opcoesJanela(join(__dirname, '../preload/index.js')));
-  w.once('ready-to-show', () => w.show());
+  if (!FUMACA) w.once('ready-to-show', () => w.show());
   if (ORIGEM_DEV) void w.loadURL(ORIGEM_DEV);
   else void w.loadURL(VIDEO_PROVA ? `sistemica://app/index.html?video=${VIDEO_PROVA}` : 'sistemica://app/index.html');
   return w;
@@ -77,6 +80,7 @@ if (!app.requestSingleInstanceLock()) {
     canal('prova.banco', () => provaBanco());
     janela = criarJanela();
     janela.on('closed', () => (janela = null));
+    if (FUMACA) void executarFumaca(janela, FUMACA);
   });
 
   app.on('window-all-closed', () => app.quit());
