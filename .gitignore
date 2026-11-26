@@ -33,3 +33,4 @@ projeto-*/
 dados/
 !tests/fixtures/
 !tests/fixtures/**
+*.tsbuildinfo
