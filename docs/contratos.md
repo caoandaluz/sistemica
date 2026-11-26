@@ -1,6 +1,6 @@
-# Contratos do Sistemica (v1.1)
+# Contratos do Sistemica (v1.2)
 
-26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21).
+26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6).
 
 ## 1. Pasta de projeto
 
@@ -13,12 +13,12 @@ No primeiro uso, o programa pede uma **pasta visível de cópias de segurança**
 ```
 <idProjeto>/
   projeto.sqlite           banco de trabalho
-  projeto.trava            trava de uso (pid, máquina, data, renovada a cada 30 s; revalidada ao acordar de suspensão)
+  projeto.trava            trava de uso (pid, máquina, data, renovada a cada 30 s; velha depois de 2 min sem renovação; revalidada ao acordar de suspensão)
   manifesto.json           ver 1.1
   origem/                  somente leitura depois de instalada
     corpus_comentarios.csv
     mestre.jsonl
-    mestre.csv             colunas derivadas (tempo_escrito_no_comentario, regras_usadas, n_correcoes) já calculadas
+    mestre.csv             colunas derivadas (tempo_escrito_no_comentario, regras_usadas, n_correcoes) já calculadas; no banco, tempo_escrito e n_correcoes_origem têm coluna e regras_usadas é derivada do estado (regras das aplicações ativas, da posição e dos atores), com o mestre.csv como prova de paridade
     codigos.json           ver 1.4
     mapa-dos-videos.json
     transcricao-L.json     segmentos (ver 1.2)
@@ -64,7 +64,25 @@ Números de paridade: L 184 segmentos, E 941.
 
 ### 1.3 grupos-verificar.json
 
-Nasce na preparação do pacote (Etapa 0, Tarefa 7b), com números de paridade: dúvidas 472, r10-h4 24, r13-h3 47, divergências 73, r17 216, vídeo-r8-r9-r16 222, ironia 128, contrário 159, raros 391, seis-ou-mais 118, coordenada 147; perguntas de regra até 230 no total.
+Nasce na preparação do pacote (Etapa 0, Tarefa 7b). Regra de cada grupo, sobre `mestre.jsonl` (registro `r`, aplicações `r.codigos`) e `corpus_comentarios.csv`, com o número de paridade (R3-3):
+
+| id | Membros | Paridade |
+|---|---|---|
+| `duvidas` | `r.duvida` não vazio | 472 |
+| `r10-h4` | alguma aplicação com `regra == 'R10-H4'` (15) ou algum ator com `atores_por_regra[ator] == 'R10-H4'` (9) | 24 |
+| `r13-h3` | alguma aplicação com `regra == 'R13-H3'` | 47 |
+| `divergencias` | os comentários de `divergencias-concordancia.json` (lista) | 73 |
+| `r17` | alguma aplicação com `regra == 'R17'` | 216 |
+| `video-r8-r9-r16` | alguma aplicação com `fonte == 'vídeo'` e `regra != 'R17'`, ou `r.regra_posicao == 'R9'` | 222 |
+| `ironia` | `r.ironia` não vazio | 128 |
+| `contrario` | `r.posicao == 'C'` | 159 |
+| `raros` | algum código entre `ATAQUE-ID`, `BEMMAL`, `PRESO`, `PUNIR`, `SEG` (os de concordância mais baixa no ICR) | 391 |
+| `seis-ou-mais` | 6 ou mais códigos distintos, sem `SEM` | 118 |
+| `coordenada` | `possivel_acao_coordenada == 'sim'` no corpus | 147 |
+
+As 9 perguntas de regra (`pergunta-1` a `pergunta-9`, até 230 comentários no total) **não nascem na Etapa 0**: entram depois que o pesquisador conferir membros e respostas (A13). Se uma regra escrita não der o número, o agente para e pergunta, sem ajustar a regra.
+
+**Respostas** (R3-2): `verificar.responder` com resposta nova, quando já há resposta, grava num só lote primeiro os inversos dos eventos de dados do lote da resposta anterior (com a conferência da seção 3.3; se falhar, recusa tudo) e depois as operações da nova. Cada operação guardada só é aplicada se o alvo ainda está como na origem (aplicação ativa com o mesmo id; atores iguais à lista de origem); senão é pulada e volta em `avisos`. Os ids de aplicação usados nas respostas saem da mesma função que numera as aplicações no banco (`numerarAplicacoes`, Tarefa 4b), e um teste cruza os ids de `grupos-verificar.json` com os do banco.
 
 ```ts
 type GrupoVerificar = {
@@ -81,7 +99,7 @@ type GrupoVerificar = {
 ```ts
 type CodigoOrigem = { id: string; nome: string; supercategoria: string; ordem: number; definicao: string; inclui: string; naoInclui: string }
 ```
-34 códigos (inclui `SEM`), na ordem da planilha v1.4.
+34 códigos (inclui `SEM`), na ordem da planilha v1.4, dada por uma lista fixa de ids em `src/origem/codigos.ts` (não é dado sensível); nomes e definições vêm do `livro-de-codigos.md` (R3-6).
 
 ## 2. Banco v1 (`user_version = 1`)
 
@@ -161,14 +179,15 @@ CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo',
 ### 2.1 Criação do banco a partir da origem
 
 - Copia `comentario` do CSV (todos, inclusive excluídos, com o motivo), `codigo` de `codigos.json`, `comentario_estado`, `ator_comentario` (na ordem original), `momento` e `aplicacao` de `mestre.jsonl` e `mestre.csv`.
-- Aplicações de origem recebem ids 1..N na ordem do `mestre.jsonl` (linha a linha; dentro da linha, na ordem de `codigos`). N = 7.937 nos dados reais.
+- Aplicações de origem recebem ids 1..N na ordem do `mestre.jsonl` (linha a linha; dentro da linha, na ordem de `codigos`), por uma função única `numerarAplicacoes(registros)`, usada também pela Tarefa 7b. N = 7.937 nos dados reais.
+- `fonte` da origem é gravada sem acento: `comentário` → `comentario`, `vídeo` → `video`, `pai` → `pai` (7.425 / 492 / 20). A regra de cada ator vem de `atores_por_regra` (vazia se ausente).
 - A origem **não é normalizada**: aplicações `SEM` ficam como vieram (559), e comentários sem tema nem `SEM` (15 nos dados reais) também.
 - `qdpx_guid`: GUIDs determinísticos (UUID v5 de `idProjeto` + tipo + chave); só os vindos do ATLAS.ti são gravados, por evento.
 
 ### 2.2 Regra do "SEM" (B2)
 
 - Age só ao **compor** um lote a partir de operações do usuário. Desfazer, refazer, restaurar e reconstruir aplicam os eventos como estão.
-- Ao compor: se o lote acrescenta o primeiro código diferente de `SEM` (camada literal) de um comentário que tem `SEM` ativo, acrescenta `codigo.remover` desse `SEM`; se o lote desativa o último código literal diferente de `SEM`, acrescenta `codigo.adicionar` de `SEM` reativando a aplicação `SEM` antiga daquele comentário, se existir, ou criando uma nova com `fonte='programa'`.
+- Ao compor, em qualquer camada (R3-1; na origem o `SEM` está sempre sozinho, e os 12 comentários só com R17 não têm `SEM`): se o lote acrescenta ou reativa uma aplicação diferente de `SEM` num comentário que tem `SEM` ativo, acrescenta `codigo.remover` desse `SEM`; se, ao fim do lote, o comentário não tem nenhuma aplicação ativa (nenhuma camada), acrescenta `codigo.adicionar` de `SEM` reativando a aplicação `SEM` antiga daquele comentário, se existir, ou criando uma nova com `fonte='programa'`.
 - `lote.aplicar` recusa operação direta sobre `SEM`.
 - Contagens contam códigos distintos ativos por comentário, sem `SEM`, separando `literal` e `r17`.
 
@@ -183,7 +202,7 @@ CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo',
 - Eventos nunca são apagados nem editados; migrações nunca reescrevem eventos, e versões antigas de conteúdo são lidas para sempre.
 - Cada evento é autossuficiente: `antes` e `depois` bastam para desfazer ou refazer.
 - **Classes** (B3): eventos de **dados** (mudam o estado da análise; são desfazíveis e compensados na restauração) e de **registro** (`projeto.criar`, `ponto.criar`, `ponto.restaurar`; nunca desfeitos nem compensados). A coluna da seção 3.2 diz a classe de cada tipo. A operação `codigo.reativar` da seção 4 gera um evento `codigo.adicionar` com o `aplicacaoId` existente.
-- **Hash** (B7): `hash = sha256(hash_anterior ‖ campos)`, em que `campos` é a concatenação, sem nova serialização, dos bytes guardados de: n, lote, autor do lote, criado_em do lote, desfaz_lote do lote, classe, tipo, versao, alvo, antes, depois, motivo; cada campo precedido pelo seu tamanho em bytes (decimal) e `:`. O primeiro evento usa `hash_anterior = '0' × 64`. Falha da cadeia ao abrir leva a somente leitura com restauração guiada.
+- **Hash** (B7): `hash = sha256(hash_anterior ‖ campos)`, em que `campos` é a concatenação, sem nova serialização, dos bytes guardados de: n, lote, autor do lote, criado_em do lote, desfaz_lote do lote, classe, tipo, versao, alvo, antes, depois, motivo; cada campo precedido pelo seu tamanho em bytes (decimal) e `:`; campo nulo (como `desfaz_lote` vazio) entra como `0:`, sem bytes. O primeiro evento usa `hash_anterior = '0' × 64`. Falha da cadeia ao abrir leva a somente leitura com restauração guiada.
 
 ### 3.2 Tipos
 
@@ -198,7 +217,7 @@ CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo',
 | `codigo.criar` | dados | `codigo:<id>` | `null` / `{ id, nome, supercategoria, ordem, definicao }` |
 | `categoria.renomear` | dados | `codigo:<id>` | nome anterior / novo |
 | `esquema.ativar` | dados | `projeto:esquema_ativo` | conteúdo completo do esquema anterior / novo |
-| `verificar.responder` | dados | `grupo:<id>` | resposta anterior / nova (`'sim'`, `'nao'`, `null`); vai no mesmo lote das operações dessa resposta |
+| `verificar.responder` | dados | `grupo:<id>` | resposta anterior / nova (`'sim'`, `'nao'`, `null`); vai no mesmo lote dos inversos da resposta anterior e das operações da nova (seção 1.3) |
 | `qdpx.guid` | dados | `qdpx:<tipo>:<chave>` | guid anterior / novo |
 | `importacao.aplicar` | dados | `arquivo:<sha256>` | `{}` / `{ arquivo, linhaDeBase: { idProjeto, ultimoEvento, hashUltimoEvento }, resumo }` |
 | `ponto.criar` | registro | `ponto:<id>` | `null` / `{ nome, evento, automatico }` |

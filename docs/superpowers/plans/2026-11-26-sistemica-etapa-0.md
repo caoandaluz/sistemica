@@ -19,7 +19,7 @@
 - Rede bloqueada: toda requisição cujo esquema não seja `sistemica:` (ou `devtools:` na build de desenvolvimento) é cancelada; CSP `default-src 'self' sistemica:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' sistemica: data:; media-src sistemica:; connect-src 'none'; object-src 'none'; frame-src 'none'`.
 - Fusíveis na build final: `RunAsNode` off, `EnableNodeOptionsEnvironmentVariable` off, `EnableNodeCliInspectArguments` off, `OnlyLoadAppFromAsar` on, `EnableEmbeddedAsarIntegrityValidation` on, `GrantFileProtocolExtraPrivileges` off, `EnableCookieEncryption` on. A build de teste (Playwright) difere só em `EnableNodeCliInspectArguments` on.
 - Pragmas do banco: `journal_mode=DELETE`, `synchronous=FULL`, `fullfsync=ON` (só macOS), `foreign_keys=ON`, `trusted_schema=OFF`, `busy_timeout=5000`. Uma única conexão de escrita, no principal; leituras pesadas leem de cópia feita com `VACUUM INTO ?` (parâmetro ligado, nunca caminho dentro do SQL).
-- Contratos: `docs/contratos.md` v1.1 é a autoridade para pasta de projeto, manifesto, banco, eventos e IPC.
+- Contratos: `docs/contratos.md` v1.2 é a autoridade para pasta de projeto, manifesto, banco, eventos e IPC.
 - Builds de Mac no CI só por `workflow_dispatch` e em etiqueta de versão (`v*`), para poupar a cota de minutos.
 - Texto de comentário é sempre não confiável: nunca `dangerouslySetInnerHTML`, nunca `innerHTML`.
 - Interface em português do Brasil; textos de comentários e transcrições na língua original, sem tradução.
@@ -89,7 +89,7 @@ Expected: FAIL (módulo inexistente)
 
 - [ ] **Step 3: Implementar `src/main/seguranca.ts`**
 
-Exportar `CSP`, `requisicaoPermitida(url: string): boolean`, `opcoesJanela(): BrowserWindowConstructorOptions`, `aplicarSeguranca(sessao)` (CSP por `onHeadersReceived`, cancela pelo `onBeforeRequest` o que `requisicaoPermitida` recusa, `setPermissionRequestHandler` e `setPermissionCheckHandler` negando tudo), `bloquearNavegacao(contents)` (`will-navigate` e `setWindowOpenHandler` negam). `src/main/index.ts`: `app.requestSingleInstanceLock()` (segunda instância só foca a primeira), `app.enableSandbox()`, registra o esquema `sistemica` como privilegiado antes do `ready` e a rota `sistemica://app/<arquivo>` em `src/main/rota-app.ts` (`tratarApp(req: Request): Promise<Response>`: só arquivos de `out/renderer`, conferindo que o caminho resolvido continua dentro da pasta; tipo MIME por extensão, `text/javascript` para `.js`/`.mjs`); carrega `sistemica://app/index.html`. A rota de mídia é da Tarefa 3.
+Exportar `CSP`, `requisicaoPermitida(url: string): boolean`, `opcoesJanela(): BrowserWindowConstructorOptions`, `aplicarSeguranca(sessao)` (CSP por `onHeadersReceived`, cancela pelo `onBeforeRequest` o que `requisicaoPermitida` recusa, `setPermissionRequestHandler` e `setPermissionCheckHandler` negando tudo), `bloquearNavegacao(contents)` (`will-navigate` e `setWindowOpenHandler` negam). `src/main/index.ts`: `app.requestSingleInstanceLock()` (segunda instância só foca a primeira), `app.enableSandbox()`, registra o esquema `sistemica` como privilegiado antes do `ready` e a rota `sistemica://app/<arquivo>` em `src/main/rota-app.ts` (`tratarApp(req: Request, raiz?: string): Promise<Response>`, raiz padrão `out/renderer`: só arquivos de `out/renderer`, conferindo que o caminho resolvido continua dentro da pasta; tipo MIME por extensão, `text/javascript` para `.js`/`.mjs`); carrega `sistemica://app/index.html`. A rota de mídia é da Tarefa 3.
 
 - [ ] **Step 4: Rodar os testes de unidade**
 
@@ -123,7 +123,8 @@ Expected: 1 passed
 ```ts
 for (const u of ['sistemica://app/%2e%2e%2fpackage.json', 'sistemica://app/..%5c..%5cpackage.json', 'sistemica://app/C:/Windows/win.ini', 'sistemica://app/index.html%00.js'])
   test(`travessia recusada: ${u}`, async () => expect((await tratarApp(new Request(u))).status).toBe(404));
-test('módulo com MIME de JavaScript', async () => expect((await tratarApp(new Request('sistemica://app/assets/index.js'))).headers.get('Content-Type')).toMatch(/text\/javascript/));
+// a raiz é injetável: tratarApp(req, raiz = pasta de out/renderer); o teste usa uma pasta temporária com index.html e a.js
+test('módulo com MIME de JavaScript', async () => expect((await tratarApp(new Request('sistemica://app/a.js'), raizTmp)).headers.get('Content-Type')).toMatch(/text\/javascript/));
 ```
 
 Run: `npx vitest run tests/unit/main/rota-app.test.ts`
@@ -287,7 +288,7 @@ Modelo: principal (Opus 5.5), esforço high.
 
 - [ ] **Step 1: `--fumaca`**
 
-Com `--fumaca <arquivo-resultado>`, o app abre sem janela visível, executa `prova.banco` (e falha se os pragmas divergirem do esperado, inclusive `fullfsync` no Mac), carrega `sistemica://app/index.html`, toca e busca o vídeo de teste (`seeked` em 12 s), grava `OK <versao> <motor-sqlite>` no arquivo indicado e sai com código 0 (código 1 em qualquer falha). No Windows o CI usa `Start-Process -Wait -PassThru` e lê o arquivo.
+Com `--fumaca <arquivo-resultado>`, o app abre sem janela visível, executa `prova.banco` (e falha se os pragmas divergirem do esperado, inclusive `fullfsync` no Mac), carrega `sistemica://app/index.html`, toca e busca o vídeo de teste (`seeked` em 12 s; o clipe `teste-20s.mp4`, com menos de 1 MB, vai nos recursos do instalador como `extraResources` só para a fumaça, ou vem por `--fumaca-video <caminho>`), grava `OK <versao> <motor-sqlite>` no arquivo indicado e sai com código 0 (código 1 em qualquer falha). No Windows o CI usa `Start-Process -Wait -PassThru` e lê o arquivo.
 
 - [ ] **Step 2: Fusíveis e assinatura ad hoc**
 
@@ -303,8 +304,8 @@ Gatilhos: `push` em `main` (jobs `verificar` e `windows`), `workflow_dispatch` e
 
 - [ ] **Step 5: Rodar no GitHub**
 
-Run: `git push` e `gh run watch` (com `gh` em `C:\Program Files\GitHub CLI\gh.exe`)
-Expected: os quatro jobs verdes; três instaladores nos artefatos.
+Run: `git push` (roda `verificar` e `windows`), depois `gh workflow run build.yml` e `gh run watch` (com `gh` em `C:\Program Files\GitHub CLI\gh.exe`) para incluir o Mac
+Expected: todos os jobs verdes na execução disparada; três instaladores nos artefatos.
 
 - [ ] **Step 6: Commit**
 
@@ -337,6 +338,19 @@ git add tests/fixtures scripts/gerar-video-teste.mjs
 git commit -m "Projeto fictício de teste"
 ```
 
+### Task 6b: Casos que faltam no projeto fictício
+
+Modelo: Haiku 5.5, esforço medium (antes da Tarefa 7b; paralela às Tarefas 2 a 5). O principal confere os casos.
+
+**Files:**
+- Modify: `tests/fixtures/projeto-ficticio/corpus_comentarios.csv`, `mestre.jsonl`, `LEIA-ME.md`
+- Create: `tests/fixtures/projeto-ficticio/mestre.csv`, `tests/fixtures/projeto-ficticio/livro-de-codigos.md`, `tests/fixtures/projeto-ficticio/divergencias-concordancia.json`
+
+- [ ] **Step 1: Acrescentar comentários** (autores `ficticio_41`…) com: nenhum código e nenhum `SEM`; só aplicações R17; 13 códigos distintos; atores fora da ordem alfabética, com `atores_por_regra` R10-H4; aplicação com `regra` `R10-H4` e outra com `R13-H3`; aplicação com `fonte` `vídeo` fora da R17; `regra_posicao` `R9`; um dos códigos raros (`SEG`); `possivel_acao_coordenada` `sim`; `duvida` preenchida; texto com apóstrofo (`D'Ávila`); citação com " ... " e partes fora de ordem.
+- [ ] **Step 2: Criar os três arquivos** no formato real: `mestre.csv` com as colunas derivadas, `livro-de-codigos.md` com os 34 códigos (definições fictícias curtas), `divergencias-concordancia.json` (lista de `{ video, id }`, 3 itens).
+- [ ] **Step 3: Atualizar o `LEIA-ME.md`** com o mapa caso → id e o número esperado de membros de cada grupo do contrato 1.3; ajustar o total esperado no teste de estatísticas da Tarefa 7 (hoje 38).
+- [ ] **Step 4: Commit** `Projeto fictício: casos para banco e grupos de Verificar`.
+
 ### Task 7: Leitura da origem e preparação da pasta de projeto, com paridade
 
 Modelo: Sonnet 5.5, esforço high (paralelo às Tarefas 2 a 5, depois da 6). O principal confere os números.
@@ -350,7 +364,7 @@ Modelo: Sonnet 5.5, esforço high (paralelo às Tarefas 2 a 5, depois da 6). O p
 - Produces:
   - `lerCorpus(caminhoCsv: string): Comentario[]` (CSV com BOM, aspas, quebras de linha dentro de campo);
   - `lerMestre(caminhoJsonl: string): RegistroMestre[]` (validação zod tolerante: `momento_video` e `duvida` opcionais com padrão `[]` e `""`; `harmonizacao`, `extracheck`, `atores_por_regra`, `texto`, `rodada` opcionais);
-  - `lerTranscricao(caminhoMd: string, video: 'L' | 'E'): Segmento[]` com `Segmento = { id: number; inicio: number; fim: number; texto: string; marcas: string[] }` (segundos; `marcas` guarda `recuperado`, `só na legenda`, etiquetas de língua);
+  - `lerTranscricao(caminhoMd: string, video: 'L' | 'E'): Segmento[]` com `Segmento = { id: number; inicio: number; fim: number; texto: string; marcas: Marca[] }` (segundos; `Marca` do contrato 1.2: `'recuperado'`, `'so-legenda'`, `` `lingua:${string}` ``);
   - `resolverMomentos(momentos: Momento[], segmentos: Segmento[]): { segmentoIds: number[]; casou: boolean }[]`;
   - `pontosDeCodigo(texto: string): string[]` (por `Array.from`), `localizarCitacao(texto: string, citacao: string): { inicio: number; fim: number }[]` (em pontos de código; citação com " ... " vira várias faixas; não supõe ordem entre as partes; primeira ocorrência de cada uma) e `limitesDeGrafema(texto: string): number[]` (por `Intl.Segmenter`, em pontos de código; só para a tela);
   - `calcularManifesto(pastaOrigem: string): Manifesto`;
@@ -408,7 +422,7 @@ git commit -m "Leitura da origem, transcrição, momentos, manifesto e preparaç
 
 ### Task 7b: Origem completa do pacote (códigos, mestre.csv, grupos de Verificar)
 
-Modelo: Sonnet 5.5, esforço high (depois da Tarefa 7). O principal confere os números.
+Modelo: Sonnet 5.5, esforço high (depois das Tarefas 7 e 6b). O principal confere os números.
 
 **Files:**
 - Create: `src/origem/codigos.ts`, `src/origem/grupos.ts`
@@ -416,11 +430,12 @@ Modelo: Sonnet 5.5, esforço high (depois da Tarefa 7). O principal confere os n
 - Test: `tests/unit/origem/grupos.test.ts`, `tests/paridade/grupos.test.ts`
 
 **Interfaces:**
-- Produces: `lerCodigos(livroMd: string, xlsxV14?: string): CodigoOrigem[]` (34 códigos, inclui `SEM`, na ordem da v1.4; contrato 1.4); `gerarGrupos(registros, corpus, divergencias): GrupoVerificar[]` (contrato 1.3); `prepararProjeto` passa a gravar `codigos.json`, copia `mestre.csv` e grava `grupos-verificar.json`.
+- Consumes: `numerarAplicacoes(registros): number[][]` (definida aqui em `src/origem/numerar.ts` e usada também pela Tarefa 4b; contrato 2.1).
+- Produces: `lerCodigos(livroMd: string): CodigoOrigem[]` (34 códigos, inclui `SEM`; a ordem vem da lista fixa `ORDEM_CODIGOS` em `src/origem/codigos.ts`, igual à da v1.4; contrato 1.4); `gerarGrupos(registros: RegistroMestre[], corpus: Comentario[], divergencias: { video: 'L' | 'E'; id: string }[]): GrupoVerificar[]` (regras escritas na tabela do contrato 1.3, inclusive a lista dos códigos raros); `prepararProjeto` passa a gravar `codigos.json`, copia `mestre.csv` e grava `grupos-verificar.json`.
 
-- [ ] **Step 1: Testes com o fictício** (membros dos grupos ironia, contrário, seis-ou-mais, r17 conferidos à mão contra o LEIA-ME do fictício).
+- [ ] **Step 1: Testes com o fictício** (membros de cada grupo do contrato 1.3 conferidos à mão contra o LEIA-ME do fictício; ids de aplicação das respostas iguais aos de `numerarAplicacoes`).
 - [ ] **Step 2: Implementar.** Respostas (`sim`/`nao`) só para `r10-h4` e `r13-h3` nesta etapa: `sim` = nenhuma operação; `nao` = remover as aplicações com regra `R10-H4`/`R13-H3` e os atores com `atores_por_regra` R10-H4. As 9 perguntas de regra ficam sem respostas (pendência A13 do pesquisador).
-- [ ] **Step 3: Paridade local**: dúvidas 472, r10-h4 24, r13-h3 47, divergências 73, r17 216, vídeo-r8-r9-r16 222, ironia 128, contrário 159, raros 391, seis-ou-mais 118, coordenada 147.
+- [ ] **Step 3: Paridade local**: dúvidas 472, r10-h4 24, r13-h3 47, divergências 73, r17 216, vídeo-r8-r9-r16 222, ironia 128, contrário 159, raros 391, seis-ou-mais 118, coordenada 147. Se a regra escrita no contrato não der o número, parar e avisar o principal; nunca ajustar a regra para bater.
 - [ ] **Step 4: Commit** `Origem completa: códigos, mestre.csv e grupos de Verificar`.
 
 ### Task 4b: Criar o banco v1 a partir da origem
@@ -435,7 +450,7 @@ Modelo: principal (Opus 5.5), esforço high (depois das Tarefas 4 e 7b).
 - Consumes: `abrirBanco` (Tarefa 4); leitores da origem (Tarefas 7 e 7b).
 - Produces: `criarBancoDaOrigem(pastaProjeto: string): { eventos: number; aplicacoes: number }` (contrato 2.1); `hashEvento(anterior: string, campos: CamposEvento): string` (contrato 3.1).
 
-- [ ] **Step 1: Testes com o fictício**: ids de aplicação 1..N na ordem do mestre; `SEM` preservado; comentário sem código algum preservado; ordem dos atores preservada; chaves estrangeiras recusam comentário inexistente em `ator_comentario`, `anotacao` e `grupo_membro`; evento 1 `projeto.criar` com `hash_anterior` de 64 zeros e hash recalculável.
+- [ ] **Step 1: Testes com o fictício**: ids de aplicação 1..N na ordem do mestre, pela mesma `numerarAplicacoes` da Tarefa 7b, cruzados com os ids de `grupos-verificar.json`; `fonte` sem acento; `SEM` preservado; comentário sem código algum preservado; ordem dos atores preservada; chaves estrangeiras recusam comentário inexistente em `ator_comentario`, `anotacao` e `grupo_membro`; evento 1 `projeto.criar` com `hash_anterior` de 64 zeros e hash recalculável.
 - [ ] **Step 2: Implementar e passar.**
 - [ ] **Step 3: Paridade local lida do banco**: 4.335 elegíveis (2.227 + 2.108) e 4.590 no total; 7.937 aplicações; 7.916 pares distintos; 216 com R17; 472 com dúvida; 735 com momento; 1.066 momentos; 118 com 6 ou mais códigos distintos sem `SEM`.
 - [ ] **Step 4: Commit** `Criação do banco v1 a partir da origem, com paridade`.
@@ -450,7 +465,7 @@ Modelo: Sonnet 5.5, esforço high (depois da Tarefa 4b). O principal decide a bi
 
 **Interfaces:**
 - Consumes: banco criado pela Tarefa 4b (`abrirBanco`, `copiaInstantanea`).
-- Produces: `exportarXlsx(banco: Banco, destino: string, opcoes: { idProjeto: string; ultimoEvento: number; hashUltimoEvento: string }): Promise<void>` (exporta **do banco**, a partir de uma cópia instantânea); `exportarOds(banco, destino)` e `exportarCsv(banco, destino, { separador: ';' | ',' })`; a aba Códigos ganha a coluna "ID da aplicação" com as abas e colunas da v1.4 (Leia primeiro, Comentários, Códigos, Contagens com fórmulas, Livro de códigos, Excluídos), mais as colunas "Estado de revisão", "Comentário rápido" e "Anotações", e uma aba oculta `_sistemica` com `idProjeto` e `ultimoEvento` (A11).
+- Produces: `exportarXlsx(banco: Banco, destino: string, opcoes: { idProjeto: string; ultimoEvento: number; hashUltimoEvento: string }): Promise<void>` (exporta **do banco**, a partir de uma cópia instantânea); `exportarOds(banco, destino)` e `exportarCsv(banco, destino, { separador: ';' | ',' })`; com as abas e colunas da v1.4 (Leia primeiro, Comentários, Códigos, Contagens com fórmulas, Livro de códigos, Excluídos), mais as colunas "Estado de revisão", "Comentário rápido" e "Anotações" em Comentários, a coluna "ID da aplicação" em Códigos, e uma aba oculta `_sistemica` com `idProjeto`, `ultimoEvento` e `hashUltimoEvento` (A11).
 
 - [ ] **Step 1: Decidir a biblioteca**
 
@@ -460,7 +475,7 @@ Comparar ExcelJS 4.4.0 com o pacote `xlsx` (SheetJS) da CDN oficial quanto a: gr
 
 ```ts
 test('texto perigoso fica texto, idêntico', async () => {
-  await exportarXlsx(regsFicticios, corpusFicticio, tmp('a.xlsx'), { idProjeto: 'p', ultimoEvento: 0 });
+  await exportarXlsx(bancoFicticio, tmp('a.xlsx'), { idProjeto: 'p', ultimoEvento: 1, hashUltimoEvento: hash1 });
   const c = await celula(tmp('a.xlsx'), 'Comentários', idDe('=SOMA(A1)'), 'Texto original');
   expect(c.tipo).toBe('texto');
   expect(c.valor).toBe('=SOMA(A1)');
@@ -480,7 +495,8 @@ Expected: FAIL, depois PASS.
 - [ ] **Step 4: Paridade com a v1.4 (local)**
 
 ```ts
-// compara, célula a célula, as abas Comentários (exceto as 3 colunas novas), Códigos, Livro de códigos e Excluídos
+// compara, célula a célula (valor e tipo), as abas Comentários (exceto as 3 colunas novas), Códigos (exceto "ID da aplicação"), Livro de códigos e Excluídos,
+// e as fórmulas da aba Contagens
 // com C:\Users\alexa\Desktop\contexto rafael\Analise dos comentarios - Laje e Eduardo - v1.4.xlsx
 test('igual à v1.4', async () => expect(await diferencas(gerado, referencia)).toEqual([]));
 ```

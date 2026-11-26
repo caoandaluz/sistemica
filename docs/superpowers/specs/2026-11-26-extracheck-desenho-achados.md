@@ -80,3 +80,16 @@ Regras gerais: contratos primeiro (esquema do banco, tipos de evento, catálogo 
 | 5.3 Passada de segurança | Opus 5.5 | high | não | — |
 | 5.4 Revisão final | **Fable 5.2** | high | não | escopo: main, preload, protocolo, fusíveis, CSP, instalador, importação, núcleo de dados |
 | Contínuo: rodar testes, resumir falhas | Haiku 5.5 | low | sim | — |
+
+## Rodada 3 (diff das correções da rodada 2)
+
+Status do Fable: SATISFEITO, com condições sem nova rodada. B1–B21 todos tratados; ajustes aplicados em `contratos.md` v1.2 e no plano:
+
+| ID | Gravidade | Problema | Tratamento |
+|---|---|---|---|
+| R3-1 | média | Regra do SEM só na camada literal criava estado que a origem não tem | SEM volta só quando não resta aplicação ativa em nenhuma camada (contrato 2.2) |
+| R3-2 | média | Trocar resposta de Verificar sem regra; operações guardadas podiam sobrescrever edições | Inversos da resposta anterior no mesmo lote; operação só se o alvo está como na origem; `numerarAplicacoes` única (contrato 1.3) |
+| R3-3 | média | Grupos 222 e 391 sem definição escrita | Regras de todos os grupos no contrato 1.3, conferidas nos dados reais (222 e 391 batem); parar e perguntar se não bater |
+| R3-4 | média | Projeto fictício sem os casos das Tarefas 4b e 7b | Nova Tarefa 6b |
+| R3-5 | baixa | Sobras: `Marca`, paridade da Tarefa 8, CI do Mac, prazo da trava, `regras_usadas`, nulo no hash | Corrigidas |
+| R3-6 | baixa | Testes que não rodariam (MIME com hash, vídeo da fumaça, `lerCodigos` com xlsx) | Raiz injetável, clipe nos recursos ou `--fumaca-video`, ordem fixa no código |
