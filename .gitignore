@@ -32,5 +32,8 @@ midia/
 projeto-*/
 dados/
 !tests/fixtures/
+# código com nome de pasta de dado
+!src/origem/
+!tests/unit/origem/
 !tests/fixtures/**
 *.tsbuildinfo
