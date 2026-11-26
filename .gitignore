@@ -1,0 +1,20 @@
+node_modules/
+dist/
+out/
+release/
+coverage/
+.vite/
+*.log
+.DS_Store
+Thumbs.db
+
+# Dados da pesquisa nunca entram no repositório (comentários, vídeos, transcrições, projetos)
+*.mp4
+*.m4a
+*.webm
+*.sistemica
+projeto-*/
+dados/
+fixtures-privadas/
+.env
+.env.*
