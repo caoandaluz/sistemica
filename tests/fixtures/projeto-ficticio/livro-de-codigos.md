@@ -1,207 +1,114 @@
 # Livro de códigos (projeto fictício)
 
-Todas as definições abaixo foram inventadas para teste. Os 34 códigos estão em ordem alfabética. Cada seção traz supercategoria, definição, o que inclui e o que não inclui.
+Todas as definições abaixo foram inventadas para teste. O formato é o do livro real: uma tabela por supercategoria, em seções `### N. Supercategoria`, com uma linha por código no formato `ID — Nome | Definição | Inclui | Não inclui`. Os 34 códigos aparecem na ordem do livro (não é a ordem da planilha real).
 
-## APOIO-OBRA — Apoio à obra
-- Supercategoria: Posição
-- Definição: o comentário defende que a obra deve ser feita.
-- Inclui: "o puente hace falta"; "a obra é necessária".
-- Não inclui: apoio com base em números (APOIO-DADOS); apoio à reforma de mercado (APOIO-REFORMA).
+## Supercategorias
 
-## APOIO-DADOS — Apoio com base em dados
-- Supercategoria: Dados
-- Definição: o comentário cita ou elogia dados, informes ou fontes em favor de um ponto.
-- Inclui: "Los datos son claros"; "os dados estão bem organizados".
-- Não inclui: pedido de dados (DUVIDA-DADOS); crítica aos números (CRITICA-OBRA).
+### 1. Posição
 
-## APOIO-REFORMA — Apoio à reforma
-- Supercategoria: Posição
-- Definição: o comentário apoia a reforma de um equipamento público ou de um mercado.
-- Inclui: aprovação de melhorias concretas já entregues.
-- Não inclui: apoio à obra de ponte ou estrada (APOIO-OBRA).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| APOIO-OBRA — Apoio à obra | o comentário defende que a obra deve ser feita. | "o puente hace falta"; "a obra é necessária". | apoio com base em números (APOIO-DADOS); apoio à reforma de mercado (APOIO-REFORMA). |
+| APOIO-REFORMA — Apoio à reforma | o comentário apoia a reforma de um equipamento público ou de um mercado. | aprovação de melhorias concretas já entregues. | apoio à obra de ponte ou estrada (APOIO-OBRA). |
+| CRITICA-OBRA — Crítica à obra | o comentário aponta fragilidade, risco ou falha física da obra ou da estrutura. | "el puente viejo ya no aguanta"; "as goteiras atrapalham a obra". | crítica a pessoas (CRITICA-CONCEJAL, CRITICA-PREFEITO); crítica ao prazo (DEMORA-OBRA). |
+| DEMORA-OBRA — Demora da obra | o comentário diz que a obra ou a entrega está atrasada ou demorou demais. | "a reforma também demorou demais"; prazos longos criticados. | discordância com um prazo específico (DISCORDO-PLAZO). |
+| DESEJO-OBRA — Desejo de que a obra saia | o comentário expressa vontade de que a obra seja concluída. | "que a obra saia logo"; "ojalá la obra salga". | crítica à demora (DEMORA-OBRA). |
+| DISCORDO-PLAZO — Discordância com o prazo | o comentário discorda de um prazo proposto pelo vídeo ou pelo informe. | "no estoy de acuerdo con el plazo de tres años". | crítica genérica à demora (DEMORA-OBRA). |
 
-## ACOMPANHAR — Acompanhamento
-- Supercategoria: Engajamento
-- Definição: o comentário diz que vai acompanhar uma informação, portal ou processo.
-- Inclui: "vou acompanhar o portal"; "acompanhem todo mês".
-- Não inclui: pedido de dados sem intenção de acompanhar (DUVIDA-DADOS).
+### 2. Dados
 
-## CONTEXTO-VIDEO — Contexto do vídeo
-- Supercategoria: Vídeo
-- Definição: o comentário remete ao conteúdo ou à estrutura do próprio vídeo.
-- Inclui: menções ao recorrido, às posições apresentadas ou a um trecho do vídeo.
-- Não inclui: elogio genérico ao vídeo (ELOGIO-VIDEO).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| APOIO-DADOS — Apoio com base em dados | o comentário cita ou elogia dados, informes ou fontes em favor de um ponto. | "Los datos son claros"; "os dados estão bem organizados". | pedido de dados (DUVIDA-DADOS); crítica aos números (CRITICA-OBRA). |
 
-## CAMINHOES — Caminhões
-- Supercategoria: Vídeo
-- Definição: o comentário aponta o tráfego de caminhões descrito no vídeo como problema.
-- Inclui: menções ao peso e à frequência de caminhões em trecho do vídeo.
-- Não inclui: críticas à obra em geral (CRITICA-OBRA).
+### 3. Engajamento
 
-## CRITICA-OBRA — Crítica à obra
-- Supercategoria: Posição
-- Definição: o comentário aponta fragilidade, risco ou falha física da obra ou da estrutura.
-- Inclui: "el puente viejo ya no aguanta"; "as goteiras atrapalham a obra".
-- Não inclui: crítica a pessoas (CRITICA-CONCEJAL, CRITICA-PREFEITO); crítica ao prazo (DEMORA-OBRA).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| ACOMPANHAR — Acompanhamento | o comentário diz que vai acompanhar uma informação, portal ou processo. | "vou acompanhar o portal"; "acompanhem todo mês". | pedido de dados sem intenção de acompanhar (DUVIDA-DADOS). |
 
-## CRITICA-CONCEJAL — Crítica ao vereador
-- Supercategoria: Atores
-- Definição: o comentário critica um vereador ou concejal citado no vídeo.
-- Inclui: acusações de exagero ou de falsidade atribuídas a um vereador.
-- Não inclui: crítica ao prefeito (CRITICA-PREFEITO).
+### 4. Vídeo
 
-## CRITICA-PREFEITURA — Crítica à prefeitura
-- Supercategoria: Atores
-- Definição: o comentário critica a prefeitura como instituição, por promessas ou por cumprimento de compromissos.
-- Inclui: "promete tudo e entrega pouco"; "a prefeitura prometeu e não cumpriu".
-- Não inclui: crítica a uma pessoa específica (CRITICA-PREFEITO).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| CONTEXTO-VIDEO — Contexto do vídeo | o comentário remete ao conteúdo ou à estrutura do próprio vídeo. | menções ao recorrido, às posições apresentadas ou a um trecho do vídeo. | elogio genérico ao vídeo (ELOGIO-VIDEO). |
+| CAMINHOES — Caminhões | o comentário aponta o tráfego de caminhões descrito no vídeo como problema. | menções ao peso e à frequência de caminhões em trecho do vídeo. | críticas à obra em geral (CRITICA-OBRA). |
+| TELHADO — Telhado | o comentário aponta o telhado ou as goteiras descritos no vídeo. | menções a telhado e goteiras em trecho do vídeo. | apoio genérico à reforma (APOIO-REFORMA). |
 
-## CRITICA-PREFEITO — Crítica ao prefeito
-- Supercategoria: Atores
-- Definição: o comentário critica o prefeito ou uma fala dele.
-- Inclui: comentários sobre a pausa, a frase ou a conduta do prefeito.
-- Não inclui: crítica à prefeitura como órgão (CRITICA-PREFEITURA).
+### 5. Atores
 
-## CRITICA-TRANSPARENCIA — Crítica à transparência
-- Supercategoria: Gestão
-- Definição: o comentário diz que a transparência prometida não se realiza.
-- Inclui: relatórios atrasados; "é só propaganda".
-- Não inclui: pedido de dados (DUVIDA-DADOS).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| CRITICA-CONCEJAL — Crítica ao vereador | o comentário critica um vereador ou concejal citado no vídeo. | acusações de exagero ou de falsidade atribuídas a um vereador. | crítica ao prefeito (CRITICA-PREFEITO). |
+| CRITICA-PREFEITURA — Crítica à prefeitura | o comentário critica a prefeitura como instituição, por promessas ou por cumprimento de compromissos. | "promete tudo e entrega pouco"; "a prefeitura prometeu e não cumpriu". | crítica a uma pessoa específica (CRITICA-PREFEITO). |
+| CRITICA-PREFEITO — Crítica ao prefeito | o comentário critica o prefeito ou uma fala dele. | comentários sobre a pausa, a frase ou a conduta do prefeito. | crítica à prefeitura como órgão (CRITICA-PREFEITURA). |
 
-## CUSTO-OBRA — Custo da obra
-- Supercategoria: Custo
-- Definição: o comentário fala do valor da obra, do custo por unidade ou do orçamento.
-- Inclui: "el costo es alto"; "o custo por metro é o problema".
-- Não inclui: custo de aluguel (CUSTO-ALUGUEL); custo de transporte (CUSTO-TRANSPORTE).
+### 6. Gestão
 
-## CUSTO-ALUGUEL — Custo do aluguel
-- Supercategoria: Custo
-- Definição: o comentário fala de aumento de aluguel de bancas, lojas ou salas.
-- Inclui: reajustes de aluguel que afetam comerciantes.
-- Não inclui: custo da obra (CUSTO-OBRA).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| CRITICA-TRANSPARENCIA — Crítica à transparência | o comentário diz que a transparência prometida não se realiza. | relatórios atrasados; "é só propaganda". | pedido de dados (DUVIDA-DADOS). |
 
-## CUSTO-TRANSPORTE — Custo do transporte
-- Supercategoria: Custo
-- Definição: o comentário fala de aumento do custo de transporte de mercadorias ou de inflação do transporte.
-- Inclui: "a inflação do transporte também subiu".
-- Não inclui: custo de aluguel (CUSTO-ALUGUEL).
+### 7. Custo
 
-## DECRETO — Decreto
-- Supercategoria: Institucional
-- Definição: o comentário trata de um decreto citado no vídeo, de quem o assina ou do que ele diz.
-- Inclui: menções ao texto legal ou ao reajuste previsto no decreto.
-- Não inclui: promessas sem referência a texto legal (CRITICA-PREFEITURA).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| CUSTO-OBRA — Custo da obra | o comentário fala do valor da obra, do custo por unidade ou do orçamento. | "el costo es alto"; "o custo por metro é o problema". | custo de aluguel (CUSTO-ALUGUEL); custo de transporte (CUSTO-TRANSPORTE). |
+| CUSTO-ALUGUEL — Custo do aluguel | o comentário fala de aumento de aluguel de bancas, lojas ou salas. | reajustes de aluguel que afetam comerciantes. | custo da obra (CUSTO-OBRA). |
+| CUSTO-TRANSPORTE — Custo do transporte | o comentário fala de aumento do custo de transporte de mercadorias ou de inflação do transporte. | "a inflação do transporte também subiu". | custo de aluguel (CUSTO-ALUGUEL). |
 
-## DEMORA-OBRA — Demora da obra
-- Supercategoria: Posição
-- Definição: o comentário diz que a obra ou a entrega está atrasada ou demorou demais.
-- Inclui: "a reforma também demorou demais"; prazos longos criticados.
-- Não inclui: discordância com um prazo específico (DISCORDO-PLAZO).
+### 8. Institucional
 
-## DESEJO-OBRA — Desejo de que a obra saia
-- Supercategoria: Posição
-- Definição: o comentário expressa vontade de que a obra seja concluída.
-- Inclui: "que a obra saia logo"; "ojalá la obra salga".
-- Não inclui: crítica à demora (DEMORA-OBRA).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| DECRETO — Decreto | o comentário trata de um decreto citado no vídeo, de quem o assina ou do que ele diz. | menções ao texto legal ou ao reajuste previsto no decreto. | promessas sem referência a texto legal (CRITICA-PREFEITURA). |
 
-## DISCORDO-PLAZO — Discordância com o prazo
-- Supercategoria: Posição
-- Definição: o comentário discorda de um prazo proposto pelo vídeo ou pelo informe.
-- Inclui: "no estoy de acuerdo con el plazo de tres años".
-- Não inclui: crítica genérica à demora (DEMORA-OBRA).
+### 9. Dúvida
 
-## DUVIDA-DADOS — Dúvida sobre dados
-- Supercategoria: Dúvida
-- Definição: o comentário pergunta de onde vêm os dados ou se eles aparecem em algum documento.
-- Inclui: "¿esto se ve en el informe?"; "De dónde salen los datos?".
-- Não inclui: dúvida sobre a autoria ou a assinatura (DUVIDA-FONTE).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| DUVIDA-DADOS — Dúvida sobre dados | o comentário pergunta de onde vêm os dados ou se eles aparecem em algum documento. | "¿esto se ve en el informe?"; "De dónde salen los datos?". | dúvida sobre a autoria ou a assinatura (DUVIDA-FONTE). |
+| DUVIDA-FONTE — Dúvida sobre a fonte | o comentário pergunta sobre a origem, a autoria ou a confiança em uma fonte ou link. | "¿puedo confiar en este enlace?"; quem assina um informe. | pedido de dados numéricos (DUVIDA-DADOS). |
 
-## DUVIDA-FONTE — Dúvida sobre a fonte
-- Supercategoria: Dúvida
-- Definição: o comentário pergunta sobre a origem, a autoria ou a confiança em uma fonte ou link.
-- Inclui: "¿puedo confiar en este enlace?"; quem assina um informe.
-- Não inclui: pedido de dados numéricos (DUVIDA-DADOS).
+### 10. Avaliação
 
-## ELOGIO-DEBATE — Elogio ao debate
-- Supercategoria: Avaliação
-- Definição: o comentário elogia a discussão ou a forma como o tema é debatido.
-- Inclui: "Me encanta el debate"; "a discussão está boa".
-- Não inclui: elogio ao vídeo como peça (ELOGIO-VIDEO).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| ELOGIO-DEBATE — Elogio ao debate | o comentário elogia a discussão ou a forma como o tema é debatido. | "Me encanta el debate"; "a discussão está boa". | elogio ao vídeo como peça (ELOGIO-VIDEO). |
+| ELOGIO-VIDEO — Elogio ao vídeo | o comentário elogia o vídeo, a explicação ou a análise. | "Muy clara la explicación"; "Excelente análise". | elogio ao debate (ELOGIO-DEBATE). |
 
-## ELOGIO-VIDEO — Elogio ao vídeo
-- Supercategoria: Avaliação
-- Definição: o comentário elogia o vídeo, a explicação ou a análise.
-- Inclui: "Muy clara la explicación"; "Excelente análise".
-- Não inclui: elogio ao debate (ELOGIO-DEBATE).
+### 11. Ironia
 
-## FRASE-IRONIA — Ironia sobre uma frase
-- Supercategoria: Ironia
-- Definição: o comentário usa ironia sobre uma frase dita no vídeo.
-- Inclui: "a frase do prefeito é a mais bonita do vídeo".
-- Não inclui: ironia sobre uma promessa em geral (PROMESA-IRONIA).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| FRASE-IRONIA — Ironia sobre uma frase | o comentário usa ironia sobre uma frase dita no vídeo. | "a frase do prefeito é a mais bonita do vídeo". | ironia sobre uma promessa em geral (PROMESA-IRONIA). |
+| PLAN-IRONIA — Ironia sobre um plano | o comentário usa ironia sobre um plano, um projeto ou um argumento de um ator. | "qué gran plan del concejal". | ironia sobre promessa (PROMESA-IRONIA). |
+| PROMESA-IRONIA — Ironia sobre promessa | o comentário usa ironia sobre uma promessa antiga ou repetida. | "otra promesa de diez años"; "puro cuento". | ironia sobre um plano específico (PLAN-IRONIA). |
 
-## MEMORIA-BARRIO — Memória do bairro
-- Supercategoria: Pertencimento
-- Definição: o comentário conta uma lembrança ou vivência no bairro ou na cidade.
-- Inclui: "Quien escribe esto vivió en el barrio".
-- Não inclui: afirmação de origem sem lembrança (PERTENENCIA-LOCAL).
+### 12. Pertencimento
 
-## PERTENENCIA-LOCAL — Pertencimento local
-- Supercategoria: Pertencimento
-- Definição: o comentário declara de onde fala, em uma cidade, bairro ou país.
-- Inclui: "Desde Argentina"; "Aqui do Brasil".
-- Não inclui: lembrança pessoal (MEMORIA-BARRIO).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| MEMORIA-BARRIO — Memória do bairro | o comentário conta uma lembrança ou vivência no bairro ou na cidade. | "Quien escribe esto vivió en el barrio". | afirmação de origem sem lembrança (PERTENENCIA-LOCAL). |
+| PERTENENCIA-LOCAL — Pertencimento local | o comentário declara de onde fala, em uma cidade, bairro ou país. | "Desde Argentina"; "Aqui do Brasil". | lembrança pessoal (MEMORIA-BARRIO). |
 
-## PLAN-IRONIA — Ironia sobre um plano
-- Supercategoria: Ironia
-- Definição: o comentário usa ironia sobre um plano, um projeto ou um argumento de um ator.
-- Inclui: "qué gran plan del concejal".
-- Não inclui: ironia sobre promessa (PROMESA-IRONIA).
+### 13. Sem tema
 
-## PROMESA-IRONIA — Ironia sobre promessa
-- Supercategoria: Ironia
-- Definição: o comentário usa ironia sobre uma promessa antiga ou repetida.
-- Inclui: "otra promesa de diez años"; "puro cuento".
-- Não inclui: ironia sobre um plano específico (PLAN-IRONIA).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| SEM — Sem tema | o comentário não trata do tema do vídeo; marca a exclusão de tema da análise. | cumprimentos, saudações e mensagens sem conteúdo sobre o assunto. | comentário sem código que ainda trata do tema (fica sem código, sem SEM). |
 
-## TELHADO — Telhado
-- Supercategoria: Vídeo
-- Definição: o comentário aponta o telhado ou as goteiras descritos no vídeo.
-- Inclui: menções a telhado e goteiras em trecho do vídeo.
-- Não inclui: apoio genérico à reforma (APOIO-REFORMA).
+### 14. Risco
 
-## SEM — Sem tema
-- Supercategoria: Sem tema
-- Definição: o comentário não trata do tema do vídeo; marca a exclusão de tema da análise.
-- Inclui: cumprimentos, saudações e mensagens sem conteúdo sobre o assunto.
-- Não inclui: comentário sem código que ainda trata do tema (fica sem código, sem SEM).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| SEG — Segurança | o comentário fala de risco à segurança de pessoas ou da estrutura. | preocupação com a segurança do puente na cheia do rio. | crítica à solidez da obra sem menção a risco às pessoas (CRITICA-OBRA). |
 
-## SEG — Segurança
-- Supercategoria: Risco
-- Definição: o comentário fala de risco à segurança de pessoas ou da estrutura.
-- Inclui: preocupação com a segurança do puente na cheia do rio.
-- Não inclui: crítica à solidez da obra sem menção a risco às pessoas (CRITICA-OBRA).
+### 15. Raro
 
-## ATAQUE-ID — Ataque à identidade
-- Supercategoria: Raro
-- Definição: o comentário ataca alguém pela identidade, pela origem ou por um traço pessoal.
-- Inclui: insultos dirigidos a um ator por característica pessoal.
-- Não inclui: crítica à conduta pública (CRITICA-PREFEITO).
-
-## BEMMAL — Julgamento moral
-- Supercategoria: Raro
-- Definição: o comentário julga um ator ou um fato como bom ou mau em termos morais.
-- Inclui: "é um canalha"; "é uma vergonha para a cidade".
-- Não inclui: crítica técnica ou de gestão (CRITICA-PREFEITURA).
-
-## PRESO — Pedido de prisão
-- Supercategoria: Raro
-- Definição: o comentário pede prisão de um ator citado.
-- Inclui: "tinha que ir preso".
-- Não inclui: pedido de punição administrativa (PUNIR).
-
-## PUNIR — Pedido de punição
-- Supercategoria: Raro
-- Definição: o comentário pede punição, responsabilização ou cassação de um ator.
-- Inclui: "tem que ser punido"; pedido de cassação.
-- Não inclui: pedido de prisão (PRESO).
+| Código | Definição | Inclui | Não inclui |
+|---|---|---|---|
+| ATAQUE-ID — Ataque à identidade | o comentário ataca alguém pela identidade, pela origem ou por um traço pessoal. | insultos dirigidos a um ator por característica pessoal. | crítica à conduta pública (CRITICA-PREFEITO). |
+| BEMMAL — Julgamento moral | o comentário julga um ator ou um fato como bom ou mau em termos morais. | "é um canalha"; "é uma vergonha para a cidade". | crítica técnica ou de gestão (CRITICA-PREFEITURA). |
+| PRESO — Pedido de prisão | o comentário pede prisão de um ator citado. | "tinha que ir preso". | pedido de punição administrativa (PUNIR). |
+| PUNIR — Pedido de punição | o comentário pede punição, responsabilização ou cassação de um ator. | "tem que ser punido"; pedido de cassação. | pedido de prisão (PRESO). |

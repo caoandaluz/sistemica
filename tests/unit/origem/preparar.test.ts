@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { Manifesto } from '../../../src/origem/manifesto';
+import { lerMestre } from '../../../src/origem/mestre';
+import { numerarAplicacoes } from '../../../src/origem/numerar';
 import { prepararProjeto } from '../../../src/origem/preparar';
 import { fixture, RAIZ_FICTICIO, VIDEO_TESTE } from './fixture';
 
@@ -18,6 +20,9 @@ describe('prepararProjeto (fictício)', () => {
         corpus: fixture('corpus_comentarios.csv'),
         mestre: fixture('mestre.jsonl'),
         mapa: fixture('mapa-dos-videos.json'),
+        mestreCsv: fixture('mestre.csv'),
+        livro: fixture('livro-de-codigos.md'),
+        divergencias: fixture('divergencias-concordancia.json'),
         transcricao: { L: fixture('transcricoes/L.md'), E: fixture('transcricoes/E.md') },
         video: { L: VIDEO_TESTE, E: VIDEO_TESTE },
       },
@@ -27,8 +32,12 @@ describe('prepararProjeto (fictício)', () => {
 
   test('cria origem/ e midia/ com os arquivos esperados', () => {
     expect(readdirSync(path.join(destino, 'origem')).sort()).toEqual([
+      'codigos.json',
       'corpus_comentarios.csv',
+      'grupos-verificar.json',
+      'livro-de-codigos.md',
       'mapa-dos-videos.json',
+      'mestre.csv',
       'mestre.jsonl',
       'momentos-nao-casados.json',
       'transcricao-E.json',
@@ -40,6 +49,8 @@ describe('prepararProjeto (fictício)', () => {
   test('cópias idênticas à origem', () => {
     const sha = (a: string) => createHash('sha256').update(readFileSync(a)).digest('hex');
     expect(sha(path.join(destino, 'origem', 'mestre.jsonl'))).toBe(sha(fixture('mestre.jsonl')));
+    expect(sha(path.join(destino, 'origem', 'mestre.csv'))).toBe(sha(fixture('mestre.csv')));
+    expect(sha(path.join(destino, 'origem', 'livro-de-codigos.md'))).toBe(sha(fixture('livro-de-codigos.md')));
     expect(sha(path.join(destino, 'midia', 'video-L.mp4'))).toBe(sha(VIDEO_TESTE));
   });
   test('manifesto.json valida no esquema e traz os números', () => {
@@ -47,6 +58,21 @@ describe('prepararProjeto (fictício)', () => {
     expect(m.numeros.comentarios).toBe(48);
     expect(m.numeros.segmentos).toEqual({ L: 29, E: 25 });
     expect(m.origem['transcricao-L.json']).toBeDefined();
+  });
+  test('codigos.json: 34 códigos com SEM', () => {
+    const c = lerJson(path.join(destino, 'origem', 'codigos.json'));
+    expect(c).toHaveLength(34);
+    expect(c.find((x: any) => x.id === 'SEM')).toMatchObject({ ordem: expect.any(Number), nome: expect.any(String) });
+  });
+  test('grupos-verificar.json: 11 grupos, ids das respostas iguais aos de numerarAplicacoes', () => {
+    const g = lerJson(path.join(destino, 'origem', 'grupos-verificar.json'));
+    expect(g.map((x: any) => x.id)).toHaveLength(11);
+    const r13 = g.find((x: any) => x.id === 'r13-h3');
+    const registros = lerMestre(fixture('mestre.jsonl'));
+    const k = registros.findIndex((r) => r.video === 'L' && r.id === 'C0024');
+    const i = registros[k]!.codigos.findIndex((a) => a.regra === 'R13-H3');
+    expect(r13.respostas.nao).toEqual([{ tipo: 'codigo.remover', alvo: { video: 'L', id: 'C0024' }, aplicacaoId: numerarAplicacoes(registros)[k]![i] }]);
+    expect(relatorio.grupos).toHaveLength(11);
   });
   test('transcrições em JSON', () => {
     const L = lerJson(path.join(destino, 'origem', 'transcricao-L.json'));
