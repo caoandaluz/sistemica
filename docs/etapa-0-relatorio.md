@@ -26,7 +26,7 @@
 
 ## Resultados
 
-- **Testes de unidade:** 192 passam (35 de paridade pulados sem os dados reais).
+- **Testes de unidade:** 191 passam (35 de paridade pulados sem os dados reais).
 - **Paridade com os dados reais (local):** 35 de 35. Números conferidos, lidos do banco quando cabe:
   - 4.590 comentários no corpus, 255 excluídos, 4.335 elegíveis (L 2.227, E 2.108);
   - 7.937 aplicações, 7.916 pares distintos, fontes 7.425 / 492 / 20, 387 na camada R17, 559 SEM;
