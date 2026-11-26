@@ -24,6 +24,6 @@ Sonda rodada no Electron 45.5.0 (Windows 11), no processo principal e num proces
 - Os testes de unidade rodam no Node do sistema (24.19), que tem o mesmo módulo; o Vitest não precisa de Electron.
 - Mesmos pragmas e mesma `VACUUM INTO` do contrato v1.2, seção 2.
 
-## A conferir na Tarefa 5
+## Confirmação na Tarefa 5
 
-O `--fumaca` chama `prova.banco` nos três binários (Windows, Mac arm64, Mac x64); só a passagem nos três fecha esta decisão. Se o Mac falhar, a alternativa é better-sqlite3 13.2.0.
+O `--fumaca` chamou `prova.banco` nos três binários empacotados (Windows x64, Mac arm64, Mac x64) na execução `45839671171` do CI, inclusive `fullfsync=1` nos dois Macs: decisão fechada (ver `instaladores.md`).
