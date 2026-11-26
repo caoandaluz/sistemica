@@ -4,17 +4,32 @@ out/
 release/
 coverage/
 .vite/
+test-results/
+playwright-report/
 *.log
 .DS_Store
 Thumbs.db
+.env
+.env.*
 
-# Dados da pesquisa nunca entram no repositório (comentários, vídeos, transcrições, projetos)
+# Dados da pesquisa nunca entram no repositório. Só tests/fixtures/ (dados fictícios) é liberado.
 *.mp4
 *.m4a
 *.webm
+*.sqlite
+*.sqlite-*
+*.db
+*.jsonl
+*.xlsx
+*.qdpx
+*.csv
+*.ods
+*.zip
 *.sistemica
+backups/
+origem/
+midia/
 projeto-*/
 dados/
-fixtures-privadas/
-.env
-.env.*
+!tests/fixtures/
+!tests/fixtures/**
