@@ -18,24 +18,26 @@
 - `BrowserWindow`: `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true`, `spellcheck: false`, sem `webviewTag`.
 - Rede bloqueada: toda requisição cujo esquema não seja `sistemica:` (ou `devtools:` na build de desenvolvimento) é cancelada; CSP `default-src 'self' sistemica:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' sistemica: data:; media-src sistemica:; connect-src 'none'; object-src 'none'; frame-src 'none'`.
 - Fusíveis na build final: `RunAsNode` off, `EnableNodeOptionsEnvironmentVariable` off, `EnableNodeCliInspectArguments` off, `OnlyLoadAppFromAsar` on, `EnableEmbeddedAsarIntegrityValidation` on, `GrantFileProtocolExtraPrivileges` off, `EnableCookieEncryption` on. A build de teste (Playwright) difere só em `EnableNodeCliInspectArguments` on.
-- Pragmas do banco: `journal_mode=DELETE`, `synchronous=FULL`, `fullfsync=ON` (só macOS), `foreign_keys=ON`, `trusted_schema=OFF`.
+- Pragmas do banco: `journal_mode=DELETE`, `synchronous=FULL`, `fullfsync=ON` (só macOS), `foreign_keys=ON`, `trusted_schema=OFF`, `busy_timeout=5000`. Uma única conexão de escrita, no principal; leituras pesadas leem de cópia feita com `VACUUM INTO ?` (parâmetro ligado, nunca caminho dentro do SQL).
+- Contratos: `docs/contratos.md` v1.1 é a autoridade para pasta de projeto, manifesto, banco, eventos e IPC.
+- Builds de Mac no CI só por `workflow_dispatch` e em etiqueta de versão (`v*`), para poupar a cota de minutos.
 - Texto de comentário é sempre não confiável: nunca `dangerouslySetInnerHTML`, nunca `innerHTML`.
 - Interface em português do Brasil; textos de comentários e transcrições na língua original, sem tradução.
 - Mensagens de commit em português, terminando com `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 ## Review Focus
 
-1. **Comentários com emojis compostos** (bandeiras, tom de pele, seletor de variação): posições de citação e de QDPX contadas em pontos de código, não em unidades UTF-16; uma bandeira não pode partir um destaque ao meio. Teste em `tests/unit/origem/texto.test.ts` (Tarefa 6).
-2. **Caminho do projeto com acento, espaço e nome longo** (`C:\Users\João\Área de Trabalho\Projeto Sistemica – teste\`): abrir banco, servir vídeo e calcular manifesto funcionam igual. Teste em `tests/unit/main/abrir-banco.test.ts` (Tarefa 4) e `tests/unit/origem/manifesto.test.ts` (Tarefa 7).
+1. **Comentários com emojis compostos** (bandeiras, tom de pele, seletor de variação): posições de citação e de QDPX contadas em **pontos de código** (uma bandeira = 2, como o ATLAS.ti conta), nunca em unidades UTF-16; e, só na tela, os destaques respeitam limites de grafema (uma bandeira nunca é partida ao meio). Testes em `tests/unit/origem/texto.test.ts` (Tarefa 7).
+2. **Caminho do projeto com acento, apóstrofo, espaço e nome longo** (`C:\Users\João D'Ávila\Área de Trabalho\Projeto Sistemica – teste\`): abrir banco, servir vídeo e calcular manifesto funcionam igual. Teste em `tests/unit/main/abrir-banco.test.ts` (Tarefa 4) e `tests/unit/origem/manifesto.test.ts` (Tarefa 7).
 3. **Requisição de faixa fora do arquivo ou malformada** (`Range: bytes=999999999-`, `bytes=abc`, sem cabeçalho): resposta 416 ou 200 completo, nunca exceção que derrube o processo. Teste em `tests/unit/main/faixa.test.ts` (Tarefa 3).
 4. **Pedido de mídia com identificador desconhecido ou com `..`** (`sistemica://midia/video/../../segredo`): 404, sem tocar o disco fora do registro. Teste em `tests/unit/main/protocolo-midia.test.ts` (Tarefa 3).
 5. **Texto de comentário que começa com `=`, `@`, `+`, `-` ou contém quebra de linha e emoji**: no xlsx, célula do tipo texto com o conteúdo idêntico. Teste em `tests/unit/exportar/xlsx.test.ts` (Tarefa 8).
 
 ---
 
-### Task 1: Contratos (documento)
+### Task 1: Contratos (documento) — FEITA
 
-Modelo: agente principal (Opus 5.5), esforço high. Revisado pelo Fable junto com este plano antes da Tarefa 2.
+`docs/contratos.md` v1.1, revisado pelo Fable (rodadas 2 e 3 do extracheck). Os passos abaixo ficam como registro.
 
 **Files:**
 - Create: `docs/contratos.md`
@@ -87,7 +89,7 @@ Expected: FAIL (módulo inexistente)
 
 - [ ] **Step 3: Implementar `src/main/seguranca.ts`**
 
-Exportar `CSP`, `requisicaoPermitida(url: string): boolean`, `opcoesJanela(): BrowserWindowConstructorOptions`, `aplicarSeguranca(sessao)` (CSP por `onHeadersReceived`, cancela pelo `onBeforeRequest` o que `requisicaoPermitida` recusa, `setPermissionRequestHandler` e `setPermissionCheckHandler` negando tudo), `bloquearNavegacao(contents)` (`will-navigate` e `setWindowOpenHandler` negam). `src/main/index.ts`: `app.requestSingleInstanceLock()` (segunda instância só foca a primeira), `app.enableSandbox()`, carrega `sistemica://app/index.html` (a Tarefa 3 registra o esquema; nesta tarefa, em desenvolvimento, carregar pelo servidor do electron-vite).
+Exportar `CSP`, `requisicaoPermitida(url: string): boolean`, `opcoesJanela(): BrowserWindowConstructorOptions`, `aplicarSeguranca(sessao)` (CSP por `onHeadersReceived`, cancela pelo `onBeforeRequest` o que `requisicaoPermitida` recusa, `setPermissionRequestHandler` e `setPermissionCheckHandler` negando tudo), `bloquearNavegacao(contents)` (`will-navigate` e `setWindowOpenHandler` negam). `src/main/index.ts`: `app.requestSingleInstanceLock()` (segunda instância só foca a primeira), `app.enableSandbox()`, registra o esquema `sistemica` como privilegiado antes do `ready` e a rota `sistemica://app/<arquivo>` em `src/main/rota-app.ts` (`tratarApp(req: Request): Promise<Response>`: só arquivos de `out/renderer`, conferindo que o caminho resolvido continua dentro da pasta; tipo MIME por extensão, `text/javascript` para `.js`/`.mjs`); carrega `sistemica://app/index.html`. A rota de mídia é da Tarefa 3.
 
 - [ ] **Step 4: Rodar os testes de unidade**
 
@@ -102,6 +104,7 @@ test('abre, mostra a versão e não faz requisição de rede', async () => {
   const app = await electron.launch({ args: ['.'], env: { ...process.env, SISTEMICA_TESTE: '1' } });
   const page = await app.firstWindow();
   const externas: string[] = [];
+  // além da página, o principal registra (só com SISTEMICA_TESTE) os pedidos cancelados pelo onBeforeRequest da sessão; o teste exige esse registro vazio
   page.on('request', r => { if (!r.url().startsWith('sistemica:')) externas.push(r.url()); });
   await expect(page.getByTestId('versao')).toHaveText(/^\d+\.\d+\.\d+$/);
   expect(await page.evaluate(() => window.open('https://example.com'))).toBeNull();
@@ -112,8 +115,19 @@ test('abre, mostra a versão e não faz requisição de rede', async () => {
 
 - [ ] **Step 6: Rodar e ver passar**
 
-Run: `npx electron-vite build && npx playwright test tests/e2e/casca.spec.ts`
+Run: `npx electron-vite build && npx playwright test tests/e2e/casca.spec.ts` (a build de teste é lançada com `--host-resolver-rules="MAP * ~NOTFOUND"` como reforço)
 Expected: 1 passed
+
+- [ ] **Step 6b: Testes da rota `app` (travessia e MIME)**
+
+```ts
+for (const u of ['sistemica://app/%2e%2e%2fpackage.json', 'sistemica://app/..%5c..%5cpackage.json', 'sistemica://app/C:/Windows/win.ini', 'sistemica://app/index.html%00.js'])
+  test(`travessia recusada: ${u}`, async () => expect((await tratarApp(new Request(u))).status).toBe(404));
+test('módulo com MIME de JavaScript', async () => expect((await tratarApp(new Request('sistemica://app/assets/index.js'))).headers.get('Content-Type')).toMatch(/text\/javascript/));
+```
+
+Run: `npx vitest run tests/unit/main/rota-app.test.ts`
+Expected: PASS
 
 - [ ] **Step 7: Commit**
 
@@ -151,7 +165,8 @@ test('várias faixas não são suportadas', () => expect(interpretarFaixa('bytes
 
 ```ts
 test('id desconhecido = 404', async () => expect((await tratarPedido(new Request('sistemica://midia/video/X'))).status).toBe(404));
-test('travessia = 404', async () => expect((await tratarPedido(new Request('sistemica://midia/video/../../segredo'))).status).toBe(404));
+test('id fora do padrão = 404', async () => expect((await tratarPedido(new Request('sistemica://midia/video/%2e%2e%2fsegredo'))).status).toBe(404));
+test('pedido abortado fecha o fluxo de leitura', async () => { /* aborta o AbortSignal no meio; fluxosAbertos() volta a 0 */ });
 test('faixa válida = 206 com Content-Range', async () => {
   registrarMidia('T', caminhoFixture('midia/teste-20s.mp4'));
   const r = await tratarPedido(new Request('sistemica://midia/video/T', { headers: { Range: 'bytes=0-99' } }));
@@ -192,10 +207,12 @@ test('vídeo busca para 00:00:12 e dispara seeked', async () => {
 Run: `npx electron-vite build && npx playwright test tests/e2e/video.spec.ts`
 Expected: 1 passed
 
-- [ ] **Step 7: Prova local com o vídeo real de 47 min (fora do repositório)**
+- [ ] **Step 7: Prova de ponta a ponta com o vídeo real de 47 min (local, fora do repositório)**
 
-Run: `npx vitest run tests/paridade/video-real.test.ts` com `SISTEMICA_DADOS_REAIS` definido; o teste serve `videos\uZIhM5ARXNs_720p.mp4`, pede `bytes=150000000-150000999` e confere 206 com 1.000 bytes.
-Expected: PASS (pulado sem a variável)
+`tests/e2e/video-real.spec.ts` (pulado sem `SISTEMICA_DADOS_REAIS`): registra `videos\uZIhM5ARXNs_720p.mp4` como `E`, faz 20 buscas em posições espalhadas (de 30 s a 46 min), exige `seeked` em menos de 0,5 s em cada uma, confere no registro do manipulador respostas 206 com pelo menos 10 inícios de faixa diferentes, e no fim `fluxosAbertos()` é 0.
+
+Run: `npx playwright test tests/e2e/video-real.spec.ts` com `SISTEMICA_DADOS_REAIS=C:\Users\alexa\Desktop\Pesquisa Rafa`
+Expected: 1 passed
 
 - [ ] **Step 8: Commit**
 
@@ -212,22 +229,25 @@ Modelo: principal (Opus 5.5), esforço high.
 - Test: `tests/unit/main/abrir-banco.test.ts`
 
 **Interfaces:**
-- Produces: `abrirBanco(caminho: string, opcoes?: { somenteLeitura?: boolean }): Banco` com `Banco = { exec(sql: string): void; prepare(sql: string): Instrucao; pragma(nome: string): unknown; fechar(): void }`; `backupPara(banco: Banco, destino: string): Promise<{ sha256: string; integro: boolean }>`.
+- Produces: `abrirBanco(caminho: string, opcoes?: { somenteLeitura?: boolean }): Banco` com `Banco = { exec(sql: string): void; prepare(sql: string): Instrucao; pragma(nome: string): unknown; transacao<T>(fn: () => T): T; fechar(): void }`; `copiaInstantanea(banco: Banco, destino: string): void` (`VACUUM INTO ?`); `backupPara(banco: Banco, destino: string): Promise<{ sha256: string; integro: boolean }>`.
 
 - [ ] **Step 1: Decidir o motor**
 
-Verificar se `node:sqlite` existe no processo principal do Electron 45.5.0 sem flag (`process.versions.node`; `require('node:sqlite')` dentro de `app.whenReady`) e se ele expõe backup (`backup()` ou `VACUUM INTO`). Critério: usar `node:sqlite` se carregar sem flag e suportar `VACUUM INTO`; senão, better-sqlite3 13.2.0 com `@electron/rebuild` no CI. Registrar a decisão, a versão do Node embutido e o motivo em `docs/decisoes/sqlite.md`.
+Verificar no processo principal do Electron 45.5.0 (`process.versions.node`): `node:sqlite` carrega sem flag; grau de estabilidade declarado na documentação da versão do Node embutido; abre em somente leitura; aceita `trusted_schema` e `fullfsync`; suporta `VACUUM INTO ?` com parâmetro; funciona num processo utilitário; versão do SQLite embutido. Usar `node:sqlite` só se todos passarem; senão, better-sqlite3 13.2.0 com `@electron/rebuild` no CI, registrando como o Vitest roda os testes do banco (o binário compilado para o Electron não carrega no Node do sistema). Registrar a decisão, a versão do Node embutido e o motivo em `docs/decisoes/sqlite.md`.
 
 - [ ] **Step 2: Testes**
 
 ```ts
 test('pragmas de durabilidade', () => {
-  const b = abrirBanco(tmp('Área de Trabalho – teste/projeto.sqlite')); // Review Focus 2
+  const b = abrirBanco(tmp("João D'Ávila/Área de Trabalho – teste/projeto.sqlite")); // Review Focus 2
   expect(b.pragma('journal_mode')).toBe('delete');
   expect(b.pragma('synchronous')).toBe(2); // FULL
   expect(b.pragma('foreign_keys')).toBe(1);
   expect(b.pragma('trusted_schema')).toBe(0);
+  expect(b.pragma('busy_timeout')).toBe(5000);
 });
+test('transação desfaz tudo em erro', () => { /* transacao(() => { insere; throw }) deixa a tabela vazia */ });
+test('cópia instantânea com apóstrofo no destino', () => { /* copiaInstantanea(b, tmp("D'Ávila/copia.sqlite")); abre a cópia e lê a linha */ });
 test('somente leitura recusa escrita', () => { /* abrirBanco(..., { somenteLeitura: true }).exec('CREATE TABLE x(a)') lança */ });
 test('backup íntegro com sha256', async () => {
   const r = await backupPara(b, tmp('backups/b1.sqlite'));
@@ -263,11 +283,11 @@ Modelo: principal (Opus 5.5), esforço high.
 
 **Interfaces:**
 - Consumes: Tarefas 2 a 4.
-- Produces: artefatos `Sistemica-<versao>-win-x64.exe` (NSIS por usuário, `perMachine: false`, `oneClick: false`, `deleteAppDataOnUninstall: false`), `Sistemica-<versao>-mac-arm64.dmg` e `Sistemica-<versao>-mac-x64.dmg`.
+- Produces: artefatos `Sistemica-<versao>-win-x64.exe` (NSIS por usuário, `perMachine: false`, `oneClick: true`, `deleteAppDataOnUninstall: false`), `Sistemica-<versao>-mac-arm64.dmg` e `Sistemica-<versao>-mac-x64.dmg`.
 
 - [ ] **Step 1: `--fumaca`**
 
-Com `--fumaca`, o app abre sem janela visível, executa `prova.banco` e o carregamento de `sistemica://app/index.html`, escreve `OK <versao> <motor-sqlite>` na saída padrão e sai com código 0 (código 1 em qualquer falha).
+Com `--fumaca <arquivo-resultado>`, o app abre sem janela visível, executa `prova.banco` (e falha se os pragmas divergirem do esperado, inclusive `fullfsync` no Mac), carrega `sistemica://app/index.html`, toca e busca o vídeo de teste (`seeked` em 12 s), grava `OK <versao> <motor-sqlite>` no arquivo indicado e sai com código 0 (código 1 em qualquer falha). No Windows o CI usa `Start-Process -Wait -PassThru` e lê o arquivo.
 
 - [ ] **Step 2: Fusíveis e assinatura ad hoc**
 
@@ -279,7 +299,7 @@ Falha (código 1) se algum arquivo versionado fora de `tests/fixtures/` tiver ex
 
 - [ ] **Step 4: Workflow `.github/workflows/build.yml`**
 
-Gatilhos: `push` em `main` e `workflow_dispatch`. Ações fixadas por SHA. Jobs: `verificar` (ubuntu: `npm ci`, `node scripts/checar-dados.mjs`, `npm audit --audit-level=high`, `npx tsc --noEmit`, `npx vitest run`); `windows` (windows-latest: build, `electron-builder --win nsis --x64`, executa o app desempacotado com `--fumaca` e exige `OK`); `mac` (matriz macos-14 arm64 e macos-13 x64: build, `electron-builder --mac dmg`, `codesign --verify --deep --strict` no `.app`, executa com `--fumaca`). Artefatos enviados com retenção de 7 dias.
+Gatilhos: `push` em `main` (jobs `verificar` e `windows`), `workflow_dispatch` e etiquetas `v*` (todos, inclusive `mac`). Ações fixadas por SHA. Jobs: `verificar` (ubuntu: `npm ci`, `node scripts/checar-dados.mjs`, `npm audit --audit-level=high`, `npx tsc --noEmit`, `npx vitest run`); `windows` (windows-latest: build de teste e testes de ponta a ponta do Playwright; build final, `electron-builder --win nsis --x64`, instala em silêncio, roda `--fumaca`, cria um arquivo em `%LOCALAPPDATA%\Sistemica\projetos`, desinstala, confere que o arquivo ficou, reinstala por cima e confere de novo); `mac` (arm64 em `macos-14` e x64 num runner Intel disponível, ou a build x64 sob Rosetta no arm64 se não houver; registrar qual: build de teste e ponta a ponta; build final, `electron-builder --mac dmg` com `minimumSystemVersion` registrado, `codesign --verify --deep --strict` no `.app`, `--fumaca`). Artefatos com retenção de 7 dias. Registrar em `docs/decisoes/instaladores.md` os sistemas mínimos do Electron 45.
 
 - [ ] **Step 5: Rodar no GitHub**
 
@@ -332,7 +352,7 @@ Modelo: Sonnet 5.5, esforço high (paralelo às Tarefas 2 a 5, depois da 6). O p
   - `lerMestre(caminhoJsonl: string): RegistroMestre[]` (validação zod tolerante: `momento_video` e `duvida` opcionais com padrão `[]` e `""`; `harmonizacao`, `extracheck`, `atores_por_regra`, `texto`, `rodada` opcionais);
   - `lerTranscricao(caminhoMd: string, video: 'L' | 'E'): Segmento[]` com `Segmento = { id: number; inicio: number; fim: number; texto: string; marcas: string[] }` (segundos; `marcas` guarda `recuperado`, `só na legenda`, etiquetas de língua);
   - `resolverMomentos(momentos: Momento[], segmentos: Segmento[]): { segmentoIds: number[]; casou: boolean }[]`;
-  - `pontosDeCodigo(texto: string): string[]` e `localizarCitacao(texto: string, citacao: string): { inicio: number; fim: number }[]` (em pontos de código; citação com " ... " vira várias faixas);
+  - `pontosDeCodigo(texto: string): string[]` (por `Array.from`), `localizarCitacao(texto: string, citacao: string): { inicio: number; fim: number }[]` (em pontos de código; citação com " ... " vira várias faixas; não supõe ordem entre as partes; primeira ocorrência de cada uma) e `limitesDeGrafema(texto: string): number[]` (por `Intl.Segmenter`, em pontos de código; só para a tela);
   - `calcularManifesto(pastaOrigem: string): Manifesto`;
   - `estatisticas(registros: RegistroMestre[]): { comentarios: number; porVideo: Record<'L'|'E', number>; aplicacoes: number; paresDistintos: number; comR17: number; comDuvida: number; comMomento: number; seisOuMais: number }`;
   - `prepararProjeto(origem: { pesquisa: string }, destino: string): RelatorioPreparacao` (copia os arquivos de origem para `destino/origem/`, os vídeos para `destino/midia/`, grava `transcricao-L.json`, `transcricao-E.json`, `momentos-nao-casados.json` e `manifesto.json`).
@@ -340,10 +360,12 @@ Modelo: Sonnet 5.5, esforço high (paralelo às Tarefas 2 a 5, depois da 6). O p
 - [ ] **Step 1: Testes de unidade com o projeto fictício (inclui Review Focus 1)**
 
 ```ts
-test('bandeira é um ponto de código só', () => expect(pontosDeCodigo('a🇧🇷b')).toEqual(['a', '🇧🇷', 'b']));
-test('tom de pele não parte', () => expect(pontosDeCodigo('👍🏽')).toHaveLength(1));
+test('bandeira são dois pontos de código', () => expect(pontosDeCodigo('a🇧🇷b')).toHaveLength(4));
+test('tom de pele são dois pontos de código', () => expect(pontosDeCodigo('👍🏽')).toHaveLength(2));
 test('citação com reticências vira duas faixas', () => expect(localizarCitacao('x AAA y BBB z', 'AAA ... BBB')).toEqual([{ inicio: 2, fim: 5 }, { inicio: 8, fim: 11 }]));
-test('citação depois de bandeira conta em pontos de código', () => expect(localizarCitacao('🇧🇷 viva', 'viva')).toEqual([{ inicio: 2, fim: 6 }]));
+test('partes fora de ordem: primeira ocorrência de cada uma', () => expect(localizarCitacao('x BBB y AAA z', 'AAA ... BBB')).toEqual([{ inicio: 8, fim: 11 }, { inicio: 2, fim: 5 }]));
+test('citação depois de bandeira conta em pontos de código', () => expect(localizarCitacao('🇧🇷 viva', 'viva')).toEqual([{ inicio: 3, fim: 7 }]));
+test('limites de grafema não partem bandeira', () => expect(limitesDeGrafema('a🇧🇷b')).toEqual([0, 1, 3, 4]));
 test('registro do padrão-especialista sem momento_video', () => expect(lerMestre(fixture('mestre.jsonl')).find(r => r.rodada)!.momento_video).toEqual([]));
 test('transcrição: marcas e segundos', () => { const s = lerTranscricao(fixture('transcricoes/L.md'), 'L'); expect(s[0].inicio).toBe(0); expect(s.some(x => x.marcas.includes('recuperado'))).toBe(true); });
 test('momento não casado é relatado', () => expect(resolverMomentos([{ tempo: '[00:28:32–00:28:44]', texto: 'x', base: 'retoma uma fala' }], segs).at(0)!.casou).toBe(false));
@@ -364,7 +386,8 @@ test('números iguais aos entregues ao especialista', () => {
   expect(e).toEqual({ comentarios: 4335, porVideo: { L: 2227, E: 2108 }, aplicacoes: 7937, paresDistintos: 7916, comR17: 216, comDuvida: 472, comMomento: 735, seisOuMais: 118 });
 });
 test('1.066 momentos, 2 não casam', () => { /* resolverMomentos em todos: 1064 casam; os 2 que não casam são E C2067 e E C2174 */ });
-test('todas as 7.425 citações de fonte comentário são localizáveis', () => { /* 6.840 exatas + 585 por partes */ });
+test('7.425 citações de fonte comentário: 6.281 exatas não vazias, 585 por partes, 559 vazias (SEM)', () => {});
+test('segmentos: L 184, E 941', () => {});
 test('corpus: 4.590 comentários, 255 excluídos', () => { /* lerCorpus */ });
 ```
 
@@ -383,21 +406,55 @@ git add src/origem scripts/preparar-projeto.ts tests/unit/origem tests/paridade
 git commit -m "Leitura da origem, transcrição, momentos, manifesto e preparação do projeto, com paridade"
 ```
 
+### Task 7b: Origem completa do pacote (códigos, mestre.csv, grupos de Verificar)
+
+Modelo: Sonnet 5.5, esforço high (depois da Tarefa 7). O principal confere os números.
+
+**Files:**
+- Create: `src/origem/codigos.ts`, `src/origem/grupos.ts`
+- Modify: `src/origem/preparar.ts` (ou `scripts/preparar-projeto.ts`)
+- Test: `tests/unit/origem/grupos.test.ts`, `tests/paridade/grupos.test.ts`
+
+**Interfaces:**
+- Produces: `lerCodigos(livroMd: string, xlsxV14?: string): CodigoOrigem[]` (34 códigos, inclui `SEM`, na ordem da v1.4; contrato 1.4); `gerarGrupos(registros, corpus, divergencias): GrupoVerificar[]` (contrato 1.3); `prepararProjeto` passa a gravar `codigos.json`, copia `mestre.csv` e grava `grupos-verificar.json`.
+
+- [ ] **Step 1: Testes com o fictício** (membros dos grupos ironia, contrário, seis-ou-mais, r17 conferidos à mão contra o LEIA-ME do fictício).
+- [ ] **Step 2: Implementar.** Respostas (`sim`/`nao`) só para `r10-h4` e `r13-h3` nesta etapa: `sim` = nenhuma operação; `nao` = remover as aplicações com regra `R10-H4`/`R13-H3` e os atores com `atores_por_regra` R10-H4. As 9 perguntas de regra ficam sem respostas (pendência A13 do pesquisador).
+- [ ] **Step 3: Paridade local**: dúvidas 472, r10-h4 24, r13-h3 47, divergências 73, r17 216, vídeo-r8-r9-r16 222, ironia 128, contrário 159, raros 391, seis-ou-mais 118, coordenada 147.
+- [ ] **Step 4: Commit** `Origem completa: códigos, mestre.csv e grupos de Verificar`.
+
+### Task 4b: Criar o banco v1 a partir da origem
+
+Modelo: principal (Opus 5.5), esforço high (depois das Tarefas 4 e 7b).
+
+**Files:**
+- Create: `src/main/db/esquema.sql` (DDL do contrato 2), `src/main/db/criar.ts`, `src/main/db/eventos.ts` (só o necessário para o evento 1 e o cálculo do hash do contrato 3.1)
+- Test: `tests/unit/main/criar-banco.test.ts`, `tests/paridade/banco.test.ts`
+
+**Interfaces:**
+- Consumes: `abrirBanco` (Tarefa 4); leitores da origem (Tarefas 7 e 7b).
+- Produces: `criarBancoDaOrigem(pastaProjeto: string): { eventos: number; aplicacoes: number }` (contrato 2.1); `hashEvento(anterior: string, campos: CamposEvento): string` (contrato 3.1).
+
+- [ ] **Step 1: Testes com o fictício**: ids de aplicação 1..N na ordem do mestre; `SEM` preservado; comentário sem código algum preservado; ordem dos atores preservada; chaves estrangeiras recusam comentário inexistente em `ator_comentario`, `anotacao` e `grupo_membro`; evento 1 `projeto.criar` com `hash_anterior` de 64 zeros e hash recalculável.
+- [ ] **Step 2: Implementar e passar.**
+- [ ] **Step 3: Paridade local lida do banco**: 4.335 elegíveis (2.227 + 2.108) e 4.590 no total; 7.937 aplicações; 7.916 pares distintos; 216 com R17; 472 com dúvida; 735 com momento; 1.066 momentos; 118 com 6 ou mais códigos distintos sem `SEM`.
+- [ ] **Step 4: Commit** `Criação do banco v1 a partir da origem, com paridade`.
+
 ### Task 8: Exportação xlsx reproduzindo a v1.4
 
-Modelo: Sonnet 5.5, esforço medium (depois da Tarefa 7). O principal decide a biblioteca.
+Modelo: Sonnet 5.5, esforço high (depois da Tarefa 4b). O principal decide a biblioteca. Especificação de referência: `C:\Users\alexa\tools\pesquisa-rafa\exportar_contexto_rafael.py` e `consolidar.py` (leitura).
 
 **Files:**
 - Create: `src/exportar/xlsx.ts`, `docs/decisoes/xlsx.md`
 - Test: `tests/unit/exportar/xlsx.test.ts`, `tests/paridade/xlsx.test.ts`
 
 **Interfaces:**
-- Consumes: `lerCorpus`, `lerMestre`, `estatisticas` (Tarefa 7).
-- Produces: `exportarXlsx(registros: RegistroMestre[], corpus: Comentario[], destino: string, opcoes: { idProjeto: string; ultimoEvento: number }): Promise<void>` com as abas e colunas da v1.4 (Leia primeiro, Comentários, Códigos, Contagens com fórmulas, Livro de códigos, Excluídos), mais as colunas "Estado de revisão", "Comentário rápido" e "Anotações", e uma aba oculta `_sistemica` com `idProjeto` e `ultimoEvento` (A11).
+- Consumes: banco criado pela Tarefa 4b (`abrirBanco`, `copiaInstantanea`).
+- Produces: `exportarXlsx(banco: Banco, destino: string, opcoes: { idProjeto: string; ultimoEvento: number; hashUltimoEvento: string }): Promise<void>` (exporta **do banco**, a partir de uma cópia instantânea); `exportarOds(banco, destino)` e `exportarCsv(banco, destino, { separador: ';' | ',' })`; a aba Códigos ganha a coluna "ID da aplicação" com as abas e colunas da v1.4 (Leia primeiro, Comentários, Códigos, Contagens com fórmulas, Livro de códigos, Excluídos), mais as colunas "Estado de revisão", "Comentário rápido" e "Anotações", e uma aba oculta `_sistemica` com `idProjeto` e `ultimoEvento` (A11).
 
 - [ ] **Step 1: Decidir a biblioteca**
 
-Comparar ExcelJS 4.4.0 com o pacote `xlsx` (SheetJS) da CDN oficial quanto a: célula de texto preservada sem apóstrofo, fórmulas `COUNTIFS` com nome de aba acentuado, estilos (Arial, cabeçalho, congelar, filtro automático), fluxo por partes para 250 mil células, vulnerabilidades conhecidas. Registrar em `docs/decisoes/xlsx.md`.
+Comparar ExcelJS 4.4.0 com o pacote `xlsx` (SheetJS) da CDN oficial quanto a: gravação de **ods** (o ExcelJS não grava ods: se for o caso, ExcelJS para xlsx e SheetJS só para ods); célula de texto preservada sem apóstrofo, fórmulas `COUNTIFS` com nome de aba acentuado, estilos (Arial, cabeçalho, congelar, filtro automático), fluxo por partes para 250 mil células, vulnerabilidades conhecidas. Registrar em `docs/decisoes/xlsx.md`.
 
 - [ ] **Step 2: Testes (inclui Review Focus 5)**
 
@@ -409,7 +466,9 @@ test('texto perigoso fica texto, idêntico', async () => {
   expect(c.valor).toBe('=SOMA(A1)');
 });
 test('emoji, bandeira e quebra de linha sobrevivem', async () => { /* valor idêntico ao do corpus */ });
-test('aba _sistemica oculta com idProjeto e ultimoEvento', async () => { /* estado 'hidden' e valores */ });
+test('aba _sistemica oculta com idProjeto, ultimoEvento e hashUltimoEvento, repetidos numa linha visível de Leia primeiro', async () => {});
+test('ods abre e tem as mesmas abas', async () => {});
+test('csv com ponto e vírgula e BOM', async () => {});
 test('Contagens usa COUNTIFS sobre a aba Comentários', async () => { /* fórmula em D3 */ });
 ```
 
@@ -429,6 +488,8 @@ test('igual à v1.4', async () => expect(await diferencas(gerado, referencia)).t
 Run: `SISTEMICA_DADOS_REAIS=... npx vitest run tests/paridade/xlsx.test.ts`
 Expected: PASS
 
+- [ ] **Step 4b: Ida e volta manual pelo Google Planilhas** com o projeto fictício: exportar, subir, editar uma célula, baixar como xlsx e ler; registrar em `docs/decisoes/xlsx.md` se a aba oculta e as células que começam com "=" e "@" voltaram intactas.
+
 - [ ] **Step 5: Commit**
 
 ```bash
@@ -443,7 +504,7 @@ Modelo: principal (Opus 5.5), esforço medium.
 **Files:**
 - Create: `docs/etapa-0-relatorio.md`
 
-- [ ] **Step 1: Escrever o relatório** com: decisões (motor SQLite, biblioteca xlsx, assinatura ad hoc), resultados dos testes de unidade, ponta a ponta, paridade e CI (links dos artefatos), o que não pôde ser provado sem Mac real (instruções curtas para quem tiver um Mac: baixar o dmg do artefato, abrir pelo caminho do macOS dele, rodar `--fumaca`), e as pendências para o pesquisador (C1, E5/S2, A13).
+- [ ] **Step 1: Escrever o relatório** com: decisões (motor SQLite, biblioteca xlsx/ods, assinatura ad hoc, runners), resultados dos testes de unidade, ponta a ponta, paridade e CI (links dos artefatos), e as pendências para o pesquisador (C1, E5/S2, A13). Se não houver Mac real disponível, escrever em destaque "Mac ainda não provado em máquina real" e manter isso como pendência de saída da Etapa 0 (desenho 14, S1).
 
 - [ ] **Step 2: Commit e push**
 

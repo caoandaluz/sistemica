@@ -1,21 +1,25 @@
-# Contratos do Sistemica (v1)
+# Contratos do Sistemica (v1.1)
 
-26/11/2026. Definem o que as etapas 1 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`).
+26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21).
 
 ## 1. Pasta de projeto
 
-O programa instala o projeto, a partir de um pacote `.zip` ("Abrir pacote"), numa pasta local que ele controla:
-- Windows: `%APPDATA%\Sistemica\projetos\<idProjeto>\`
+O programa instala o projeto, a partir de um pacote `.zip` ("Abrir pacote"), numa pasta local que ele controla (fora de perfil móvel):
+- Windows: `%LOCALAPPDATA%\Sistemica\projetos\<idProjeto>\`
 - macOS: `~/Library/Application Support/Sistemica/projetos/<idProjeto>/`
+
+No primeiro uso, o programa pede uma **pasta visível de cópias de segurança** (pode ser sincronizada) e espelha nela cada backup que passou na conferência (B12).
 
 ```
 <idProjeto>/
   projeto.sqlite           banco de trabalho
-  projeto.trava            trava de uso (pid, máquina, data); trava com mais de 2 min sem renovação é considerada velha
+  projeto.trava            trava de uso (pid, máquina, data, renovada a cada 30 s; revalidada ao acordar de suspensão)
   manifesto.json           ver 1.1
   origem/                  somente leitura depois de instalada
     corpus_comentarios.csv
     mestre.jsonl
+    mestre.csv             colunas derivadas (tempo_escrito_no_comentario, regras_usadas, n_correcoes) já calculadas
+    codigos.json           ver 1.4
     mapa-dos-videos.json
     transcricao-L.json     segmentos (ver 1.2)
     transcricao-E.json
@@ -25,13 +29,13 @@ O programa instala o projeto, a partir de um pacote `.zip` ("Abrir pacote"), num
   midia/
     video-L.mp4
     video-E.mp4
-  backups/                 cópias do banco (ver 3.5)
-  diario/                  restauracoes.log (texto, só acréscimo) e erros.log (rotativo, sem texto de comentário)
+  backups/
+  diario/                  restauracoes.log (só acréscimo) e erros.log (rotativo, sem texto de comentário)
 ```
 
-O pacote `.zip` tem a mesma estrutura sem `projeto.sqlite`, `projeto.trava`, `backups/` e `diario/`. Ao instalar, o programa confere o manifesto, cria o banco a partir da origem e grava o evento 1 (`projeto.criar`).
+O pacote `.zip` tem a mesma estrutura sem `projeto.sqlite`, `projeto.trava`, `backups/` e `diario/`. Ao instalar, o programa confere o manifesto (inclusive o SHA-256 dos vídeos, uma única vez), cria o banco a partir da origem (seção 2.1) e grava o evento 1 (`projeto.criar`). Depois da instalação, guarda o tamanho e a data dos vídeos instalados para a conferência rápida ao abrir.
 
-Se a pasta do projeto estiver sob OneDrive, Google Drive, iCloud Drive ou Dropbox (detecção pelo caminho e, no Windows, pelo atributo de arquivo de nuvem), o projeto abre só em leitura, com explicação.
+Se a pasta do projeto estiver sob OneDrive, Google Drive, iCloud Drive ou Dropbox (pelo caminho e, no Windows, pelo atributo de arquivo de nuvem), o projeto abre só em leitura, com explicação.
 
 ### 1.1 manifesto.json
 
@@ -40,57 +44,73 @@ const Manifesto = z.object({
   formato: z.literal(1),
   idProjeto: z.string().regex(/^[a-z0-9-]{8,64}$/),
   criadoEm: z.string().datetime(),
+  videos: z.object({ L: z.object({ idYoutube: z.literal('eQu9JgSWQkQ') }), E: z.object({ idYoutube: z.literal('uZIhM5ARXNs') }) }),
   origem: z.record(z.string(), z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), bytes: z.number().int().nonnegative() })),
-  midia: z.record(z.enum(['L', 'E']), z.object({ arquivo: z.string(), bytes: z.number().int().positive(), modificadoEm: z.string().datetime(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() })),
-  numeros: z.object({ comentarios: z.number().int(), aplicacoes: z.number().int(), paresDistintos: z.number().int() }),
+  midia: z.record(z.enum(['L', 'E']), z.object({ arquivo: z.string(), bytes: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) })),
+  numeros: z.object({ comentarios: z.number().int(), aplicacoes: z.number().int(), paresDistintos: z.number().int(), segmentos: z.object({ L: z.number().int(), E: z.number().int() }) }),
 }).strict();
 ```
 
-Ao abrir: origem textual com SHA-256 diferente bloqueia a escrita; vídeo ausente ou com tamanho/data diferentes abre em modo degradado (sem vídeo), com aviso; o SHA-256 dos vídeos é conferido só sob demanda.
+Ao abrir: origem textual com SHA-256 diferente bloqueia a escrita; vídeo ausente ou com tamanho/data diferentes dos guardados na instalação abre em modo degradado (sem vídeo), com aviso.
 
 ### 1.2 Transcrição
 
 ```ts
-type Segmento = { id: number; inicio: number; fim: number; texto: string; marcas: string[] } // segundos; marcas: 'recuperado', 'so-legenda', 'lingua:<nome>'
+type Segmento = { id: number; inicio: number; fim: number; texto: string; marcas: Marca[] } // segundos
+type Marca = 'recuperado' | 'so-legenda' | `lingua:${string}`   // vocabulário único (B11), ex.: 'lingua:inglês'
 ```
+
+Números de paridade: L 184 segmentos, E 941.
 
 ### 1.3 grupos-verificar.json
 
+Nasce na preparação do pacote (Etapa 0, Tarefa 7b), com números de paridade: dúvidas 472, r10-h4 24, r13-h3 47, divergências 73, r17 216, vídeo-r8-r9-r16 222, ironia 128, contrário 159, raros 391, seis-ou-mais 118, coordenada 147; perguntas de regra até 230 no total.
+
 ```ts
 type GrupoVerificar = {
-  id: string;                    // 'pergunta-1' … 'pergunta-9', 'duvidas', 'r10-h4', 'r13-h3', 'divergencias', 'r17', 'video-r8-r9-r16', 'ironia', 'contrario', 'raros', 'seis-ou-mais', 'coordenada'
-  titulo: string; explicacao: string;
-  membros: { video: 'L' | 'E'; id: string }[];   // congelados na preparação
-  operacoes?: { sim: OperacaoProposta[]; nao: OperacaoProposta[] }  // só perguntas e ampliações; conferidas pelo pesquisador
+  id: string; titulo: string; explicacao: string;
+  membros: { video: 'L' | 'E'; id: string }[];         // congelados
+  respostas?: { sim: Operacao[]; nao: Operacao[] }       // só perguntas e ampliações; conferidas pelo pesquisador (A13)
 }
-type OperacaoProposta = { video: 'L' | 'E'; id: string; tipo: TipoEvento; dados: unknown }
 ```
+
+`Operacao` é a mesma união da seção 4 (B6). Aplicações de origem são referidas pelo id fixo da seção 2.1.
+
+### 1.4 codigos.json
+
+```ts
+type CodigoOrigem = { id: string; nome: string; supercategoria: string; ordem: number; definicao: string; inclui: string; naoInclui: string }
+```
+34 códigos (inclui `SEM`), na ordem da planilha v1.4.
 
 ## 2. Banco v1 (`user_version = 1`)
 
-Pragmas: `journal_mode=DELETE`, `synchronous=FULL`, `fullfsync=ON` (macOS), `foreign_keys=ON`, `trusted_schema=OFF`.
+Uma única conexão de escrita, no processo principal. Pragmas: `journal_mode=DELETE`, `synchronous=FULL`, `fullfsync=ON` (macOS), `foreign_keys=ON`, `trusted_schema=OFF`, `busy_timeout=5000`. Leituras pesadas (exportação, análise de importação, backup) leem de uma cópia instantânea feita com `VACUUM INTO ?` (parâmetro ligado) para arquivo temporário (B10).
 
 ```sql
 CREATE TABLE comentario (
   video TEXT NOT NULL CHECK (video IN ('L','E')), id TEXT NOT NULL,
   tipo TEXT NOT NULL CHECK (tipo IN ('comentario','resposta')), pai TEXT,
   autor TEXT NOT NULL, data TEXT NOT NULL, curtidas INTEGER NOT NULL, texto TEXT NOT NULL,
-  exclusao TEXT NOT NULL DEFAULT '', coordenada INTEGER NOT NULL DEFAULT 0, amostra TEXT NOT NULL DEFAULT '',
+  exclusao TEXT NOT NULL DEFAULT '', coordenada INTEGER NOT NULL DEFAULT 0, autores_mesmo_texto INTEGER NOT NULL DEFAULT 0,
+  amostra TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (video, id)
 ) WITHOUT ROWID;
 
 CREATE TABLE codigo (
-  id TEXT PRIMARY KEY, nome TEXT NOT NULL, supercategoria TEXT NOT NULL, definicao TEXT NOT NULL DEFAULT '', ordem INTEGER NOT NULL, ativo INTEGER NOT NULL DEFAULT 1
+  id TEXT PRIMARY KEY, nome TEXT NOT NULL, supercategoria TEXT NOT NULL, ordem INTEGER NOT NULL,
+  definicao TEXT NOT NULL DEFAULT '', inclui TEXT NOT NULL DEFAULT '', nao_inclui TEXT NOT NULL DEFAULT '',
+  criado_por TEXT NOT NULL DEFAULT 'origem', ativo INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE aplicacao (
-  id INTEGER PRIMARY KEY,                     -- identificador próprio (A4)
+  id INTEGER PRIMARY KEY,                      -- origem: 1..7937 na ordem do mestre.jsonl (linha, depois posição em "codigos"); novas: >= 1_000_000
   video TEXT NOT NULL, comentario TEXT NOT NULL, codigo TEXT NOT NULL REFERENCES codigo(id),
-  citacao TEXT NOT NULL DEFAULT '', fonte TEXT NOT NULL CHECK (fonte IN ('comentario','video','pai','especialista')),
+  citacao TEXT NOT NULL DEFAULT '', fonte TEXT NOT NULL CHECK (fonte IN ('comentario','video','pai','especialista','programa')),
   regra TEXT NOT NULL DEFAULT '', trecho_video TEXT NOT NULL DEFAULT '',
   camada TEXT NOT NULL CHECK (camada IN ('literal','r17')),
-  proveniencia TEXT NOT NULL,                 -- 'origem:<origem_registro>' ou 'evento:<n>'
-  ativa INTEGER NOT NULL DEFAULT 1,           -- 0 = removida por evento (nunca apagada)
+  proveniencia TEXT NOT NULL,                  -- 'origem:<origem_registro>' ou 'evento:<n>'
+  ativa INTEGER NOT NULL DEFAULT 1,            -- 0 = desativada por evento (nunca apagada)
   FOREIGN KEY (video, comentario) REFERENCES comentario(video, id)
 );
 CREATE INDEX aplicacao_comentario ON aplicacao (video, comentario) WHERE ativa = 1;
@@ -101,106 +121,154 @@ CREATE TABLE comentario_estado (
   posicao TEXT NOT NULL CHECK (posicao IN ('A','C','I')), ironia TEXT NOT NULL DEFAULT '' CHECK (ironia IN ('','a favor','contra')),
   origem_declarada TEXT NOT NULL DEFAULT '', regra_posicao TEXT NOT NULL DEFAULT '', trecho_video_posicao TEXT NOT NULL DEFAULT '',
   duvida TEXT NOT NULL DEFAULT '', nota_codificador TEXT NOT NULL DEFAULT '',
+  origem_registro TEXT NOT NULL DEFAULT '', n_correcoes_origem INTEGER NOT NULL DEFAULT 0, tempo_escrito TEXT NOT NULL DEFAULT '',
   estado TEXT NOT NULL DEFAULT 'nao_revisado' CHECK (estado IN ('nao_revisado','analisar','nao_confiavel','confiavel','analisado')),
   comentario_rapido TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (video, id), FOREIGN KEY (video, id) REFERENCES comentario(video, id)
 ) WITHOUT ROWID;
 
-CREATE TABLE ator_comentario (video TEXT NOT NULL, id TEXT NOT NULL, ator TEXT NOT NULL, regra TEXT NOT NULL DEFAULT '', PRIMARY KEY (video, id, ator)) WITHOUT ROWID;
-CREATE TABLE momento (video TEXT NOT NULL, id TEXT NOT NULL, ordem INTEGER NOT NULL, inicio REAL NOT NULL, fim REAL NOT NULL, texto TEXT NOT NULL, base TEXT NOT NULL, segmentos TEXT NOT NULL, PRIMARY KEY (video, id, ordem)) WITHOUT ROWID;
-CREATE TABLE anotacao (id INTEGER PRIMARY KEY, video TEXT NOT NULL, comentario TEXT NOT NULL, autor TEXT NOT NULL, criada_em TEXT NOT NULL, texto TEXT NOT NULL, ativa INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE ator_comentario (video TEXT NOT NULL, id TEXT NOT NULL, ordem INTEGER NOT NULL, ator TEXT NOT NULL, regra TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (video, id, ordem), FOREIGN KEY (video, id) REFERENCES comentario(video, id)) WITHOUT ROWID;
+CREATE TABLE momento (video TEXT NOT NULL, id TEXT NOT NULL, ordem INTEGER NOT NULL, inicio REAL NOT NULL, fim REAL NOT NULL, texto TEXT NOT NULL, base TEXT NOT NULL, segmentos TEXT NOT NULL,
+  PRIMARY KEY (video, id, ordem), FOREIGN KEY (video, id) REFERENCES comentario(video, id)) WITHOUT ROWID;
+CREATE TABLE anotacao (id INTEGER PRIMARY KEY, video TEXT NOT NULL, comentario TEXT NOT NULL, autor TEXT NOT NULL, criada_em TEXT NOT NULL, texto TEXT NOT NULL, ativa INTEGER NOT NULL DEFAULT 1,
+  FOREIGN KEY (video, comentario) REFERENCES comentario(video, id));
 
 CREATE TABLE lote (
-  n INTEGER PRIMARY KEY,                       -- um passo de desfazer
-  autor TEXT NOT NULL, criado_em TEXT NOT NULL, descricao TEXT NOT NULL,
-  desfaz_lote INTEGER REFERENCES lote(n)       -- preenchido quando o lote é um desfazer
+  n INTEGER PRIMARY KEY, autor TEXT NOT NULL, criado_em TEXT NOT NULL, descricao TEXT NOT NULL,
+  desfazivel INTEGER NOT NULL,                 -- 0 para lotes só com eventos de registro (B3)
+  desfaz_lote INTEGER REFERENCES lote(n)
 );
 CREATE TABLE evento (
-  n INTEGER PRIMARY KEY,                       -- número sequencial; a hora é só informação
-  lote INTEGER NOT NULL REFERENCES lote(n),
+  n INTEGER PRIMARY KEY, lote INTEGER NOT NULL REFERENCES lote(n),
+  classe TEXT NOT NULL CHECK (classe IN ('dados','registro')),
   tipo TEXT NOT NULL, versao INTEGER NOT NULL DEFAULT 1,
-  alvo TEXT NOT NULL, antes TEXT NOT NULL, depois TEXT NOT NULL,   -- JSON
-  motivo TEXT NOT NULL DEFAULT '',
-  hash_anterior TEXT NOT NULL, hash TEXT NOT NULL                   -- sha256(hash_anterior || conteúdo canônico)
+  alvo TEXT NOT NULL, antes TEXT NOT NULL, depois TEXT NOT NULL, motivo TEXT NOT NULL DEFAULT '',
+  hash_anterior TEXT NOT NULL, hash TEXT NOT NULL
 );
-CREATE TABLE ponto_salvamento (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, evento INTEGER NOT NULL REFERENCES evento(n), autor TEXT NOT NULL, criado_em TEXT NOT NULL);
+CREATE INDEX evento_alvo ON evento (alvo);
+CREATE TABLE ponto_salvamento (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, evento INTEGER NOT NULL REFERENCES evento(n), autor TEXT NOT NULL, criado_em TEXT NOT NULL, automatico INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE esquema_agrupamento (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, modo TEXT NOT NULL CHECK (modo IN ('agrupar','fundir')), conteudo TEXT NOT NULL, situacao TEXT NOT NULL CHECK (situacao IN ('rascunho','aplicado')));
-CREATE TABLE config (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);  -- esquema ativo, nome de quem usa, modo administrador
-CREATE TABLE grupo_verificar (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, explicacao TEXT NOT NULL, operacoes TEXT);
-CREATE TABLE grupo_membro (grupo TEXT NOT NULL REFERENCES grupo_verificar(id), video TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (grupo, video, id)) WITHOUT ROWID;
+CREATE TABLE projeto_config (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);  -- só o esquema ativo (por evento)
+CREATE TABLE grupo_verificar (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, explicacao TEXT NOT NULL, respostas TEXT, resposta_atual TEXT);
+CREATE TABLE grupo_membro (grupo TEXT NOT NULL REFERENCES grupo_verificar(id), video TEXT NOT NULL, id TEXT NOT NULL,
+  PRIMARY KEY (grupo, video, id), FOREIGN KEY (video, id) REFERENCES comentario(video, id)) WITHOUT ROWID;
 CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo','selecao','usuario')), chave TEXT NOT NULL, guid TEXT NOT NULL, PRIMARY KEY (tipo, chave)) WITHOUT ROWID;
 ```
 
-**Regra do "SEM"** (A4): `SEM` nunca é gravado como aplicação ativa ao lado de um tema. Quando um lote acrescenta o primeiro código diferente de `SEM`, a aplicação `SEM` ativa daquele comentário é desativada no mesmo lote; quando um lote remove o último código diferente de `SEM`, uma aplicação `SEM` é acrescentada no mesmo lote. Contagens contam códigos distintos ativos por comentário, sem `SEM`, separando as camadas `literal` e `r17`.
+**Preferências do aplicativo, fora do banco** (B9): nome de quem usa, modo administrador, pasta de cópias de segurança, tamanho da fonte, tema. Ficam no arquivo de preferências do usuário do sistema. O nome é copiado em cada lote.
+
+### 2.1 Criação do banco a partir da origem
+
+- Copia `comentario` do CSV (todos, inclusive excluídos, com o motivo), `codigo` de `codigos.json`, `comentario_estado`, `ator_comentario` (na ordem original), `momento` e `aplicacao` de `mestre.jsonl` e `mestre.csv`.
+- Aplicações de origem recebem ids 1..N na ordem do `mestre.jsonl` (linha a linha; dentro da linha, na ordem de `codigos`). N = 7.937 nos dados reais.
+- A origem **não é normalizada**: aplicações `SEM` ficam como vieram (559), e comentários sem tema nem `SEM` (15 nos dados reais) também.
+- `qdpx_guid`: GUIDs determinísticos (UUID v5 de `idProjeto` + tipo + chave); só os vindos do ATLAS.ti são gravados, por evento.
+
+### 2.2 Regra do "SEM" (B2)
+
+- Age só ao **compor** um lote a partir de operações do usuário. Desfazer, refazer, restaurar e reconstruir aplicam os eventos como estão.
+- Ao compor: se o lote acrescenta o primeiro código diferente de `SEM` (camada literal) de um comentário que tem `SEM` ativo, acrescenta `codigo.remover` desse `SEM`; se o lote desativa o último código literal diferente de `SEM`, acrescenta `codigo.adicionar` de `SEM` reativando a aplicação `SEM` antiga daquele comentário, se existir, ou criando uma nova com `fonte='programa'`.
+- `lote.aplicar` recusa operação direta sobre `SEM`.
+- Contagens contam códigos distintos ativos por comentário, sem `SEM`, separando `literal` e `r17`.
+
+### 2.3 Tabelas fora do registro (B16)
+
+`qdpx_guid` (só os do ATLAS.ti entram por evento), `esquema_agrupamento` em rascunho, `grupo_verificar` e `grupo_membro` (vêm da origem) não nascem de eventos. "Reconstruir" copia essas tabelas do banco atual.
 
 ## 3. Eventos, lotes e desfazer
 
 ### 3.1 Princípios
-- Toda mudança no estado acontece por um lote com um ou mais eventos, na **mesma transação** que muda as tabelas de estado. Se a transação falha, nada muda (nem estado nem registro).
-- Eventos nunca são apagados nem editados. O registro só cresce.
-- Cada evento é autossuficiente: `antes` e `depois` bastam para refazer ou desfazer sem consultar outra fonte.
-- `hash` encadeia os eventos: `sha256(hash_anterior + JSON canônico de {n, lote, tipo, versao, alvo, antes, depois, motivo})`; o primeiro usa `hash_anterior = '0' × 64`. "Reconstruir" e a checagem ao abrir conferem a cadeia.
+- Toda mudança acontece por um lote, na **mesma transação** que muda as tabelas de estado. Se falha, nada muda.
+- Eventos nunca são apagados nem editados; migrações nunca reescrevem eventos, e versões antigas de conteúdo são lidas para sempre.
+- Cada evento é autossuficiente: `antes` e `depois` bastam para desfazer ou refazer.
+- **Classes** (B3): eventos de **dados** (mudam o estado da análise; são desfazíveis e compensados na restauração) e de **registro** (`projeto.criar`, `ponto.criar`, `ponto.restaurar`; nunca desfeitos nem compensados). A coluna da seção 3.2 diz a classe de cada tipo. A operação `codigo.reativar` da seção 4 gera um evento `codigo.adicionar` com o `aplicacaoId` existente.
+- **Hash** (B7): `hash = sha256(hash_anterior ‖ campos)`, em que `campos` é a concatenação, sem nova serialização, dos bytes guardados de: n, lote, autor do lote, criado_em do lote, desfaz_lote do lote, classe, tipo, versao, alvo, antes, depois, motivo; cada campo precedido pelo seu tamanho em bytes (decimal) e `:`. O primeiro evento usa `hash_anterior = '0' × 64`. Falha da cadeia ao abrir leva a somente leitura com restauração guiada.
 
 ### 3.2 Tipos
 
-| Tipo | alvo | antes / depois |
-|---|---|---|
-| `projeto.criar` | idProjeto | `{}` / `{ formato, numeros }` |
-| `codigo.adicionar` | `L:C0001` | `null` / `{ aplicacaoId, codigo, citacao, fonte, regra, trecho_video, camada }` |
-| `codigo.remover` | `L:C0001` | `{ aplicacaoId, ... }` / `null` |
-| `posicao.mudar`, `ironia.mudar`, `estado.mudar`, `origem.mudar`, `comentario_rapido.mudar` | `L:C0001` | valor anterior / valor novo |
-| `atores.mudar` | `L:C0001` | lista anterior (com regra) / lista nova |
-| `anotacao.criar`, `anotacao.editar`, `anotacao.remover` | `anotacao:<id>` | texto anterior / texto novo (`null` quando não existe) |
-| `categoria.renomear` | `codigo:<id>` | nome anterior / nome novo |
-| `esquema.ativar` | `config:esquema_ativo` | esquema anterior (conteúdo completo) / esquema novo (conteúdo completo) |
-| `config.mudar` | `config:<chave>` | valor anterior / valor novo |
-| `importacao.aplicar` | `arquivo:<sha256>` | `{}` / `{ arquivo, linhaDeBase, resumo }` (as mudanças em si são os demais eventos do mesmo lote) |
-| `ponto.criar` | `ponto:<id>` | `null` / `{ nome, evento }` |
-| `ponto.restaurar` | `ponto:<id>` | `{ eventoAtual }` / `{ eventoDoPonto }` (os eventos compensatórios são os demais do lote) |
+| Tipo | Classe | alvo | antes / depois |
+|---|---|---|---|
+| `projeto.criar` | registro | idProjeto | `{}` / `{ formato, numeros }` |
+| `codigo.adicionar` | dados | `L:C0001` | `null` / `{ aplicacaoId, codigo, citacao, fonte, regra, trecho_video, camada }`; com `aplicacaoId` existente reativa a linha; com id novo insere com aquele id |
+| `codigo.remover` | dados | `L:C0001` | `{ aplicacaoId, ... }` / `null` (desativa) |
+| `posicao.mudar`, `ironia.mudar`, `estado.mudar`, `origem.mudar`, `comentario_rapido.mudar` | dados | `L:C0001` | valor anterior / novo |
+| `atores.mudar` | dados | `L:C0001` | lista ordenada anterior (com regra) / nova |
+| `anotacao.criar`, `anotacao.editar`, `anotacao.remover` | dados | `L:C0001` | `null` ou `{ anotacaoId, autor, criada_em, texto }` / idem |
+| `codigo.criar` | dados | `codigo:<id>` | `null` / `{ id, nome, supercategoria, ordem, definicao }` |
+| `categoria.renomear` | dados | `codigo:<id>` | nome anterior / novo |
+| `esquema.ativar` | dados | `projeto:esquema_ativo` | conteúdo completo do esquema anterior / novo |
+| `verificar.responder` | dados | `grupo:<id>` | resposta anterior / nova (`'sim'`, `'nao'`, `null`); vai no mesmo lote das operações dessa resposta |
+| `qdpx.guid` | dados | `qdpx:<tipo>:<chave>` | guid anterior / novo |
+| `importacao.aplicar` | dados | `arquivo:<sha256>` | `{}` / `{ arquivo, linhaDeBase: { idProjeto, ultimoEvento, hashUltimoEvento }, resumo }` |
+| `ponto.criar` | registro | `ponto:<id>` | `null` / `{ nome, evento, automatico }` |
+| `ponto.restaurar` | registro | `ponto:<id>` | `{ eventoAtual }` / `{ eventoDoPonto }` |
 
-Um lote de desfazer contém os eventos inversos (antes e depois trocados), na ordem inversa, e tem `desfaz_lote` preenchido. Refazer é desfazer o lote de desfazer.
+Um lote de desfazer contém os eventos inversos (antes e depois trocados), em ordem inversa, e tem `desfaz_lote` preenchido.
 
-### 3.3 Desfazer
-- Pilha de até 40 lotes por sessão (sessão = desde a abertura do projeto). Desfazer de importação e de aplicação de esquema é um passo só.
+### 3.3 Desfazer e refazer (B8)
+- Pilha de até 40 lotes desfazíveis por sessão (desde a abertura do projeto). Importação e aplicação de esquema são um passo só.
+- Uma ação nova esvazia a pilha de refazer.
+- Ao aplicar cada evento inverso, o programa confere que o estado atual do alvo é igual ao `depois` do evento; se algum não for, o lote inteiro é recusado, com mensagem.
 - A pilha zera depois de restaurar ponto ou backup e depois de "reconstruir".
-- Desfazer um lote cujo alvo foi mudado depois por outro lote ainda não desfeito: recusado, com mensagem explicando qual lote veio depois.
 
-### 3.4 Pontos de salvamento
-- Criar ponto grava `ponto_salvamento` (com o número do último evento) e um evento `ponto.criar`.
-- Restaurar ponto gera um lote com os eventos compensatórios de todos os lotes posteriores ao ponto (em ordem inversa), mais o evento `ponto.restaurar`.
+### 3.4 Pontos de salvamento (B3)
+- Criar ponto grava `ponto_salvamento` (número do último evento) e o evento de registro `ponto.criar`.
+- Restaurar ponto: o programa primeiro cria sozinho o ponto "antes de restaurar <nome>" (automático); depois grava um lote com os inversos de **todos os eventos de dados** com n maior que o do ponto, em ordem inversa, inclusive os de lotes de desfazer, mais o evento de registro `ponto.restaurar`. Pontos e preferências não são afetados.
 
 ### 3.5 Backups
-- Feitos com `VACUUM INTO` (ou a API de backup do motor), em processo utilitário, seguidos de `PRAGMA integrity_check` na cópia e SHA-256; o nome leva data, número do último evento e motivo (`abertura`, `periodico`, `antes-importacao`, `antes-esquema`, `antes-restauracao`, `manual`).
-- Rotação: mantém os 20 mais recentes e um por dia dos últimos 30 dias; nunca apaga backups `antes-restauracao` nem os ligados a pontos com nome. Só apaga depois que o novo backup passou na checagem. Confere espaço livre (2× o tamanho do banco) antes.
-- Restaurar backup: faz um backup `antes-restauracao` do banco atual (protegido), substitui o banco, anota em `diario/restauracoes.log` e zera a pilha de desfazer.
+- Feitos com `VACUUM INTO ?` (ou a API de backup do motor) da conexão de escrita, seguidos de `PRAGMA integrity_check` na cópia aberta em leitura e de SHA-256; o nome leva data, número do último evento e motivo (`abertura`, `periodico`, `antes-importacao`, `antes-esquema`, `antes-restauracao`, `manual`). Depois de conferido, é espelhado na pasta visível de cópias de segurança.
+- Rotação: mantém os 20 mais recentes e um por dia dos últimos 30 dias; nunca apaga os `antes-restauracao`; só apaga depois que o novo passou na conferência; confere espaço livre (2× o tamanho do banco) antes.
+- Restaurar backup: backup `antes-restauracao` do banco atual (protegido), substitui o banco, anota em `diario/restauracoes.log`, zera a pilha de desfazer. Não exige modo administrador quando o banco está danificado (restauração guiada).
 
 ## 4. Catálogo IPC
 
-Regras: a interface nunca envia caminhos; todo diálogo de arquivo é aberto pelo processo principal; cada canal valida a entrada com zod no principal e confere `event.senderFrame` (só a janela principal, origem `sistemica://app`); não há canal genérico. "Admin" = recusado no principal se o modo administrador estiver desligado.
+Regras: a interface nunca envia caminhos; todo diálogo de arquivo é aberto pelo principal; cada canal valida a entrada com zod no principal e confere `event.senderFrame` (só a janela principal, origem `sistemica://app`); não há canal genérico. "Admin" = recusado no principal se o modo administrador (preferência do aplicativo) estiver desligado.
+
+```ts
+type Alvo = { video: 'L' | 'E'; id: string }
+type Operacao =
+  | { tipo: 'codigo.adicionar'; alvo: Alvo; codigo: string; citacao: string; fonte: 'especialista'; camada: 'literal' }
+  | { tipo: 'codigo.remover'; alvo: Alvo; aplicacaoId: number }
+  | { tipo: 'codigo.reativar'; alvo: Alvo; aplicacaoId: number }
+  | { tipo: 'posicao.mudar'; alvo: Alvo; valor: 'A' | 'C' | 'I' }
+  | { tipo: 'ironia.mudar'; alvo: Alvo; valor: '' | 'a favor' | 'contra' }
+  | { tipo: 'estado.mudar'; alvo: Alvo; valor: 'nao_revisado' | 'analisar' | 'nao_confiavel' | 'confiavel' | 'analisado' }
+  | { tipo: 'origem.mudar'; alvo: Alvo; valor: string }
+  | { tipo: 'comentario_rapido.mudar'; alvo: Alvo; valor: string }
+  | { tipo: 'atores.mudar'; alvo: Alvo; valor: { ator: string; regra: string }[] }
+  | { tipo: 'anotacao.criar'; alvo: Alvo; texto: string }
+  | { tipo: 'anotacao.editar' | 'anotacao.remover'; alvo: Alvo; anotacaoId: number; texto?: string }
+  | { tipo: 'codigo.criar'; id: string; nome: string; supercategoria: string }
+  | { tipo: 'categoria.renomear'; codigo: string; nome: string }
+```
+O principal calcula `antes`. Operação cujo alvo já está no estado final é pulada e volta em `avisos`.
 
 | Canal | Entrada | Saída | Permissão |
 |---|---|---|---|
 | `app.versao` | — | `string` | comum |
-| `prova.banco` (só Etapa 0 e `--fumaca`) | — | `{ motor, pragmas, ok }` | comum |
-| `projeto.abrirPacote` | — (abre diálogo) | `{ idProjeto } \| { erro }` | comum |
-| `projeto.abrir` | `{ idProjeto }` | `{ somenteLeitura, motivo?, videoDisponivel: Record<'L'\|'E', boolean> }` | comum |
+| `prova.banco` (Etapa 0 e `--fumaca`) | — | `{ motor, versaoSqlite, pragmas, ok }` | comum |
+| `preferencias.obter` / `preferencias.mudar` | — / `{ chave, valor }` | — | comum (o modo administrador liga por aqui, sem senha) |
+| `projeto.abrirPacote` | — (diálogo) | `{ idProjeto } \| { erro }` | comum |
 | `projeto.listar` | — | `{ idProjeto, titulo, ultimaAbertura }[]` | comum |
-| `comentarios.consultar` | `{ filtros, ordenacao, pagina, tamanho }` | `{ linhas, total }` | comum |
-| `comentario.obter` | `{ video, id }` | ficha completa | comum |
+| `projeto.abrir` | `{ idProjeto }` | `{ somenteLeitura, motivo?, videoDisponivel } \| { erro: 'banco-danificado', backups }` | comum |
+| `projeto.mostrarPasta` | — | — | comum |
+| `projeto.exportarPacote` | `{ comVideos: boolean }` (diálogo) | `{ ok } \| { erro }` | comum |
+| `tabela.obter` | — | todas as linhas leves (4.335) com as colunas da Tabela mestre; filtro, contagens de valores e localizar na interface (B17) | comum |
+| `comentario.obter` | `Alvo` | ficha completa | comum |
 | `transcricao.obter` | `{ video }` | `Segmento[]` | comum |
-| `lote.aplicar` | `{ descricao, operacoes: Operacao[] }` | `{ lote, avisos }` | comum para posição, ironia, estado, comentário rápido, anotação, atores e as operações de grupos de Verificar; admin para códigos, categorias, esquema |
+| `livro.obter` | — | códigos, definições, regras, contagens | comum |
+| `lote.aplicar` | `{ descricao, operacoes: Operacao[] }` | `{ lote, avisos }` | comum para posição, ironia, estado, origem, comentário rápido, anotações e atores; admin para `codigo.*` e `categoria.renomear` |
 | `desfazer` / `refazer` | — | `{ lote, resumo } \| { recusado, motivo }` | comum |
 | `ponto.criar` / `ponto.listar` / `ponto.restaurar` | `{ nome }` / — / `{ id }` | — | comum / comum / admin |
-| `historico.consultar` | `{ filtros, pagina }` | eventos | comum |
-| `backup.listar` / `backup.restaurar` / `backup.exportar` | — / `{ id }` / `{ id }` (abre diálogo) | — | comum / admin / comum |
-| `verificar.grupos` / `verificar.membros` | — / `{ grupo }` | — | comum |
+| `historico.consultar` / `historico.exportar` | `{ filtros, pagina }` / — (diálogo) | eventos / `{ ok }` | comum |
+| `reconstruir.conferir` / `reconstruir.substituir` | — / `{ idConferencia }` | `{ igual, diferencas }` / — | comum / admin |
+| `backup.criar` / `backup.listar` / `backup.restaurar` / `backup.exportar` | — / — / `{ id }` / `{ id }` (diálogo) | — | comum / comum / admin (exceto restauração guiada) / comum |
+| `verificar.grupos` / `verificar.membros` / `verificar.responder` | — / `{ grupo }` / `{ grupo, resposta: 'sim' \| 'nao' \| null }` | — / — / `{ lote, avisos }` | comum (o principal lê as operações guardadas da resposta) |
 | `estatisticas.consultar` | `{ recorte }` | contagens | comum |
-| `esquema.listar` / `esquema.salvar` / `esquema.simular` | — / esquema / esquema | — | comum / comum / comum |
-| `exportar.xlsx` / `exportar.csv` / `exportar.ods` / `exportar.qdpx` | `{ vista? }` (abre diálogo) | `{ ok } \| { erro }` | comum |
-| `importar.xlsx.analisar` / `importar.qdpx.analisar` | — (abre diálogo) | `{ idAnalise, diferencas, conflitos }` | admin |
+| `esquema.listar` / `esquema.salvar` / `esquema.simular` / `esquema.ativar` | — / esquema / esquema / `{ id \| null }` | — | comum / comum / comum / admin |
+| `exportar.xlsx` / `exportar.csv` / `exportar.ods` / `exportar.qdpx` / `exportar.grafico` | `{ vista? }` ou `{ grafico, formato }` (diálogo) | `{ ok } \| { erro }` | comum |
+| `importar.xlsx.analisar` / `importar.qdpx.analisar` | — (diálogo) | `{ idAnalise, diferencas, conflitos }` | admin |
 | `importar.aplicar` | `{ idAnalise, escolhas }` | `{ lote }` | admin |
-| `config.obter` / `config.mudar` | — / `{ chave, valor }` | — | comum (o modo administrador se liga por aqui, sem senha) |
-| `diagnostico.exportar` | — (abre diálogo) | `{ ok }` | comum |
+| `diagnostico.exportar` | — (diálogo) | `{ ok }` | comum |
 | `link.abrirExterno` | `{ url }` (só `https:`) | — | comum, com confirmação |
-
-`Operacao` é a união discriminada dos tipos de evento editáveis da seção 3.2, com os mesmos campos de `depois` e o alvo; o principal calcula `antes` a partir do estado atual.
