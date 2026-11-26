@@ -19,11 +19,13 @@ export function nomeDoCodigo(id: string, codigos: Map<string, CodigoInfo>): stri
   return codigos.get(id)?.nome ?? id;
 }
 
-/** Nomes de código sem repetição (o mesmo código aplicado duas vezes conta uma vez). */
-export function nomesDeCodigos(l: LinhaTabela, codigos: Map<string, CodigoInfo>): string[] {
-  const vistos = new Set<string>();
-  for (const c of l.codigos) vistos.add(nomeDoCodigo(c.codigo, codigos));
-  return [...vistos];
+/** Ids de código sem repetição (o mesmo código aplicado duas vezes conta uma vez). */
+export function idsDeCodigos(l: LinhaTabela): string[] {
+  return [...new Set(l.codigos.map((c) => c.codigo))];
+}
+
+function nomesDeCodigos(l: LinhaTabela, codigos: Map<string, CodigoInfo>): string[] {
+  return idsDeCodigos(l).map((id) => nomeDoCodigo(id, codigos));
 }
 
 function unicos(valores: string[]): string[] {
@@ -43,8 +45,8 @@ function dia(data: string): string {
   return data.slice(0, 10);
 }
 
-/** Texto de um valor de filtro para a tela (estado, posição, vídeo e tipo guardam a sigla). */
-export function rotuloDoValor(coluna: ColunaId, valor: string): string {
+/** Texto de um valor de filtro para a tela (estado, posição, vídeo e tipo guardam a sigla; códigos, o id). */
+export function rotuloDoValor(coluna: ColunaId, valor: string, codigos?: Map<string, CodigoInfo>): string {
   if (valor === VAZIO) return VAZIO;
   switch (coluna) {
     case 'video':
@@ -55,6 +57,8 @@ export function rotuloDoValor(coluna: ColunaId, valor: string): string {
       return ROTULO_POSICAO[valor as 'A' | 'C' | 'I'] ?? valor;
     case 'estado':
       return ROTULO_ESTADO[valor as keyof typeof ROTULO_ESTADO] ?? valor;
+    case 'codigos':
+      return codigos ? nomeDoCodigo(valor, codigos) : valor;
     default:
       return valor;
   }
@@ -77,7 +81,14 @@ export const COLUNAS: Coluna[] = [
   { id: 'data', titulo: 'Data', largura: 100, valoresDe: (l) => um(dia(l.data)), texto: (l) => dia(l.data) },
   { id: 'curtidas', titulo: 'Curtidas', largura: 90, valoresDe: (l) => [String(l.curtidas)], texto: (l) => String(l.curtidas) },
   simples('texto', 'Texto', 320, (l) => l.texto),
-  listada('codigos', 'Códigos', 300, (l, c) => nomesDeCodigos(l, c)),
+  {
+    id: 'codigos',
+    titulo: 'Códigos',
+    largura: 300,
+    // o filtro guarda o id do código (o nome pode mudar); a tela e a busca usam o nome
+    valoresDe: (l) => lista(idsDeCodigos(l)),
+    texto: (l, c) => nomesDeCodigos(l, c).join('; '),
+  },
   { id: 'posicao', titulo: 'Posição', largura: 120, valoresDe: (l) => [l.posicao], texto: (l) => ROTULO_POSICAO[l.posicao] },
   { id: 'ironia', titulo: 'Ironia', largura: 90, valoresDe: (l) => um(l.ironia), texto: (l) => l.ironia },
   listada('momentos', 'Momento', 130, (l) => l.momentos),

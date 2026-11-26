@@ -62,7 +62,7 @@ test('Tabela mestre: filtro pelo funil, etiqueta, classificar, colunas, detalhes
 
   // classificar por curtidas, maior primeiro (a coluna começa escondida: mostrar antes)
   await page.getByTestId('menu-colunas').click();
-  await page.getByLabel('Curtidas').check();
+  await page.getByRole('dialog', { name: 'Colunas' }).getByLabel('Curtidas', { exact: true }).check();
   await page.getByTestId('menu-colunas').click();
   await page.getByRole('button', { name: 'Filtrar Curtidas' }).click();
   await page.getByRole('button', { name: 'Classificar de Z a A' }).click();
@@ -72,9 +72,10 @@ test('Tabela mestre: filtro pelo funil, etiqueta, classificar, colunas, detalhes
 
   // esconder e mostrar uma coluna
   await page.getByTestId('menu-colunas').click();
-  await page.getByLabel('Ironia').uncheck();
+  const colunasDialogo = page.getByRole('dialog', { name: 'Colunas' });
+  await colunasDialogo.getByLabel('Ironia', { exact: true }).uncheck();
   await expect(page.locator('[role=columnheader][data-coluna=ironia]')).toHaveCount(0);
-  await page.getByLabel('Ironia').check();
+  await colunasDialogo.getByLabel('Ironia', { exact: true }).check();
   await expect(page.locator('[role=columnheader][data-coluna=ironia]')).toHaveCount(1);
   await page.keyboard.press('Escape');
 

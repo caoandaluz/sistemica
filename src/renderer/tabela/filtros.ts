@@ -1,5 +1,5 @@
 import type { CodigoInfo, ColunaId, Condicao, FiltroTabela, LinhaTabela } from '../../compartilhado/tipos';
-import { COLUNA_POR_ID, normalizar } from './colunas';
+import { COLUNA_POR_ID, normalizar, rotuloDoValor } from './colunas';
 
 const colador = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
 
@@ -30,5 +30,5 @@ export function contarValores(linhas: LinhaTabela[], coluna: ColunaId, codigos: 
   for (const l of linhas) {
     for (const v of new Set(col.valoresDe(l, codigos))) contagem.set(v, (contagem.get(v) ?? 0) + 1);
   }
-  return [...contagem].map(([valor, n]) => ({ valor, n })).sort((a, b) => b.n - a.n || colador.compare(a.valor, b.valor));
+  return [...contagem].map(([valor, n]) => ({ valor, n })).sort((a, b) => b.n - a.n || colador.compare(rotuloDoValor(coluna, a.valor, codigos), rotuloDoValor(coluna, b.valor, codigos)));
 }

@@ -16,6 +16,7 @@ test('tabela real: primeira linha em menos de 2 s, rolagem sem travar e poucos n
     args: ['.'],
     env: { ...process.env, SISTEMICA_TESTE: '1', SISTEMICA_DADOS_APP: dados, SISTEMICA_PACOTE: PACOTE! },
   });
+  try {
   const page = await app.firstWindow();
   const nome = page.getByLabel('Seu nome');
   if (await nome.isVisible().catch(() => false)) {
@@ -56,6 +57,8 @@ test('tabela real: primeira linha em menos de 2 s, rolagem sem travar e poucos n
   const nos = await page.locator('[data-testid=linha]').count();
   console.log('nós de linha no DOM:', nos);
   expect(nos).toBeLessThan(120);
-  await app.close();
-  rmSync(dados, { recursive: true, force: true });
+  } finally {
+    await app.close();
+    rmSync(dados, { recursive: true, force: true });
+  }
 });

@@ -220,6 +220,9 @@ export function Grade(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [achadoI, p.achadoAtual?.coluna]);
 
+  const { aoMudarAtiva } = p;
+  const aoClicarCelula = useCallback((i: number, c: number) => aoMudarAtiva({ i, c }), [aoMudarAtiva]);
+
   const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target instanceof HTMLElement && e.target.closest('input, button, select, textarea')) return;
     const total = p.vista.length;
@@ -327,7 +330,7 @@ export function Grade(p: Props) {
                 colunaAtiva={p.ativa?.i === v.index ? p.ativa.c : null}
                 colunasAchadas={achadoNaLinha}
                 colunaAchadaAtual={p.achadoAtual?.indice === v.index ? p.achadoAtual.coluna : null}
-                aoClicarCelula={(i, c) => p.aoMudarAtiva({ i, c })}
+                aoClicarCelula={aoClicarCelula}
                 aoVerDetalhes={p.aoVerDetalhes}
                 aoAbrirFicha={p.aoAbrirFicha}
               />

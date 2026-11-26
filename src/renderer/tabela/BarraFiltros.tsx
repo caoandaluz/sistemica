@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ColunaId, Condicao, FiltroTabela } from '../../compartilhado/tipos';
+import type { CodigoInfo, ColunaId, Condicao, FiltroTabela } from '../../compartilhado/tipos';
 import { Info } from '../componentes/Info';
 import { lojaApp, mudarPreferencia } from '../estado/app';
 import { useLoja } from '../estado/loja';
@@ -38,10 +38,10 @@ function Menu({ rotulo, testid, children }: { rotulo: string; testid: string; ch
   );
 }
 
-function descreverCondicao(c: Condicao): string {
+function descreverCondicao(c: Condicao, codigos: Map<string, CodigoInfo>): string {
   const titulo = COLUNA_POR_ID[c.coluna].titulo;
   if (c.tipo === 'contem') return `${titulo} contém "${c.texto}"`;
-  const nomes = c.valores.map((v) => rotuloDoValor(c.coluna, v));
+  const nomes = c.valores.map((v) => rotuloDoValor(c.coluna, v, codigos));
   if (nomes.length === 0) return `${titulo}: nenhum valor`;
   return nomes.length <= 3 ? `${titulo} = ${nomes.join(', ')}` : `${titulo}: ${nomes.length} valores`;
 }
@@ -221,6 +221,7 @@ export function BarraFiltros(p: Props) {
   const ordem = useLoja(lojaTabela, (s) => s.ordem);
   const visiveis = useLoja(lojaTabela, (s) => s.colunasVisiveis);
   const congeladas = useLoja(lojaTabela, (s) => s.congeladas);
+  const codigos = useLoja(lojaTabela, (s) => s.codigos);
   const total = useLoja(lojaTabela, (s) => s.linhas.length);
   const n = useLoja(lojaTabela, (s) => s.vista.length);
   const f = (x: number) => x.toLocaleString('pt-BR');
@@ -288,11 +289,11 @@ export function BarraFiltros(p: Props) {
           <span key={k} className="etiqueta-filtro-grupo">
             {k > 0 && <span className="conector">{filtro.modo === 'e' ? 'e' : 'ou'}</span>}
             <span className="etiqueta-filtro" data-testid="etiqueta-filtro">
-              {descreverCondicao(c)}
+              {descreverCondicao(c, codigos)}
               <button
                 type="button"
                 className="etiqueta-x"
-                aria-label={`Remover condição: ${descreverCondicao(c)}`}
+                aria-label={`Remover condição: ${descreverCondicao(c, codigos)}`}
                 onClick={() => mudarFiltro({ ...filtro, condicoes: filtro.condicoes.filter((_, i) => i !== k) })}
               >
                 ×

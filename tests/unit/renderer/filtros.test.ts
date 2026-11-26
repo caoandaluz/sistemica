@@ -47,9 +47,9 @@ describe('filtros', () => {
       linha({ id: 'b', codigos: [aplic('DEMORA-OBRA')] }),
       linha({ id: 'c', codigos: [aplic('IMIGRACAO', 'r17')] }),
     ];
-    const r = aplicarFiltro(ls, { modo: 'e', condicoes: [{ coluna: 'codigos', tipo: 'valores', valores: ['Islã e imigração', 'Demora da obra'] }] }, CODIGOS);
+    const r = aplicarFiltro(ls, { modo: 'e', condicoes: [{ coluna: 'codigos', tipo: 'valores', valores: ['IMIGRACAO', 'DEMORA-OBRA'] }] }, CODIGOS);
     expect(ids(r)).toEqual(['a', 'b', 'c']);
-    const so = aplicarFiltro(ls, { modo: 'e', condicoes: [{ coluna: 'codigos', tipo: 'valores', valores: ['Apoio à obra'] }] }, CODIGOS);
+    const so = aplicarFiltro(ls, { modo: 'e', condicoes: [{ coluna: 'codigos', tipo: 'valores', valores: ['APOIO-OBRA'] }] }, CODIGOS);
     expect(ids(so)).toEqual(['a']);
   });
 
@@ -67,9 +67,9 @@ describe('filtros', () => {
       linha({ id: 'c' }),
     ];
     expect(contarValores(ls, 'codigos', CODIGOS)).toEqual([
-      { valor: 'Apoio à obra', n: 2 },
+      { valor: 'APOIO-OBRA', n: 2 },
       { valor: VAZIO, n: 1 },
-      { valor: 'Demora da obra', n: 1 },
+      { valor: 'DEMORA-OBRA', n: 1 },
     ]);
   });
 
@@ -81,10 +81,23 @@ describe('filtros', () => {
     expect(contarValores([...ls, linha({ id: 'e', autor: 'bia' })], 'autor', CODIGOS)[0]).toEqual({ valor: 'bia', n: 2 });
   });
 
+  it('filtro por código guarda o id: sobrevive a renomear o código e não mistura nomes iguais', () => {
+    const ls = [linha({ id: 'a', codigos: [aplic('APOIO-OBRA')] }), linha({ id: 'b', codigos: [aplic('OUTRO')] })];
+    const filtro = { modo: 'e' as const, condicoes: [{ coluna: 'codigos' as const, tipo: 'valores' as const, valores: ['APOIO-OBRA'] }] };
+    const renomeado = new Map(CODIGOS);
+    renomeado.set('APOIO-OBRA', { ...CODIGOS.get('APOIO-OBRA')!, nome: 'Apoio à construção' });
+    expect(ids(aplicarFiltro(ls, filtro, renomeado))).toEqual(['a']);
+    // dois códigos com o mesmo nome continuam distintos
+    const iguais = new Map(CODIGOS);
+    iguais.set('OUTRO', { ...CODIGOS.get('APOIO-OBRA')!, id: 'OUTRO' });
+    expect(ids(aplicarFiltro(ls, filtro, iguais))).toEqual(['a']);
+    expect(contarValores(ls, 'codigos', iguais).map((v) => v.valor).sort()).toEqual(['APOIO-OBRA', 'OUTRO']);
+  });
+
   it('rótulos dos valores: estado e posição guardam a sigla, a tela mostra o nome', () => {
     expect(rotuloDoValor('estado', 'nao_confiavel')).toBe('Não confiável');
     expect(rotuloDoValor('posicao', 'C')).toBe('contrário');
     expect(rotuloDoValor('video', 'E')).toBe('Eduardo');
-    expect(rotuloDoValor('codigos', 'Islã e imigração')).toBe('Islã e imigração');
+    expect(rotuloDoValor('codigos', 'IMIGRACAO', CODIGOS)).toBe('Islã e imigração');
   });
 });

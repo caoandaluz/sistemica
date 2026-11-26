@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Alvo, ColunaId } from '../../compartilhado/tipos';
 import { Voltar } from '../componentes/Voltar';
-import { lojaAtualizacao } from '../estado/app';
+import { lojaApp, lojaAtualizacao } from '../estado/app';
 import { useLoja } from '../estado/loja';
 import { ir } from '../estado/navegacao';
 import { BarraFiltros } from './BarraFiltros';
 import { Detalhes } from './Detalhes';
 import { FiltroColuna } from './FiltroColuna';
-import { Grade, type Ativa } from './Grade';
+import { Grade, montarColunas, type Ativa } from './Grade';
 import { localizarEmTudo } from './localizar';
 import { carregarTabela, linhaDoAlvo, lojaTabela } from './lojaTabela';
-import { COLUNAS } from './colunas';
 
 export function TabelaMestre() {
   const linhas = useLoja(lojaTabela, (s) => s.linhas);
@@ -24,6 +23,7 @@ export function TabelaMestre() {
   const carregado = useLoja(lojaTabela, (s) => s.carregado);
   const falhou = useLoja(lojaTabela, (s) => s.falhou);
   const versao = useLoja(lojaAtualizacao, (s) => s.versao);
+  const idProjeto = useLoja(lojaApp, (s) => s.projeto?.idProjeto ?? '');
 
   const [ativa, setAtiva] = useState<Ativa>(null);
   const [funil, setFunil] = useState<{ coluna: ColunaId; ancora: HTMLElement } | null>(null);
@@ -32,16 +32,18 @@ export function TabelaMestre() {
   const [posicaoAchado, setPosicaoAchado] = useState(0);
   const [janela, setJanela] = useState({ primeira: 0, ultima: 0 });
 
-  // carrega ao abrir e a cada "Atualizar" (que reaplica filtro e ordem)
+  // carrega na primeira vez e a cada "Atualizar" (que reaplica filtro e ordem); voltar à aba não recarrega
   useEffect(() => {
-    void carregarTabela();
-  }, [versao]);
+    void carregarTabela(`${idProjeto}:${versao}`);
+  }, [idProjeto, versao]);
+
+  const idsDaGrade = useMemo(() => montarColunas(colunasVisiveis, congeladas).colunas.map((c) => c.id), [colunasVisiveis, congeladas]);
 
   // a busca olha a vista atual; as linhas editadas aparecem no lugar em que estão
   const achados = useMemo(() => {
     const ls = vista.map((a) => linhaDoAlvo(linhas, a)).filter((l) => l !== undefined);
-    return localizarEmTudo(ls, termo, codigos);
-  }, [vista, linhas, termo, codigos]);
+    return localizarEmTudo(ls, termo, codigos, idsDaGrade);
+  }, [vista, linhas, termo, codigos, idsDaGrade]);
   const conjuntoAchados = useMemo(() => new Set(achados.map((a) => `${a.indice}:${a.coluna}`)), [achados]);
   const achadoAtual = achados.length > 0 ? achados[Math.min(posicaoAchado, achados.length - 1)]! : null;
 
@@ -53,10 +55,10 @@ export function TabelaMestre() {
       const n = (posicaoAchado + sentido + achados.length) % achados.length;
       setPosicaoAchado(n);
       const a = achados[n]!;
-      const c = Math.max(0, ['id', ...COLUNAS.map((x) => x.id).filter((id) => id !== 'id' && colunasVisiveis.includes(id))].indexOf(a.coluna));
+      const c = Math.max(0, idsDaGrade.indexOf(a.coluna));
       setAtiva({ i: a.indice, c });
     },
-    [achados, posicaoAchado, colunasVisiveis],
+    [achados, posicaoAchado, idsDaGrade],
   );
 
   const fecharFunil = useCallback(() => setFunil(null), []);

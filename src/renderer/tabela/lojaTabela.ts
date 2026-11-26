@@ -18,6 +18,8 @@ export type EstadoTabela = {
   codigos: Map<string, CodigoInfo>;
   carregado: boolean;
   falhou: boolean;
+  /** Projeto e versão de "Atualizar" da última carga bem-sucedida; só recarrega quando muda. */
+  cargaDe: string | null;
 };
 
 export const FILTRO_VAZIO: FiltroTabela = { modo: 'e', condicoes: [] };
@@ -34,6 +36,7 @@ function inicial(): EstadoTabela {
     codigos: new Map(),
     carregado: false,
     falhou: false,
+    cargaDe: null,
   };
 }
 
@@ -120,8 +123,12 @@ export function alternarSelecaoDaVista(): void {
   lojaTabela.definir({ selecionados: s });
 }
 
-/** Busca linhas e livro de códigos e refaz a vista, mantendo filtro e ordem. */
-export async function carregarTabela(): Promise<void> {
+/**
+ * Busca linhas e livro de códigos e refaz a vista, mantendo filtro e ordem. Só carrega se ainda não carregou
+ * esta `chave` (projeto + versão de Atualizar): voltar à aba não refiltra nem rebusca (E2).
+ */
+export async function carregarTabela(chave: string): Promise<void> {
+  if (lojaTabela.obter().cargaDe === chave) return;
   const a = api();
   if (!a?.tabela) {
     lojaTabela.definir({ falhou: true, carregado: true });
@@ -129,7 +136,7 @@ export async function carregarTabela(): Promise<void> {
   }
   try {
     const [linhas, livro] = await Promise.all([a.tabela.obter(), a.livro?.obter() ?? Promise.resolve([] as CodigoInfo[])]);
-    lojaTabela.definir({ linhas, codigos: new Map(livro.map((c) => [c.id, c])), carregado: true, falhou: false });
+    lojaTabela.definir({ linhas, codigos: new Map(livro.map((c) => [c.id, c])), carregado: true, falhou: false, cargaDe: chave });
     atualizarVista();
   } catch {
     lojaTabela.definir({ falhou: true, carregado: true });

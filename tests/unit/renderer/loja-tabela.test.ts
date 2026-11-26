@@ -34,7 +34,7 @@ describe('lojaTabela', () => {
 
   it('carrega as 48 linhas simuladas e a vista segue a ordem original', async () => {
     definirApi(criarApiSimulada());
-    await carregarTabela();
+    await carregarTabela('p:0');
     const s = lojaTabela.obter();
     expect(s.carregado).toBe(true);
     expect(s.linhas).toHaveLength(48);
@@ -42,8 +42,30 @@ describe('lojaTabela', () => {
     expect(s.codigos.size).toBeGreaterThan(0);
   });
 
+  it('carregar a mesma versão duas vezes não refiltra nem reclassifica (E2: voltar à aba)', async () => {
+    const a = criarApiSimulada();
+    let chamadas = 0;
+    const obter = a.tabela!.obter;
+    a.tabela!.obter = async () => {
+      chamadas++;
+      return obter();
+    };
+    definirApi(a);
+    await carregarTabela('p:0');
+    mudarFiltro({ modo: 'e', condicoes: [{ coluna: 'estado', tipo: 'valores', valores: ['analisar'] }] });
+    const antes = ids();
+    // uma edição tira a primeira linha do filtro, mas ela deve continuar na vista
+    const primeira = lojaTabela.obter().linhas.find((l) => l.estado === 'analisar')!;
+    substituirLinhas([{ ...primeira, estado: 'confiavel' }]);
+    await carregarTabela('p:0'); // voltar à aba
+    expect(chamadas).toBe(1);
+    expect(ids()).toEqual(antes);
+    await carregarTabela('p:1'); // "Atualizar"
+    expect(chamadas).toBe(2);
+  });
+
   it('sem API, falha com aviso na tela em vez de quebrar', async () => {
-    await carregarTabela();
+    await carregarTabela('p:0');
     expect(lojaTabela.obter().falhou).toBe(true);
   });
 

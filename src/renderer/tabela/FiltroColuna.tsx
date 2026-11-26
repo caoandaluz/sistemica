@@ -29,7 +29,7 @@ export function FiltroColuna({ coluna, linhas, codigos, filtro, ancora, aoFechar
 
   const termo = normalizar(procura.trim());
   const filtrados = useMemo(
-    () => (termo === '' ? todos : todos.filter((v) => normalizar(rotuloDoValor(coluna, v.valor)).includes(termo))),
+    () => (termo === '' ? todos : todos.filter((v) => normalizar(rotuloDoValor(coluna, v.valor, codigos)).includes(termo))),
     [todos, termo, coluna],
   );
   const mostrados = filtrados.slice(0, LIMITE_LISTA);
@@ -123,7 +123,7 @@ export function FiltroColuna({ coluna, linhas, codigos, filtro, ancora, aoFechar
         {mostrados.map((v) => (
           <label key={v.valor} className="funil-valor">
             <input type="checkbox" checked={marcados.has(v.valor)} onChange={() => alternar(v.valor)} />
-            <span className="funil-rotulo">{rotuloDoValor(coluna, v.valor)}</span>
+            <span className="funil-rotulo">{rotuloDoValor(coluna, v.valor, codigos)}</span>
             <span className="funil-n">{v.n.toLocaleString('pt-BR')}</span>
           </label>
         ))}

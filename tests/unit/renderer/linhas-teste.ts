@@ -26,7 +26,8 @@ export function linha(p: Partial<LinhaTabela> & { id: string }): LinhaTabela {
   };
 }
 
-export function aplic(codigo: string, camada: 'literal' | 'r17' = 'literal', aplicacaoId = Math.floor(Math.random() * 1e6)) {
+let contador = 0;
+export function aplic(codigo: string, camada: 'literal' | 'r17' = 'literal', aplicacaoId = ++contador) {
   return { aplicacaoId, codigo, camada };
 }
 
