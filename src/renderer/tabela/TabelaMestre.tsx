@@ -1,15 +1,23 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Alvo, ColunaId } from '../../compartilhado/tipos';
+import { ROTULO_ESTADO, ROTULO_POSICAO } from '../../compartilhado/rotulos';
+import type { Alvo, ColunaId, EstadoRevisao, Posicao } from '../../compartilhado/tipos';
 import { Voltar } from '../componentes/Voltar';
 import { lojaApp, lojaAtualizacao } from '../estado/app';
 import { useLoja } from '../estado/loja';
 import { ir } from '../estado/navegacao';
+import { AcoesSelecionados } from './AcoesSelecionados';
 import { BarraFiltros } from './BarraFiltros';
 import { Detalhes } from './Detalhes';
+import { EditorCodigosCelula, EditorEscolha } from './EditorEscolha';
+import { descricaoDoLote, operacoesDeCodigos } from './edicao';
 import { FiltroColuna } from './FiltroColuna';
-import { Grade, montarColunas, type Ativa } from './Grade';
+import { COLUNAS_EDITAVEIS, Grade, montarColunas, type Ativa, type Edicao } from './Grade';
+import { LocalizarSubstituir } from './LocalizarSubstituir';
 import { localizarEmTudo } from './localizar';
-import { carregarTabela, linhaDoAlvo, lojaTabela } from './lojaTabela';
+import { aplicarLote, carregarTabela, linhaDoAlvo, lojaTabela } from './lojaTabela';
+
+const OPCOES_ESTADO = (Object.keys(ROTULO_ESTADO) as EstadoRevisao[]).map((valor) => ({ valor, rotulo: ROTULO_ESTADO[valor] }));
+const OPCOES_POSICAO = (Object.keys(ROTULO_POSICAO) as Posicao[]).map((valor) => ({ valor, rotulo: ROTULO_POSICAO[valor] }));
 
 export function TabelaMestre() {
   const linhas = useLoja(lojaTabela, (s) => s.linhas);
@@ -24,8 +32,10 @@ export function TabelaMestre() {
   const falhou = useLoja(lojaTabela, (s) => s.falhou);
   const versao = useLoja(lojaAtualizacao, (s) => s.versao);
   const idProjeto = useLoja(lojaApp, (s) => s.projeto?.idProjeto ?? '');
+  const modoAdministrador = useLoja(lojaApp, (s) => s.preferencias?.modoAdministrador ?? false);
 
   const [ativa, setAtiva] = useState<Ativa>(null);
+  const [editando, setEditando] = useState<(Edicao & { ancora: HTMLElement }) | null>(null);
   const [funil, setFunil] = useState<{ coluna: ColunaId; ancora: HTMLElement } | null>(null);
   const [detalhe, setDetalhe] = useState<Alvo | null>(null);
   const [termo, setTermo] = useState('');
@@ -67,6 +77,39 @@ export function TabelaMestre() {
 
   const linhaDetalhe = detalhe ? linhaDoAlvo(linhas, detalhe) : undefined;
 
+  // ---- edição na célula: cada ação vira um lote só (aplicarLote) ----
+  const fecharEdicao = useCallback((devolverFoco: boolean) => {
+    setEditando(null);
+    if (devolverFoco) document.querySelector<HTMLElement>('[data-testid="grade"]')?.focus();
+  }, []);
+  const abrirEdicao = useCallback((alvo: Alvo, coluna: ColunaId, ancora: HTMLElement) => {
+    if (!COLUNAS_EDITAVEIS.has(coluna)) return setEditando(null);
+    setEditando((e) => (e && e.coluna === coluna && e.alvo.video === alvo.video && e.alvo.id === alvo.id ? e : { alvo, coluna, ancora }));
+  }, []);
+
+  const confirmarTexto = useCallback(
+    (alvo: Alvo, valor: string, devolverFoco: boolean) => {
+      fecharEdicao(devolverFoco);
+      void aplicarLote(descricaoDoLote({ tipo: 'comentarioRapido' }, [alvo]), [{ tipo: 'comentario_rapido.mudar', alvo: { video: alvo.video, id: alvo.id }, valor }]);
+    },
+    [fecharEdicao],
+  );
+  const escolherEstado = (alvo: Alvo, valor: EstadoRevisao) => {
+    fecharEdicao(true);
+    void aplicarLote(descricaoDoLote({ tipo: 'estado', valor }, [alvo]), [{ tipo: 'estado.mudar', alvo: { video: alvo.video, id: alvo.id }, valor }]);
+  };
+  const escolherPosicao = (alvo: Alvo, valor: Posicao) => {
+    fecharEdicao(true);
+    void aplicarLote(descricaoDoLote({ tipo: 'posicao', valor }, [alvo]), [{ tipo: 'posicao.mudar', alvo: { video: alvo.video, id: alvo.id }, valor }]);
+  };
+
+  const linhaEditada = editando ? linhaDoAlvo(linhas, editando.alvo) : undefined;
+  const aplicarCodigos = (marcados: Set<string>) => {
+    if (!editando || !linhaEditada) return;
+    fecharEdicao(true);
+    void aplicarLote(descricaoDoLote({ tipo: 'codigos' }, [editando.alvo]), operacoesDeCodigos(linhaEditada, marcados));
+  };
+
   return (
     <section className="tela-tabela" aria-labelledby="titulo-tabela">
       <div className="tabela-topo">
@@ -82,6 +125,10 @@ export function TabelaMestre() {
         primeiraVisivel={janela.primeira}
         ultimaVisivel={janela.ultima}
       />
+      <div className="barra-linha barra-acoes">
+        <LocalizarSubstituir />
+        <AcoesSelecionados />
+      </div>
       {!carregado && <p className="suave tabela-aviso">Carregando a tabela…</p>}
       {falhou && <p className="tabela-aviso" role="alert">Não foi possível carregar a tabela. Tente Atualizar.</p>}
       {carregado && !falhou && vista.length === 0 && (
@@ -104,10 +151,50 @@ export function TabelaMestre() {
           aoAbrirFunil={(coluna, ancora) => setFunil((f) => (f?.coluna === coluna ? null : { coluna, ancora }))}
           aoVerDetalhes={setDetalhe}
           aoAbrirFicha={(alvo) => ir({ aba: 'ficha', alvo })}
+          editando={editando}
+          aoEditar={abrirEdicao}
+          aoConfirmarTexto={confirmarTexto}
+          aoCancelarEdicao={fecharEdicao}
           aoVisiveis={aoVisiveis}
         />
         {linhaDetalhe && <Detalhes linha={linhaDetalhe} codigos={codigos} aoFechar={fecharDetalhe} />}
       </div>
+      {editando && linhaEditada && editando.coluna === 'estado' && (
+        <EditorEscolha
+          titulo="Estado"
+          opcoes={OPCOES_ESTADO}
+          atual={linhaEditada.estado}
+          ancora={editando.ancora}
+          info="Em que ponto está a revisão deste comentário. Escolha um valor para aplicar; Esc cancela. Dá para desfazer com Ctrl+Z."
+          aoEscolher={(v) => escolherEstado(editando.alvo, v)}
+          aoFechar={fecharEdicao}
+        />
+      )}
+      {editando && linhaEditada && editando.coluna === 'posicao' && (
+        <EditorEscolha
+          titulo="Posição"
+          opcoes={OPCOES_POSICAO}
+          atual={linhaEditada.posicao}
+          ancora={editando.ancora}
+          info="Posição do comentário diante do tema do vídeo. Escolha um valor para aplicar; Esc cancela. Dá para desfazer com Ctrl+Z."
+          aoEscolher={(v) => escolherPosicao(editando.alvo, v)}
+          aoFechar={fecharEdicao}
+        />
+      )}
+      {editando && linhaEditada && editando.coluna === 'codigos' && (
+        <EditorCodigosCelula
+          linha={linhaEditada}
+          codigos={codigos}
+          somenteLeitura={!modoAdministrador}
+          ancora={editando.ancora}
+          aoAplicar={aplicarCodigos}
+          aoAbrirFicha={() => {
+            fecharEdicao(false);
+            ir({ aba: 'ficha', alvo: editando.alvo });
+          }}
+          aoFechar={fecharEdicao}
+        />
+      )}
       {funil && <FiltroColuna key={funil.coluna} coluna={funil.coluna} linhas={linhas} codigos={codigos} filtro={filtro} ancora={funil.ancora} aoFechar={fecharFunil} />}
     </section>
   );

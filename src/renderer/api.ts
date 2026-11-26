@@ -1,4 +1,5 @@
-import type { Alvo, CodigoInfo, Ficha, LinhaTabela, PilhaEstado, Preferencias } from '../compartilhado/tipos';
+import type { EntradaLote } from '../compartilhado/operacoes';
+import type { Alvo, CodigoInfo, Ficha, LinhaTabela, PilhaEstado, Preferencias, Recusa, ResultadoLote, SemProjeto } from '../compartilhado/tipos';
 
 export type ProjetoInstalado = { idProjeto: string; titulo: string; ultimaAbertura: string | null };
 export type RespostaAbrir =
@@ -26,9 +27,11 @@ export interface ApiCasca {
   desfazer(): Promise<RespostaDesfazer>;
   refazer(): Promise<RespostaDesfazer>;
   /** Tabela mestre (Tarefa 7): o principal real traz os três; a tela se vira sem eles. */
-  tabela?: { obter(): Promise<LinhaTabela[]> };
+  tabela?: { obter(): Promise<LinhaTabela[]>; linhas?(p: { alvos: Alvo[] }): Promise<LinhaTabela[] | SemProjeto> };
   livro?: { obter(): Promise<CodigoInfo[]> };
   comentario?: { obter(alvo: Alvo): Promise<Ficha> };
+  /** Toda mudança de dado passa por aqui (ou por desfazer e refazer): uma ação do usuário, um lote. */
+  lote?: { aplicar(entrada: EntradaLote): Promise<ResultadoLote | Recusa | SemProjeto> };
 }
 
 let atual: ApiCasca | null = null;

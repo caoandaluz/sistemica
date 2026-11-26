@@ -251,3 +251,15 @@ body.tema-escuro .pill-estado-nao_confiavel { color: #f09a94; }
 .editor-grupo legend { font-size: 0.8rem; color: var(--suave); padding: 0; }
 .editor-item { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
 .editor-rodape { display: flex; justify-content: space-between; gap: 8px; }
+
+/* edição na célula, seleção e substituição (Tarefa 8) */
+.cel-editavel { cursor: pointer; }
+.cel-editando { outline: 2px solid var(--acento); outline-offset: -2px; background: var(--superficie); }
+.editor-texto { width: 100%; height: 100%; min-width: 0; box-sizing: border-box; border: 0; padding: 0; background: transparent; font: inherit; color: inherit; outline: none; }
+.editor-popover { width: 340px; max-height: 480px; overflow: auto; }
+.escolha-lista { display: grid; gap: 2px; }
+.escolha-lista .popover-item[aria-pressed="true"] { font-weight: 600; background: color-mix(in srgb, var(--acento) 14%, transparent); }
+.editor-video { margin: 0; font-size: 0.85rem; }
+.barra-acoes { padding: 0 0 8px; }
+.acao-grupo { display: grid; gap: 6px; border: 1px solid var(--linha); border-radius: 8px; padding: 8px; margin: 0; }
+.acao-grupo legend { font-size: 0.85rem; color: var(--suave); padding: 0 4px; }

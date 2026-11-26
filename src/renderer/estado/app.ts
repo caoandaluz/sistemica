@@ -70,12 +70,23 @@ function alvoEstaNaTela(destino: Destino, alvos: Alvo[]): boolean {
   return destino.aba === 'ficha' && !destino.lateral && !!a && alvos.some((x) => x.video === a.video && x.id === a.id);
 }
 
+const ouvintesDeAlvos = new Set<(alvos: Alvo[]) => void>();
+
+/** Quem guarda linhas na memória (a Tabela mestre) se registra aqui para reler os comentários mudados por desfazer e refazer. */
+export function aoMudarAlvos(fn: (alvos: Alvo[]) => void): () => void {
+  ouvintesDeAlvos.add(fn);
+  return () => {
+    ouvintesDeAlvos.delete(fn);
+  };
+}
+
 export function tratarResposta(rotulo: 'Desfeito' | 'Refeito', r: RespostaDesfazer): void {
   lojaApp.definir({ pilha: r.pilha });
   if ('recusado' in r) {
     mostrarAviso({ texto: r.motivo });
     return;
   }
+  for (const f of [...ouvintesDeAlvos]) f(r.alvos);
   const primeiro = r.alvos[0];
   if (primeiro && !alvoEstaNaTela(lojaNavegacao.obter().atual, r.alvos)) {
     mostrarAviso({ texto: `${rotulo}: ${r.resumo}`, acao: { rotulo: 'Abrir', destino: { aba: 'ficha', alvo: primeiro } } });
@@ -84,17 +95,27 @@ export function tratarResposta(rotulo: 'Desfeito' | 'Refeito', r: RespostaDesfaz
 
 let emVoo = false;
 
+/** Lotes, desfazer e refazer andam um de cada vez. Devolve quem solta a trava, ou `null` se já há um em andamento. */
+export function tentarTrava(): (() => void) | null {
+  if (emVoo) return null;
+  emVoo = true;
+  return () => {
+    emVoo = false;
+  };
+}
+
 /** Uma chamada de cada vez; falha de IPC vira aviso e a trava sempre solta. */
 async function passo(tipo: 'desfazer' | 'refazer'): Promise<void> {
   const a = api();
-  if (!a || emVoo) return;
-  emVoo = true;
+  if (!a) return;
+  const soltar = tentarTrava();
+  if (!soltar) return;
   try {
     tratarResposta(tipo === 'desfazer' ? 'Desfeito' : 'Refeito', await a[tipo]());
   } catch {
     mostrarAviso({ texto: tipo === 'desfazer' ? 'Não foi possível desfazer. Tente de novo.' : 'Não foi possível refazer. Tente de novo.' });
   } finally {
-    emVoo = false;
+    soltar();
   }
 }
 
