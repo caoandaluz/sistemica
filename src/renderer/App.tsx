@@ -1,23 +1,44 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
+import { Versao } from './componentes/Versao';
+import { Casca } from './casca/Casca';
+import { lojaApp } from './estado/app';
+import { useLoja } from './estado/loja';
+import { Inicio } from './telas/Inicio';
 
 // modo de prova (Etapa 0): ?video=<id> mostra o vídeo registrado pelo principal, sempre sem som
 const idVideo = new URLSearchParams(location.search).get('video');
 const videoProva = idVideo && /^[A-Za-z0-9_-]{1,32}$/.test(idVideo) ? idVideo : null;
 
-export function App() {
-  const [versao, setVersao] = useState('');
-  useEffect(() => {
-    void window.sistemica.versao().then(setVersao);
-  }, []);
+function Prova({ id }: { id: string }) {
   return (
     <main style={{ fontFamily: 'system-ui, sans-serif', padding: 32 }}>
       <h1>Sistemica</h1>
       <p>
-        Versão <span data-testid="versao">{versao}</span>
+        Versão <Versao />
       </p>
-      {videoProva && (
-        <video data-testid="video" src={`sistemica://midia/video/${videoProva}`} muted controls preload="auto" width={640} />
-      )}
+      <video data-testid="video" src={`sistemica://midia/video/${id}`} muted controls preload="auto" width={640} />
     </main>
   );
+}
+
+/** Tamanho da fonte e tema por classes no `body`. */
+function useAparencia() {
+  const tema = useLoja(lojaApp, (s) => s.preferencias?.tema ?? 'claro');
+  const fonte = useLoja(lojaApp, (s) => s.preferencias?.tamanhoFonte ?? 'normal');
+  useEffect(() => {
+    document.body.classList.toggle('tema-escuro', tema === 'escuro');
+    document.body.classList.toggle('tema-claro', tema !== 'escuro');
+    document.body.classList.toggle('fonte-grande', fonte === 'grande');
+  }, [tema, fonte]);
+}
+
+export function App() {
+  if (videoProva) return <Prova id={videoProva} />;
+  return <Aplicativo />;
+}
+
+function Aplicativo() {
+  useAparencia();
+  const aberto = useLoja(lojaApp, (s) => s.projeto !== null);
+  return aberto ? <Casca /> : <Inicio />;
 }
