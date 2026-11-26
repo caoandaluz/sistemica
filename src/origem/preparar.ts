@@ -1,6 +1,8 @@
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { lerCodigos } from './codigos';
 import { lerCorpus } from './corpus';
+import { gerarGrupos } from './grupos';
 import { calcularManifesto, type Manifesto } from './manifesto';
 import { lerMestre } from './mestre';
 import { resolverMomentos } from './momentos';
@@ -12,6 +14,9 @@ export type CaminhosOrigem = {
   corpus: string;
   mestre: string;
   mapa: string;
+  mestreCsv: string;
+  livro: string;
+  divergencias: string;
   transcricao: Record<VideoId, string>;
   video: Record<VideoId, string>;
 };
@@ -23,6 +28,8 @@ export type RelatorioPreparacao = {
   aplicacoes: number;
   paresDistintos: number;
   segmentos: Record<VideoId, number>;
+  codigos: number;
+  grupos: { id: string; membros: number }[];
   momentos: { total: number; naoCasados: MomentoNaoCasado[] };
   /** Quantos SHA-256 foram calculados (arquivos de origem e vídeos). */
   sha256: number;
@@ -35,6 +42,9 @@ export function caminhosDaPesquisa(pesquisa: string): CaminhosOrigem {
     corpus: path.join(pesquisa, 'analise', 'corpus_comentarios.csv'),
     mestre: path.join(pesquisa, 'analise', 'corpus', 'mestre.jsonl'),
     mapa: path.join(pesquisa, 'analise', 'mapa-dos-videos.json'),
+    mestreCsv: path.join(pesquisa, 'analise', 'corpus', 'mestre.csv'),
+    livro: path.join(pesquisa, 'analise', 'Livro de codigos v1.3.md'),
+    divergencias: path.join(pesquisa, 'analise', 'corpus', 'divergencias-concordancia.json'),
     transcricao: {
       L: path.join(pesquisa, 'transcricoes', `${ID_YOUTUBE.L} - Laje - transcricao.md`),
       E: path.join(pesquisa, 'transcricoes', `${ID_YOUTUBE.E} - Eduardo Bolsonaro - transcricao.md`),
@@ -49,8 +59,8 @@ export function caminhosDaPesquisa(pesquisa: string): CaminhosOrigem {
 const gravarJson = (arquivo: string, dados: unknown) => writeFileSync(arquivo, JSON.stringify(dados, null, 2) + '\n', 'utf8');
 
 /**
- * Monta uma pasta de projeto (contrato 1): copia a origem para `destino/origem/`, os vídeos
- * para `destino/midia/`, grava as transcrições em JSON, os momentos sem segmento e o manifesto.
+ * Monta uma pasta de projeto (contrato 1): copia a origem (inclusive mestre.csv e livro de códigos) para `destino/origem/`, os vídeos
+ * para `destino/midia/`, grava codigos.json, grupos-verificar.json, as transcrições em JSON, os momentos sem segmento e o manifesto.
  * Só lê a origem; nunca a modifica.
  */
 export function prepararProjeto(origem: { pesquisa: string; caminhos?: Partial<CaminhosOrigem> }, destino: string): RelatorioPreparacao {
@@ -67,6 +77,13 @@ export function prepararProjeto(origem: { pesquisa: string; caminhos?: Partial<C
   copyFileSync(c.corpus, path.join(pastaOrigem, 'corpus_comentarios.csv'));
   copyFileSync(c.mestre, path.join(pastaOrigem, 'mestre.jsonl'));
   copyFileSync(c.mapa, path.join(pastaOrigem, 'mapa-dos-videos.json'));
+  copyFileSync(c.mestreCsv, path.join(pastaOrigem, 'mestre.csv'));
+  copyFileSync(c.livro, path.join(pastaOrigem, 'livro-de-codigos.md'));
+  const codigos = lerCodigos(readFileSync(c.livro, 'utf8'));
+  gravarJson(path.join(pastaOrigem, 'codigos.json'), codigos);
+  const divergencias = JSON.parse(readFileSync(c.divergencias, 'utf8')) as { video: VideoId; id: string }[];
+  const grupos = gerarGrupos(registros, corpus, divergencias);
+  gravarJson(path.join(pastaOrigem, 'grupos-verificar.json'), grupos);
   gravarJson(path.join(pastaOrigem, 'transcricao-L.json'), transcricao.L);
   gravarJson(path.join(pastaOrigem, 'transcricao-E.json'), transcricao.E);
 
@@ -97,6 +114,8 @@ export function prepararProjeto(origem: { pesquisa: string; caminhos?: Partial<C
     aplicacoes: e.aplicacoes,
     paresDistintos: e.paresDistintos,
     segmentos: { L: transcricao.L.length, E: transcricao.E.length },
+    codigos: codigos.length,
+    grupos: grupos.map((g) => ({ id: g.id, membros: g.membros.length })),
     momentos: { total: totalMomentos, naoCasados },
     sha256: Object.keys(manifesto.origem).length + Object.keys(manifesto.midia).length,
     manifesto,

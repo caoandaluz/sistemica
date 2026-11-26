@@ -34,6 +34,8 @@ console.log('Comentários do mestre:', r.comentarios);
 console.log('Corpus:', r.corpus.total, 'linhas,', r.corpus.excluidos, 'excluídas');
 console.log('Aplicações:', r.aplicacoes, '| pares (comentário, código) distintos:', r.paresDistintos);
 console.log('Segmentos: L', r.segmentos.L, '| E', r.segmentos.E);
+console.log('Códigos:', r.codigos);
+console.log('Grupos de Verificar:', r.grupos.map((g) => g.id + '=' + g.membros).join(', '));
 console.log('Momentos:', r.momentos.total, '| não casados:', r.momentos.naoCasados.length);
 for (const m of r.momentos.naoCasados) console.log('  não casado:', m.video, m.id, `#${m.ordem}`, m.tempo, `(${m.base})`);
 console.log('SHA-256 calculados:', r.sha256, '(origem:', Object.keys(r.manifesto.origem).length, '+ vídeos:', Object.keys(r.manifesto.midia).length + ')');
