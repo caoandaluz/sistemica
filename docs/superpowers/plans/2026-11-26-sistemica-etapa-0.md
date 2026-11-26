@@ -383,7 +383,7 @@ test('limites de grafema não partem bandeira', () => expect(limitesDeGrafema('a
 test('registro do padrão-especialista sem momento_video', () => expect(lerMestre(fixture('mestre.jsonl')).find(r => r.rodada)!.momento_video).toEqual([]));
 test('transcrição: marcas e segundos', () => { const s = lerTranscricao(fixture('transcricoes/L.md'), 'L'); expect(s[0].inicio).toBe(0); expect(s.some(x => x.marcas.includes('recuperado'))).toBe(true); });
 test('momento não casado é relatado', () => expect(resolverMomentos([{ tempo: '[00:28:32–00:28:44]', texto: 'x', base: 'retoma uma fala' }], segs).at(0)!.casou).toBe(false));
-test('estatísticas do fictício', () => expect(estatisticas(lerMestre(fixture('mestre.jsonl'))).comentarios).toBe(38)); // 40 menos 2 excluídos
+test('estatísticas do fictício', () => expect(estatisticas(lerMestre(fixture('mestre.jsonl'))).comentarios).toBe(48)); // 50 menos 2 excluídos (Tarefa 6b)
 ```
 
 - [ ] **Step 2: Rodar e ver falhar; implementar; rodar e ver passar**
