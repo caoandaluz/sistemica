@@ -62,6 +62,39 @@ test('transação aninhada desfaz só a interna', () => {
   b.fechar();
 });
 
+test('BEGIN que falha não deixa o nível de transação preso (revisão 1)', () => {
+  const caminho = tmp("João D'Ávila/Área de Trabalho – teste/projeto.sqlite");
+  const b = novo();
+  const outro = abrirBanco(caminho);
+  outro.exec('PRAGMA busy_timeout=0; BEGIN IMMEDIATE');
+  b.exec('PRAGMA busy_timeout=0');
+  expect(() => b.transacao(() => 1)).toThrow(/locked|busy/i);
+  outro.exec('ROLLBACK');
+  // a próxima transação de nível 0 tem de ser IMMEDIATE: segura a escrita contra a outra conexão
+  b.transacao(() => {
+    expect(() => outro.exec('BEGIN IMMEDIATE')).toThrow(/locked|busy/i);
+  });
+  outro.fechar();
+  b.fechar();
+});
+
+test('erro original aparece mesmo quando o SQLite já desfez a transação (revisão 2)', () => {
+  const b = novo();
+  b.exec('CREATE TABLE u (id INTEGER PRIMARY KEY ON CONFLICT ROLLBACK)');
+  b.exec('INSERT INTO u VALUES (1)');
+  expect(() => b.transacao(() => b.exec('INSERT INTO u VALUES (1)'))).toThrow(/UNIQUE/);
+  expect(() => b.transacao(() => b.transacao(() => b.exec('INSERT INTO u VALUES (1)')))).toThrow(/UNIQUE/);
+  expect(b.transacao(() => 7)).toBe(7); // continua utilizável
+  b.fechar();
+});
+
+test('função assíncrona é recusada e nada é gravado', () => {
+  const b = novo();
+  expect(() => b.transacao((async () => b.exec("INSERT INTO t VALUES ('z')")) as unknown as () => void)).toThrow(/assíncrona/);
+  expect(b.prepare("SELECT count(*) n FROM t WHERE a = 'z'").get()).toEqual({ n: 0 });
+  b.fechar();
+});
+
 test('transação devolve o valor', () => {
   const b = novo();
   expect(b.transacao(() => 42)).toBe(42);

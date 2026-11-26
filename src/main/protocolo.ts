@@ -42,6 +42,7 @@ async function tratarMidia(u: URL, req: Request): Promise<Response> {
     return nao();
   }
   const base = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+  if (tamanho === 0) return new Response('', { status: 200, headers: { ...base, 'Content-Length': '0' } }); // revisão, achado 10
   const faixa = interpretarFaixa(req.headers.get('Range'), tamanho);
   if (faixa === 'invalida') return new Response('', { status: 416, headers: { ...base, 'Content-Range': `bytes */${tamanho}` } });
   if (faixa === null) {

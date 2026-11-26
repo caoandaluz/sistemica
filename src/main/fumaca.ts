@@ -14,7 +14,8 @@ export function lerOpcoesFumaca(argv: string[]): OpcoesFumaca | null {
   if (!arquivoResultado || arquivoResultado.startsWith('--')) return null;
   const j = argv.indexOf('--fumaca-video');
   const padrao = app.isPackaged ? join(process.resourcesPath, 'fumaca', 'teste-20s.mp4') : resolve('tests/fixtures/midia/teste-20s.mp4');
-  const video = j >= 0 && argv[j + 1] ? argv[j + 1]! : padrao;
+  // no instalador, só o vídeo de fumaça empacotado (revisão, achado 8)
+  const video = !app.isPackaged && j >= 0 && argv[j + 1] ? argv[j + 1]! : padrao;
   return { arquivoResultado: isAbsolute(arquivoResultado) ? arquivoResultado : resolve(arquivoResultado), video: resolve(video) };
 }
 
@@ -48,10 +49,13 @@ const ROTEIRO_PAGINA = `(async () => {
 export async function executarFumaca(janela: BrowserWindow, op: OpcoesFumaca): Promise<void> {
   const fim = (linha: string, codigo: number) => {
     try {
-      writeFileSync(op.arquivoResultado, `${linha}\n`, 'utf8');
-    } finally {
-      app.exit(codigo);
+      // 'wx': só cria arquivo novo, nunca sobrescreve um existente (revisão, achado 8)
+      writeFileSync(op.arquivoResultado, `${linha}\n`, { encoding: 'utf8', flag: 'wx' });
+    } catch (e) {
+      console.error(`fumaça: não gravou o resultado (${String(e)}); resultado: ${linha}`);
+      codigo = 1;
     }
+    app.exit(codigo);
   };
   const relogio = setTimeout(() => fim('FALHA tempo esgotado (60 s)', 1), 60_000);
   try {

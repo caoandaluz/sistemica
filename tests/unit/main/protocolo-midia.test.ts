@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -46,6 +46,15 @@ test('faixa inválida = 416', async () => {
   const r = await tratarPedido(new Request('sistemica://midia/video/T', { headers: { Range: 'bytes=999999999-' } }));
   expect(r.status).toBe(416);
   expect(r.headers.get('Content-Range')).toBe(`bytes */${TAM}`);
+});
+
+test('vídeo de zero bytes = 200 vazio, sem exceção', async () => {
+  const vazio = join(mkdtempSync(join(tmpdir(), 'sistemica-vazio-')), 'v.mp4');
+  writeFileSync(vazio, '');
+  registrarMidia('V', vazio);
+  const r = await tratarPedido(new Request('sistemica://midia/video/V'));
+  expect(r.status).toBe(200);
+  expect((await r.arrayBuffer()).byteLength).toBe(0);
 });
 
 test('arquivo registrado que sumiu = 404, sem exceção', async () => {

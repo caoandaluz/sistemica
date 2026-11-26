@@ -6,9 +6,15 @@ import { provaBanco } from './prova';
 import { faixasServidas, ligarRegistroDeFaixas, tratarPedido } from './protocolo';
 import { aplicarSeguranca, bloquearNavegacao, canceladas, opcoesJanela } from './seguranca';
 
-const TESTE = process.env.SISTEMICA_TESTE === '1';
+// ganchos de teste só fora do instalador (revisão, achado 7)
+const TESTE = !app.isPackaged && process.env.SISTEMICA_TESTE === '1';
 // servidor do electron-vite: só na build de desenvolvimento
 const ORIGEM_DEV = !app.isPackaged && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : undefined;
+
+// no instalador, nada de porta de depuração remota (nenhum fusível cobre isso; revisão, achado 9)
+if (app.isPackaged && (app.commandLine.hasSwitch('remote-debugging-port') || app.commandLine.hasSwitch('remote-debugging-pipe'))) {
+  app.exit(1);
+}
 
 // reforço: nenhum nome de host resolve (o app não usa rede)
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
@@ -25,7 +31,11 @@ if (TESTE) {
   // SISTEMICA_MIDIA="T=C:\caminho\a.mp4;E=..." registra vídeos de prova
   for (const par of (process.env.SISTEMICA_MIDIA ?? '').split(';').filter(Boolean)) {
     const i = par.indexOf('=');
-    registrarMidia(par.slice(0, i), par.slice(i + 1));
+    try {
+      registrarMidia(par.slice(0, i), par.slice(i + 1));
+    } catch (e) {
+      console.error('SISTEMICA_MIDIA inválido:', String(e));
+    }
   }
 }
 const FUMACA = lerOpcoesFumaca(process.argv);

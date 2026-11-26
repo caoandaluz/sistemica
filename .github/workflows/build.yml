@@ -53,7 +53,27 @@ jobs:
           $p = Start-Process -FilePath 'release\win-unpacked\Sistemica.exe' -ArgumentList '--fumaca', "`"$r`"" -Wait -PassThru
           Get-Content $r
           if ($p.ExitCode -ne 0 -or -not ((Get-Content $r -Raw) -match '^OK ')) { throw "fumaça falhou (código $($p.ExitCode))" }
-          npx @electron/fuses read --app release\win-unpacked\Sistemica.exe
+          node scripts/conferir-fusiveis.cjs release\win-unpacked\Sistemica.exe
+          if ($LASTEXITCODE -ne 0) { throw 'fusíveis divergentes' }
+      - name: Asar adulterado e depuração remota são recusados
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'adulterado'
+          Copy-Item -Recurse 'release\win-unpacked' $dir
+          $asar = Join-Path $dir 'resources\app.asar'
+          # troca um byte do código do processo principal (dentro do app.asar)
+          $b = [IO.File]::ReadAllBytes($asar)
+          $i = [Text.Encoding]::Latin1.GetString($b).IndexOf('sistemica://app/index.html')
+          if ($i -lt 0) { throw 'marca não encontrada no app.asar' }
+          $b[$i] = [byte][char]'S'
+          [IO.File]::WriteAllBytes($asar, $b)
+          $r = Join-Path $env:RUNNER_TEMP 'fumaca-adulterado.txt'
+          $p = Start-Process -FilePath (Join-Path $dir 'Sistemica.exe') -ArgumentList '--fumaca', "`"$r`"" -Wait -PassThru
+          if ($p.ExitCode -eq 0 -or (Test-Path $r)) { throw 'asar adulterado abriu' }
+          $r2 = Join-Path $env:RUNNER_TEMP 'fumaca-depuracao.txt'
+          $p2 = Start-Process -FilePath 'release\win-unpacked\Sistemica.exe' -ArgumentList '--remote-debugging-port=9333', '--fumaca', "`"$r2`"" -Wait -PassThru
+          if ($p2.ExitCode -eq 0 -or (Test-Path $r2)) { throw 'abriu com depuração remota' }
+          Write-Output 'asar adulterado e depuração remota: recusados'
       - name: Instalar, usar, desinstalar e reinstalar (os projetos ficam)
         shell: pwsh
         run: |
@@ -128,7 +148,7 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -dv "$APP" 2>&1 | tee assinatura.txt
           grep -q 'Signature=adhoc' assinatura.txt
-          npx @electron/fuses read --app "$APP"
+          node scripts/conferir-fusiveis.cjs "$APP"
           set +e
           "$APP/Contents/MacOS/Sistemica" --fumaca "$RUNNER_TEMP/fumaca.txt"
           CODIGO=$?

@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, realpath, stat } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep, isAbsolute } from 'node:path';
 import { CSP } from './seguranca';
 
@@ -52,6 +52,11 @@ export async function tratarApp(req: Request, raiz: string = join(__dirname, '..
   try {
     const s = await stat(arquivo);
     if (!s.isFile()) return nao();
+    // atalho simbólico não sai da pasta (revisão, achado 13); dentro do app.asar não há atalhos
+    if (!/\.asar([\\/]|$)/.test(arquivo)) {
+      const [raizReal, alvoReal] = await Promise.all([realpath(raiz), realpath(arquivo)]);
+      if (!alvoReal.startsWith(raizReal + sep)) return nao();
+    }
     const corpo = await readFile(arquivo);
     return new Response(corpo, {
       status: 200,

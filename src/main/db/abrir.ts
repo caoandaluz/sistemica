@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { createReadStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 
@@ -47,16 +47,26 @@ export function abrirBanco(caminho: string, opcoes: { somenteLeitura?: boolean }
       return linha ? Object.values(linha)[0] : undefined;
     },
     transacao<T>(fn: () => T): T {
-      const nivel = profundidade++;
+      const nivel = profundidade;
       const ponto = `sp${nivel}`;
+      // só conta o nível depois que o BEGIN/SAVEPOINT deu certo (revisão, achado 1)
       db.exec(nivel === 0 ? 'BEGIN IMMEDIATE' : `SAVEPOINT ${ponto}`);
+      profundidade++;
       try {
         const r = fn();
+        if (r instanceof Promise) throw new Error('transacao não aceita função assíncrona');
         db.exec(nivel === 0 ? 'COMMIT' : `RELEASE ${ponto}`);
         return r;
       } catch (e) {
-        if (nivel === 0) db.exec('ROLLBACK');
-        else db.exec(`ROLLBACK TO ${ponto}; RELEASE ${ponto}`);
+        // o SQLite pode já ter desfeito tudo sozinho (ON CONFLICT ROLLBACK, IOERR, FULL): não esconder o erro original
+        try {
+          if (db.isTransaction) {
+            if (nivel === 0) db.exec('ROLLBACK');
+            else db.exec(`ROLLBACK TO ${ponto}; RELEASE ${ponto}`);
+          }
+        } catch {
+          /* o erro que importa é `e` */
+        }
         throw e;
       } finally {
         profundidade--;
@@ -95,20 +105,47 @@ export async function backupPara(banco: Banco, destino: string): Promise<{ sha25
   if (existsSync(destino)) throw new Error(`backup já existe: ${destino}`);
   const parcial = `${destino}.parcial`;
   rmSync(parcial, { force: true });
-  copiaInstantanea(banco, parcial);
-  let integro = false;
-  const c = abrirBanco(parcial, { somenteLeitura: true });
+  let pronto = false;
   try {
-    const linhas = c.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[];
-    integro = linhas.length === 1 && linhas[0]?.integrity_check === 'ok';
+    copiaInstantanea(banco, parcial);
+    sincronizarArquivo(parcial);
+    let integro = false;
+    const c = abrirBanco(parcial, { somenteLeitura: true });
+    try {
+      const linhas = c.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[];
+      integro = linhas.length === 1 && linhas[0]?.integrity_check === 'ok';
+    } finally {
+      c.fechar();
+    }
+    if (!integro) return { sha256: '', integro: false };
+    const sha256 = await sha256DoArquivo(parcial);
+    renameSync(parcial, destino);
+    sincronizarPasta(dirname(destino));
+    pronto = true;
+    return { sha256, integro };
   } finally {
-    c.fechar();
+    // qualquer falha (cópia, conferência, leitura) não deixa .parcial para trás
+    if (!pronto) rmSync(parcial, { force: true });
   }
-  if (!integro) {
-    rmSync(parcial, { force: true });
-    return { sha256: '', integro: false };
+}
+
+/** Força a gravação do arquivo no disco antes de dar o nome final. */
+export function sincronizarArquivo(caminho: string): void {
+  const fd = openSync(caminho, 'r+');
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
   }
-  const sha256 = await sha256DoArquivo(parcial);
-  renameSync(parcial, destino);
-  return { sha256, integro };
+}
+
+/** fsync da pasta depois do rename (no Windows abrir pasta não é permitido; o NTFS registra o rename no diário). */
+export function sincronizarPasta(pasta: string): void {
+  if (process.platform === 'win32') return;
+  const fd = openSync(pasta, 'r');
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }

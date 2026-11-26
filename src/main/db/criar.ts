@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CodigoOrigem } from '../../origem/codigos';
 import { lerCorpus } from '../../origem/corpus';
@@ -8,7 +8,7 @@ import { lerMestre } from '../../origem/mestre';
 import { lerTempoMomento, resolverMomentos } from '../../origem/momentos';
 import { numerarAplicacoes } from '../../origem/numerar';
 import type { Segmento, VideoId } from '../../origem/tipos';
-import { abrirBanco } from './abrir';
+import { abrirBanco, sincronizarArquivo, sincronizarPasta } from './abrir';
 import ESQUEMA from './esquema.sql?raw';
 import { HASH_INICIAL, hashEvento } from './eventos';
 
@@ -41,7 +41,11 @@ export function criarBancoDaOrigem(pastaProjeto: string, agora: string = new Dat
   const tempoEscrito = new Map(linhasCsv.slice(1).map((l) => [`${l[iV]}:${l[iI]}`, l[iT] ?? '']));
   const ids = numerarAplicacoes(registros);
 
-  const b = abrirBanco(caminhoBanco);
+  // monta em arquivo provisório e só dá o nome final no fim (revisão, achado 3): queda no meio não trava a próxima tentativa
+  const provisorio = `${caminhoBanco}.criando`;
+  for (const sobra of [provisorio, `${provisorio}-journal`]) rmSync(sobra, { force: true });
+  // se abrir falhar, sobra no máximo o provisório, que a próxima tentativa apaga
+  const b = abrirBanco(provisorio);
   try {
     let nAplic = 0, nMomentos = 0;
     b.transacao(() => {
@@ -111,10 +115,22 @@ export function criarBancoDaOrigem(pastaProjeto: string, agora: string = new Dat
     const fk = b.prepare('PRAGMA foreign_key_check').all();
     if (fk.length) throw new Error(`chaves estrangeiras violadas: ${fk.length}`);
     b.fechar();
+    sincronizarArquivo(provisorio);
+    if (existsSync(caminhoBanco)) throw new Error(`o banco já existe: ${caminhoBanco}`);
+    renameSync(provisorio, caminhoBanco);
+    sincronizarPasta(pastaProjeto);
     return { eventos: 1, aplicacoes: nAplic, comentarios: corpus.length, momentos: nMomentos };
   } catch (e) {
-    b.fechar();
-    rmSync(caminhoBanco, { force: true }); // nada de banco pela metade
+    try {
+      b.fechar();
+    } catch {
+      /* já fechado */
+    }
+    try {
+      rmSync(provisorio, { force: true }); // nada de banco pela metade
+    } catch {
+      /* arquivo preso (antivírus): a próxima tentativa apaga; o erro que importa é `e` */
+    }
     throw e;
   }
 }

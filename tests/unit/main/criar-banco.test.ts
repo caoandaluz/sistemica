@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, test } from 'vitest';
@@ -121,4 +121,27 @@ describe('criarBancoDaOrigem (fictício)', () => {
   });
 
   test('recusa criar de novo por cima', () => expect(() => criarBancoDaOrigem(pasta)).toThrow(/já existe/));
+
+  test('sem sobras do arquivo provisório', () => {
+    expect(existsSync(join(pasta, 'projeto.sqlite.criando'))).toBe(false);
+    expect(existsSync(join(pasta, 'projeto.sqlite.criando-journal'))).toBe(false);
+  });
+
+  test('falha no meio não deixa banco e não impede nova tentativa', () => {
+    const outra = join(mkdtempSync(join(tmpdir(), 'sis-banco-falha-')), 'p');
+    cpSync(join(pasta, 'origem'), join(outra, 'origem'), { recursive: true });
+    copyFileSync(join(pasta, 'manifesto.json'), join(outra, 'manifesto.json'));
+    // sobra de uma tentativa anterior interrompida
+    writeFileSync(join(outra, 'projeto.sqlite.criando'), 'lixo');
+    // grupo com membro inexistente: a chave estrangeira derruba a criação no meio
+    const g = JSON.parse(readFileSync(join(outra, 'origem', 'grupos-verificar.json'), 'utf8')) as { membros: unknown[] }[];
+    g[0]!.membros.push({ video: 'L', id: 'C9999' });
+    writeFileSync(join(outra, 'origem', 'grupos-verificar.json'), JSON.stringify(g));
+    expect(() => criarBancoDaOrigem(outra)).toThrow(/FOREIGN KEY/);
+    expect(existsSync(join(outra, 'projeto.sqlite'))).toBe(false);
+    expect(existsSync(join(outra, 'projeto.sqlite.criando'))).toBe(false);
+    g[0]!.membros.pop();
+    writeFileSync(join(outra, 'origem', 'grupos-verificar.json'), JSON.stringify(g));
+    expect(criarBancoDaOrigem(outra).eventos).toBe(1);
+  });
 });

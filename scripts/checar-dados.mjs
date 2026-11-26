@@ -3,19 +3,21 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 
-const EXT = /\.(sqlite|sqlite-.*|db|jsonl|xlsx|qdpx|csv|ods|zip|mp4|m4a|webm|sistemica)$/i;
+const EXT = /\.(sqlite|sqlite-.*|db|jsonl|xlsx|qdpx|csv|ods|zip|mp4|m4a|webm|mov|mkv|avi|mp3|wav|sistemica|parcial|criando)$/i;
+// nomes de arquivos de origem que só existem numa pasta de projeto (contrato 1)
+const NOME_DE_ORIGEM = /(^|\/)(transcricao-[LE]\.json|codigos\.json|grupos-verificar\.json|momentos-nao-casados\.json|manifesto\.json|mapa-dos-videos\.json)$/;
 const AUTOR_REAL = /autor_\d{4}/;
 const LIMITE = 2 * 1024 * 1024;
 const LIBERADO = (f) => f.startsWith('tests/fixtures/');
-// arquivos que citam o padrão só como regra (este script, o plano e o desenho)
+// só este script cita o padrão; os documentos são conferidos como qualquer arquivo (revisão, achado 12)
 const CITAM_PADRAO = new Set(['scripts/checar-dados.mjs']);
-const CITAM_PADRAO_PASTA = /^docs\//;
 
 const arquivos = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
 const problemas = [];
 for (const f of arquivos) {
   if (LIBERADO(f)) continue;
   if (EXT.test(f)) problemas.push(`${f}: extensão de dado`);
+  if (NOME_DE_ORIGEM.test(f)) problemas.push(`${f}: nome de arquivo de origem de projeto`);
   let tam = 0;
   try {
     tam = statSync(f).size;
@@ -23,7 +25,7 @@ for (const f of arquivos) {
     continue; // apagado na árvore de trabalho
   }
   if (tam > LIMITE) problemas.push(`${f}: ${(tam / 1048576).toFixed(1)} MB`);
-  if (CITAM_PADRAO.has(f) || CITAM_PADRAO_PASTA.test(f) || tam > LIMITE) continue;
+  if (CITAM_PADRAO.has(f) || tam > LIMITE) continue;
   const texto = readFileSync(f).toString('latin1');
   if (AUTOR_REAL.test(texto)) problemas.push(`${f}: contém o padrão de autor real`);
 }

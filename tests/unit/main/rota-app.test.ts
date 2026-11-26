@@ -47,5 +47,15 @@ test('subpasta', async () => {
   expect(r.headers.get('Content-Type')).toMatch(/text\/css/);
 });
 
+test('atalho simbólico para fora da pasta = 404', async () => {
+  const { symlinkSync } = await import('node:fs');
+  try {
+    symlinkSync(join(raizTmp, '..', 'segredo.txt'), join(raizTmp, 'atalho.txt'), 'file');
+  } catch {
+    return; // Windows sem permissão para criar atalho simbólico: nada a testar
+  }
+  expect((await tratarApp(new Request('sistemica://app/atalho.txt'), raizTmp)).status).toBe(404);
+});
+
 test('raiz sem arquivo vira index.html', async () =>
   expect((await tratarApp(new Request('sistemica://app/'), raizTmp)).status).toBe(200));
