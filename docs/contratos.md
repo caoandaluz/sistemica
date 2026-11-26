@@ -1,6 +1,6 @@
-# Contratos do Sistemica (v1.2)
+# Contratos do Sistemica (v1.3)
 
-26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6).
+26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6); v1.3: Etapa 1 — pacote, preferências, semântica dos eventos, refazer, canais. A v1.3 não muda o banco.
 
 ## 1. Pasta de projeto
 
@@ -101,6 +101,28 @@ type CodigoOrigem = { id: string; nome: string; supercategoria: string; ordem: n
 ```
 34 códigos (inclui `SEM`), na ordem da planilha v1.4, dada por uma lista fixa de ids em `src/origem/codigos.ts` (não é dado sensível); nomes e definições vêm do `livro-de-codigos.md` (R3-6).
 
+### 1.5 Pacote
+
+O pacote é um `.zip`. Lista fechada de entradas aceitas; qualquer outra recusa o pacote inteiro:
+- `manifesto.json`;
+- em `origem/`: `corpus_comentarios.csv`, `mestre.jsonl`, `mestre.csv`, `codigos.json`, `mapa-dos-videos.json`, `transcricao-L.json`, `transcricao-E.json`, `momentos-nao-casados.json`, `grupos-verificar.json`, `livro-de-codigos.md`;
+- em `midia/`: `video-L.mp4`, `video-E.mp4`;
+- entradas de pasta só para `origem/` e `midia/`.
+
+Tetos, contados nos bytes descompactados de fato (não no tamanho declarado no zip):
+- 64 entradas;
+- 64 MiB por arquivo de `origem/`;
+- 2 GiB por vídeo;
+- 3 GiB no total.
+
+O SHA-256 de cada arquivo é conferido com o manifesto durante a extração. Arquivo que passa de um teto ou não confere interrompe a instalação.
+
+Instalação: extrai para `<idProjeto>.instalando`, cria o banco lá (seção 2.1) e só então renomeia para `<idProjeto>`. `idProjeto` já instalado é recusado (`{ erro: 'ja-instalado' }`).
+
+Raiz dos projetos (a mesma da seção 1):
+- Windows: `%LOCALAPPDATA%\Sistemica\projetos`
+- macOS: `app.getPath('appData')/Sistemica/projetos`
+
 ## 2. Banco v1 (`user_version = 1`)
 
 Uma única conexão de escrita, no processo principal. Pragmas: `journal_mode=DELETE`, `synchronous=FULL`, `fullfsync=ON` (macOS), `foreign_keys=ON`, `trusted_schema=OFF`, `busy_timeout=5000`. Leituras pesadas (exportação, análise de importação, backup) leem de uma cópia instantânea feita com `VACUUM INTO ?` (parâmetro ligado) para arquivo temporário (B10).
@@ -174,7 +196,7 @@ CREATE TABLE grupo_membro (grupo TEXT NOT NULL REFERENCES grupo_verificar(id), v
 CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo','selecao','usuario')), chave TEXT NOT NULL, guid TEXT NOT NULL, PRIMARY KEY (tipo, chave)) WITHOUT ROWID;
 ```
 
-**Preferências do aplicativo, fora do banco** (B9): nome de quem usa, modo administrador, pasta de cópias de segurança, tamanho da fonte, tema. Ficam no arquivo de preferências do usuário do sistema. O nome é copiado em cada lote.
+**Preferências do aplicativo, fora do banco** (B9): nome de quem usa, modo administrador, pasta de cópias de segurança, tamanho da fonte, tema. Ficam no arquivo de preferências do usuário do sistema (formato na seção 2.4). O nome é copiado em cada lote.
 
 ### 2.1 Criação do banco a partir da origem
 
@@ -194,6 +216,25 @@ CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo',
 ### 2.3 Tabelas fora do registro (B16)
 
 `qdpx_guid` (só os do ATLAS.ti entram por evento), `esquema_agrupamento` em rascunho, `grupo_verificar` e `grupo_membro` (vêm da origem) não nascem de eventos. "Reconstruir" copia essas tabelas do banco atual.
+
+### 2.4 Preferências
+
+Arquivo `<userData>/preferencias.json`, gravado por arquivo provisório + rename.
+
+```ts
+type Preferencias = {
+  formato: 1;
+  nome: string;
+  modoAdministrador: boolean;
+  tamanhoFonte: 'normal' | 'grande';
+  tema: 'claro' | 'escuro';
+  ultimoProjeto: string | null;
+  abertoEm: Record<idProjeto, string>;
+  filtrosSalvos: Record<idProjeto, { nome: string; filtro: FiltroTabela }[]>;
+}
+```
+
+Validado por zod. Arquivo ilegível vira o padrão, e o original é guardado como `preferencias.json.invalido`. A pasta de cópias de segurança (seção 1) não está neste formato: entra com os backups, em versão futura deste contrato. `FiltroTabela` está em `src/compartilhado/tipos.ts` (seção 4).
 
 ## 3. Eventos, lotes e desfazer
 
@@ -225,10 +266,26 @@ CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo',
 
 Um lote de desfazer contém os eventos inversos (antes e depois trocados), em ordem inversa, e tem `desfaz_lote` preenchido.
 
+**Aplicação de cada tipo** (frente = aplicar o evento; inverso = aplicar o evento com `antes` e `depois` trocados):
+- `codigo.adicionar` frente: se `depois.aplicacaoId` existe, `ativa = 1` (confere que codigo e camada batem); senão insere com esse id e `proveniencia = 'evento:<n>'`. Inverso: `ativa = 0`.
+- `codigo.remover` frente: `ativa = 0`; inverso: `ativa = 1`.
+- `posicao.mudar`, `ironia.mudar`, `estado.mudar`, `origem.mudar` (`origem_declarada`), `comentario_rapido.mudar`: coluna = `depois` (frente) ou `antes` (inverso).
+- `atores.mudar`: apaga e regrava `ator_comentario` do alvo com a lista (frente `depois`, inverso `antes`).
+- `anotacao.criar` frente: insere com `anotacaoId`; inverso: `ativa = 0`. `anotacao.editar`: texto. `anotacao.remover` frente `ativa = 0`, inverso `ativa = 1`.
+- `codigo.criar` frente: insere; inverso `ativo = 0`. `categoria.renomear`: nome.
+- Eventos de classe `registro` não mudam estado.
+
+Ids novos, ao compor um lote:
+- aplicação: `max(id)` acima de 999.999 mais 1 (a primeira é 1.000.000);
+- `anotacaoId`: `max(id)` mais 1.
+
+Operação cujo alvo já está no estado final é pulada e volta em `avisos`. Se todas as operações forem puladas, nenhum lote é gravado (`lote: 0`).
+
 ### 3.3 Desfazer e refazer (B8)
 - Pilha de até 40 lotes desfazíveis por sessão (desde a abertura do projeto). Importação e aplicação de esquema são um passo só.
 - Uma ação nova esvazia a pilha de refazer.
 - Ao aplicar cada evento inverso, o programa confere que o estado atual do alvo é igual ao `depois` do evento; se algum não for, o lote inteiro é recusado, com mensagem.
+- Refazer grava um lote que inverte o lote de desfazer: os eventos do lote original, na ordem original, com `desfaz_lote` = número do lote de desfazer. Descrição "Refazer: …". Mesma conferência de conflito: o estado atual de cada alvo tem de ser igual ao `depois` do evento do lote de desfazer; senão, o lote inteiro é recusado.
 - A pilha zera depois de restaurar ponto ou backup e depois de "reconstruir".
 
 ### 3.4 Pontos de salvamento (B3)
@@ -261,7 +318,9 @@ type Operacao =
   | { tipo: 'codigo.criar'; id: string; nome: string; supercategoria: string }
   | { tipo: 'categoria.renomear'; codigo: string; nome: string }
 ```
-O principal calcula `antes`. Operação cujo alvo já está no estado final é pulada e volta em `avisos`.
+O principal calcula `antes`. Operação cujo alvo já está no estado final é pulada e volta em `avisos`; se todas forem puladas, `lote: 0` (seção 3.2).
+
+Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`, `CodigoInfo`, `PilhaEstado`, `FiltroTabela`, `EventoResumo`) estão em `src/compartilhado/tipos.ts` (Tarefa 2 da Etapa 1); este contrato não os repete.
 
 | Canal | Entrada | Saída | Permissão |
 |---|---|---|---|
@@ -273,15 +332,18 @@ O principal calcula `antes`. Operação cujo alvo já está no estado final é p
 | `projeto.abrir` | `{ idProjeto }` | `{ somenteLeitura, motivo?, videoDisponivel } \| { erro: 'banco-danificado', backups }` | comum |
 | `projeto.mostrarPasta` | — | — | comum |
 | `projeto.exportarPacote` | `{ comVideos: boolean }` (diálogo) | `{ ok } \| { erro }` | comum |
-| `tabela.obter` | — | todas as linhas leves (4.335) com as colunas da Tabela mestre; filtro, contagens de valores e localizar na interface (B17) | comum |
-| `comentario.obter` | `Alvo` | ficha completa | comum |
+| `tabela.obter` | — | todas as linhas leves (4.335) com as colunas da Tabela mestre (`LinhaTabela[]`); filtro, contagens de valores e localizar na interface (B17) | comum |
+| `tabela.linhas` | `{ alvos: Alvo[] }` | `LinhaTabela[]` | comum |
+| `comentario.obter` | `Alvo` | ficha completa (`Ficha`) | comum |
 | `transcricao.obter` | `{ video }` | `Segmento[]` | comum |
-| `livro.obter` | — | códigos, definições, regras, contagens | comum |
-| `lote.aplicar` | `{ descricao, operacoes: Operacao[] }` | `{ lote, avisos }` | comum para posição, ironia, estado, origem, comentário rápido, anotações e atores; admin para `codigo.*` e `categoria.renomear` |
-| `desfazer` / `refazer` | — | `{ lote, resumo } \| { recusado, motivo }` | comum |
+| `livro.obter` | — | códigos, definições, regras, contagens; na Etapa 1, `CodigoInfo[]` com `comentarios` (nº de comentários com o código ativo) | comum |
+| `lote.aplicar` | `{ descricao, operacoes: Operacao[] }` | `{ lote, avisos, alvos: Alvo[], pilha: PilhaEstado }` | comum para posição, ironia, estado, origem, comentário rápido, anotações e atores; admin para `codigo.*` e `categoria.renomear` |
+| `desfazer` / `refazer` | — | `{ lote, resumo, alvos: Alvo[], pilha: PilhaEstado } \| { recusado, motivo, pilha: PilhaEstado }` | comum |
+| `pilha.obter` | — | `PilhaEstado` | comum |
 | `ponto.criar` / `ponto.listar` / `ponto.restaurar` | `{ nome }` / — / `{ id }` | — | comum / comum / admin |
-| `historico.consultar` / `historico.exportar` | `{ filtros, pagina }` / — (diálogo) | eventos / `{ ok }` | comum |
-| `reconstruir.conferir` / `reconstruir.substituir` | — / `{ idConferencia }` | `{ igual, diferencas }` / — | comum / admin |
+| `historico.consultar` / `historico.exportar` | `{ alvo?: Alvo; pagina: number }` (50 por página, mais recentes primeiro) / — (diálogo) | `EventoResumo[]` / `{ ok }` | comum |
+| `reconstruir.conferir` / `reconstruir.substituir` | — / `{ idConferencia }` | `{ igual, diferencas: string[] }` (no máximo 50 diferenças) / — | comum / admin |
+| `app.antesDeFechar` (evento do principal) / `app.prontoParaFechar` | — / — | — | comum; descarga ao fechar: o principal manda `app.antesDeFechar`, espera `app.prontoParaFechar` por até 3 s e então fecha o projeto e a janela |
 | `backup.criar` / `backup.listar` / `backup.restaurar` / `backup.exportar` | — / — / `{ id }` / `{ id }` (diálogo) | — | comum / comum / admin (exceto restauração guiada) / comum |
 | `verificar.grupos` / `verificar.membros` / `verificar.responder` | — / `{ grupo }` / `{ grupo, resposta: 'sim' \| 'nao' \| null }` | — / — / `{ lote, avisos }` | comum (o principal lê as operações guardadas da resposta) |
 | `estatisticas.consultar` | `{ recorte }` | contagens | comum |
@@ -291,3 +353,9 @@ O principal calcula `antes`. Operação cujo alvo já está no estado final é p
 | `importar.aplicar` | `{ idAnalise, escolhas }` | `{ lote }` | admin |
 | `diagnostico.exportar` | — (diálogo) | `{ ok }` | comum |
 | `link.abrirExterno` | `{ url }` (só `https:`) | — | comum, com confirmação |
+
+### 4.1 Ganchos de teste
+
+Valem só fora do instalador e com `SISTEMICA_TESTE=1`:
+- `SISTEMICA_DADOS_APP` troca `userData` e a raiz dos projetos (seção 1.5);
+- `SISTEMICA_PACOTE` substitui o diálogo de `projeto.abrirPacote`.
