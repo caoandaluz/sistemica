@@ -85,6 +85,10 @@ export type PilhaEstado = { desfazer: string | null; refazer: string | null; ult
 
 export type ResultadoLote = { lote: number; avisos: string[]; alvos: Alvo[]; pilha: PilhaEstado };
 export type Recusa = { recusado: true; motivo: string; pilha: PilhaEstado };
+/** Saída de `desfazer` e `refazer` que passou (contrato 4). */
+export type ResultadoDesfazer = ResultadoLote & { resumo: string };
+/** Canal de dados chamado sem projeto aberto. */
+export type SemProjeto = { erro: 'sem-projeto' };
 
 export type EventoResumo = {
   n: number;

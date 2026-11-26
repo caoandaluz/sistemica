@@ -1,7 +1,7 @@
 // Reconstrução (contrato 3.3 e seção 4, `reconstruir.conferir`): monta, numa pasta temporária, o banco a partir
 // da origem do projeto, aplica de frente todos os eventos de dados do banco vivo, em ordem, e compara as
 // tabelas de estado linha a linha. Só lê o banco vivo e a pasta do projeto.
-import { copyFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { abrirBanco, type Banco } from './abrir';
@@ -9,6 +9,9 @@ import { aplicarEvento, type EventoGravado } from './aplicar';
 import { criarBancoDaOrigem } from './criar';
 
 const LIMITE = 50;
+/** Prefixo da pasta temporária da reconstrução (tem uma cópia da origem, com os textos dos comentários). */
+export const PREFIXO_TEMP_RECONSTRUIR = 'sistemica-reconstruir-';
+const UMA_HORA = 60 * 60 * 1000;
 
 type Linha = Record<string, unknown>;
 type Tabela = { nome: string; chave: string[]; descrever: (l: Linha) => string };
@@ -51,7 +54,7 @@ function comparar(vivo: Banco, novo: Banco, diferencas: string[]): void {
 }
 
 export function conferirReconstrucao(pastaProjeto: string, banco: Banco): { igual: boolean; diferencas: string[] } {
-  const tmp = mkdtempSync(join(tmpdir(), 'sistemica-reconstruir-'));
+  const tmp = mkdtempSync(join(tmpdir(), PREFIXO_TEMP_RECONSTRUIR));
   try {
     const pasta = join(tmp, 'projeto');
     cpSync(join(pastaProjeto, 'origem'), join(pasta, 'origem'), { recursive: true });
@@ -80,4 +83,31 @@ export function conferirReconstrucao(pastaProjeto: string, banco: Banco): { igua
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/**
+ * Apaga as pastas temporárias de reconstrução com mais de uma hora, deixadas por uma queda no meio da conferência
+ * (uma cópia do corpus não pode ficar esquecida na pasta temporária). Devolve quantas apagou; nunca lança.
+ */
+export function limparSobrasDeReconstrucao(pasta: string = tmpdir(), agora: number = Date.now()): number {
+  let nomes: string[];
+  try {
+    nomes = readdirSync(pasta);
+  } catch {
+    return 0;
+  }
+  let apagadas = 0;
+  for (const nome of nomes) {
+    if (!nome.startsWith(PREFIXO_TEMP_RECONSTRUIR)) continue;
+    const caminho = join(pasta, nome);
+    try {
+      const info = statSync(caminho);
+      if (!info.isDirectory() || agora - info.mtimeMs < UMA_HORA) continue;
+      rmSync(caminho, { recursive: true, force: true });
+      apagadas++;
+    } catch {
+      /* presa ou já apagada: a próxima abertura tenta de novo */
+    }
+  }
+  return apagadas;
 }

@@ -1,13 +1,18 @@
-import { app, BrowserWindow, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron';
-import { join } from 'node:path';
+import { app, BrowserWindow, protocol, session } from 'electron';
+import { join, resolve } from 'node:path';
+import { limparSobrasDeReconstrucao } from './db/reconstruir';
 import { executarFumaca, ID_VIDEO_FUMACA, lerOpcoesFumaca, prepararFumaca } from './fumaca';
+import { chamadas, registrarCanais, remetenteValido, type Canais } from './ipc';
 import { fluxosAbertos, registrarMidia } from './midia-registro';
-import { provaBanco } from './prova';
+import { dadosAppDeTeste, raizProjetos } from './projeto/raiz';
 import { faixasServidas, ligarRegistroDeFaixas, tratarPedido } from './protocolo';
 import { aplicarSeguranca, bloquearNavegacao, canceladas, opcoesJanela } from './seguranca';
 
 // ganchos de teste só fora do instalador (revisão, achado 7)
 const TESTE = !app.isPackaged && process.env.SISTEMICA_TESTE === '1';
+// SISTEMICA_DADOS_APP (contrato 4.1) troca userData e a raiz dos projetos; antes do ready e da trava de instância única
+const DADOS_TESTE = dadosAppDeTeste(process.env, app.isPackaged);
+if (DADOS_TESTE) app.setPath('userData', DADOS_TESTE);
 // servidor do electron-vite: só na build de desenvolvimento
 const ORIGEM_DEV = !app.isPackaged && process.env.ELECTRON_RENDERER_URL ? process.env.ELECTRON_RENDERER_URL : undefined;
 
@@ -24,9 +29,18 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'sistemica', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
 ]);
 
+let janela: BrowserWindow | null = null;
+
 if (TESTE) {
   // ganchos só para os testes de ponta a ponta (lidos por app.evaluate)
-  Object.assign(globalThis, { __sistemicaCanceladas: canceladas, __sistemicaFaixas: faixasServidas, __sistemicaFluxos: fluxosAbertos });
+  Object.assign(globalThis, {
+    __sistemicaCanceladas: canceladas,
+    __sistemicaFaixas: faixasServidas,
+    __sistemicaFluxos: fluxosAbertos,
+    __sistemicaChamadas: chamadas,
+    // o teste do subquadro monta o evento com os quadros reais da janela
+    __sistemicaRemetenteValido: (e: Parameters<typeof remetenteValido>[0]) => remetenteValido(e, janela, ORIGEM_DEV),
+  });
   ligarRegistroDeFaixas();
   // SISTEMICA_MIDIA="T=C:\caminho\a.mp4;E=..." registra vídeos de prova
   for (const par of (process.env.SISTEMICA_MIDIA ?? '').split(';').filter(Boolean)) {
@@ -42,31 +56,30 @@ const FUMACA = lerOpcoesFumaca(process.argv);
 if (FUMACA) prepararFumaca(FUMACA);
 const VIDEO_PROVA = FUMACA ? ID_VIDEO_FUMACA : TESTE && /^[A-Za-z0-9_-]{1,32}$/.test(process.env.SISTEMICA_VIDEO ?? '') ? process.env.SISTEMICA_VIDEO : undefined;
 
-let janela: BrowserWindow | null = null;
-
-/** Só a janela principal, com a página servida pelo esquema próprio (ou o servidor de desenvolvimento). */
-export function remetenteValido(e: IpcMainInvokeEvent): boolean {
-  const f = e.senderFrame;
-  if (!f || !janela || e.sender !== janela.webContents || f !== janela.webContents.mainFrame) return false;
-  try {
-    const u = new URL(f.url);
-    if (u.protocol === 'sistemica:' && u.hostname === 'app') return true;
-    return !!ORIGEM_DEV && u.origin === new URL(ORIGEM_DEV).origin;
-  } catch {
-    return false;
-  }
-}
-
-function canal<T>(nome: string, fn: (e: IpcMainInvokeEvent, entrada: unknown) => T | Promise<T>): void {
-  ipcMain.handle(nome, (e, entrada) => {
-    if (!remetenteValido(e)) throw new Error('remetente recusado');
-    return fn(e, entrada);
+/**
+ * Descarga ao fechar (contrato 4): a primeira tentativa de fechar é adiada; a interface grava o que estiver em
+ * edição (`app.antesDeFechar`, até 3 s), o projeto fecha e só então a janela fecha de verdade.
+ */
+function descarregarAoFechar(w: BrowserWindow, canais: Canais): void {
+  let liberada = false;
+  let descarregando = false;
+  w.on('close', (e) => {
+    if (liberada) return;
+    e.preventDefault();
+    if (descarregando) return;
+    descarregando = true;
+    void canais.descarregar(w).finally(() => {
+      canais.fecharProjetoAtual();
+      liberada = true;
+      if (!w.isDestroyed()) w.close();
+    });
   });
 }
 
-function criarJanela(): BrowserWindow {
+function criarJanela(canais: Canais): BrowserWindow {
   const w = new BrowserWindow(opcoesJanela(join(__dirname, '../preload/index.js')));
   if (!FUMACA) w.once('ready-to-show', () => w.show());
+  descarregarAoFechar(w, canais);
   if (ORIGEM_DEV) void w.loadURL(ORIGEM_DEV);
   else void w.loadURL(VIDEO_PROVA ? `sistemica://app/index.html?video=${VIDEO_PROVA}` : 'sistemica://app/index.html');
   return w;
@@ -86,9 +99,18 @@ if (!app.requestSingleInstanceLock()) {
   void app.whenReady().then(() => {
     aplicarSeguranca(session.defaultSession, ORIGEM_DEV, TESTE);
     session.defaultSession.protocol.handle('sistemica', tratarPedido);
-    canal('app.versao', () => app.getVersion());
-    canal('prova.banco', () => provaBanco());
-    janela = criarJanela();
+    // uma queda no meio de "reconstruir" deixa uma cópia do corpus na pasta temporária
+    limparSobrasDeReconstrucao();
+    const canais = registrarCanais({
+      janela: () => janela,
+      origemDev: ORIGEM_DEV,
+      raiz: raizProjetos({ dadosAppTeste: DADOS_TESTE, appData: app.getPath('appData') }),
+      arquivoPreferencias: join(app.getPath('userData'), 'preferencias.json'),
+      pacoteDeTeste: TESTE && process.env.SISTEMICA_PACOTE ? resolve(process.env.SISTEMICA_PACOTE) : undefined,
+      contarChamadas: TESTE,
+    });
+    app.on('will-quit', () => canais.fecharProjetoAtual());
+    janela = criarJanela(canais);
     janela.on('closed', () => (janela = null));
     if (FUMACA) void executarFumaca(janela, FUMACA);
   });

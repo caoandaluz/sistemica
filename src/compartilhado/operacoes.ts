@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const LIMITE_TEXTO = 10_000;
 
-const AlvoZ = z.object({
+export const AlvoZ = z.object({
   video: z.enum(['L', 'E']),
   id: z.string().regex(/^C\d{4}(\.R\d{2})?$/),
 }).strict();

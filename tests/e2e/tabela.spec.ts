@@ -1,51 +1,30 @@
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { entrarNoProjeto, lancar, pacoteFicticio } from './ajuda';
 
-// liberar depois da Tarefa 5: precisa do preload real (tabela.obter, livro.obter, preferencias) e do pacote fictício
-// (SISTEMICA_PACOTE_FICTICIO aponta para o pacote .zip gerado da pasta tests/fixtures/projeto-ficticio).
-test.skip(true, 'liberar depois da Tarefa 5');
+// Tabela mestre com o preload real e o pacote fictício (48 comentários elegíveis).
 
-const pastas: string[] = [];
-test.afterAll(() => {
-  for (const p of pastas) rmSync(p, { recursive: true, force: true });
-});
-function pastaTemporaria(): string {
-  const p = mkdtempSync(join(tmpdir(), 'sistemica-tabela-'));
-  pastas.push(p);
-  return p;
-}
-
-const PACOTE = process.env.SISTEMICA_PACOTE_FICTICIO ?? resolve('tests/fixtures/pacote-ficticio.zip');
-
-async function abrir(dados: string): Promise<{ app: ElectronApplication; page: Page }> {
-  const app = await electron.launch({
-    args: ['.'],
-    env: { ...process.env, SISTEMICA_TESTE: '1', SISTEMICA_DADOS_APP: dados, SISTEMICA_PACOTE: PACOTE },
-  });
-  const page = await app.firstWindow();
-  return { app, page };
+async function abrir(dadosApp?: string): Promise<{ app: ElectronApplication; page: Page; dadosApp: string }> {
+  return lancar({ pacote: await pacoteFicticio(), ...(dadosApp ? { dadosApp } : {}) });
 }
 
 async function entrarNaTabela(page: Page) {
-  const nome = page.getByLabel('Seu nome');
-  if (await nome.isVisible().catch(() => false)) {
-    await nome.fill('Teste');
-    await page.getByRole('button', { name: 'Continuar' }).click();
-  }
-  const projeto = page.getByRole('button', { name: /Projeto|fictício/i }).first();
-  if (await projeto.isVisible().catch(() => false)) await projeto.click();
-  else await page.getByRole('button', { name: 'Abrir pacote' }).click();
+  await entrarNoProjeto(page, 'Teste');
   await expect(page.getByTestId('grade')).toBeVisible();
 }
 
 test('Tabela mestre: filtro pelo funil, etiqueta, classificar, colunas, detalhes e texto não confiável', async () => {
-  const dados = pastaTemporaria();
-  const { app, page } = await abrir(dados);
+  const { app, page } = await abrir();
   await entrarNaTabela(page);
 
   const contador = page.getByTestId('contador');
+  await expect(contador).toContainText('48 de 48');
+
+  // no fictício todos começam "Não revisado": um lote muda um deles, e "Atualizar" recarrega a tabela
+  const r = await page.evaluate(() =>
+    window.sistemica.lote.aplicar({ descricao: 'Analisar', operacoes: [{ tipo: 'estado.mudar', alvo: { video: 'L', id: 'C0001' }, valor: 'analisar' }] }),
+  );
+  expect(r).toMatchObject({ lote: 2 });
+  await page.getByRole('button', { name: 'Atualizar', exact: true }).click();
   await expect(contador).toContainText('48 de 48');
 
   // funil do Estado: desmarcar "Não revisado" reduz o contador e cria uma etiqueta
@@ -97,8 +76,7 @@ test('Tabela mestre: filtro pelo funil, etiqueta, classificar, colunas, detalhes
 });
 
 test('Tabela mestre: filtro salvo sobrevive a fechar e abrir o app', async () => {
-  const dados = pastaTemporaria();
-  let { app, page } = await abrir(dados);
+  let { app, page, dadosApp } = await abrir();
   await entrarNaTabela(page);
 
   await page.getByTestId('menu-condicao').click();
@@ -111,7 +89,7 @@ test('Tabela mestre: filtro salvo sobrevive a fechar e abrir o app', async () =>
   await expect(page.getByTestId('filtro-salvo')).toHaveCount(1);
   await app.close();
 
-  ({ app, page } = await abrir(dados));
+  ({ app, page } = await abrir(dadosApp));
   await entrarNaTabela(page);
   await page.getByTestId('menu-filtros-salvos').click();
   await expect(page.getByTestId('filtro-salvo')).toHaveCount(1);

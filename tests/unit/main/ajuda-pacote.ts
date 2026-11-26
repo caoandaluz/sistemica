@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import yazl from 'yazl';
+import { empacotarProjeto } from '../../../scripts/empacotar-projeto';
 import { prepararProjeto } from '../../../src/origem/preparar';
 import { fixture, RAIZ_FICTICIO, VIDEO_TESTE } from '../origem/fixture';
 
@@ -33,16 +34,9 @@ export function projetoFicticio(): string {
   return pasta;
 }
 
-// `scripts/` fica fora do tsconfig.node.json (projeto composto): um import estático daria TS6307. O especificador em
-// variável faz o tsc não seguir o arquivo; o vitest o carrega normalmente. Com `scripts/**/*` no include, volta a ser
-// `import { empacotarProjeto } from '../../../scripts/empacotar-projeto'`.
-const SCRIPT_EMPACOTAR = '../../../scripts/empacotar-projeto';
-type ModuloEmpacotar = { empacotarProjeto: (pastaProjeto: string, destinoZip: string) => Promise<void> };
-
 /** Empacota o projeto fictício em `destino` (pela função do script). */
 export async function pacoteFicticio(destino: string): Promise<string> {
   mkdirSync(dirname(destino), { recursive: true });
-  const { empacotarProjeto } = (await import(/* @vite-ignore */ SCRIPT_EMPACOTAR)) as ModuloEmpacotar;
   await empacotarProjeto(projetoFicticio(), destino);
   return destino;
 }

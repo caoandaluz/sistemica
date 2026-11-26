@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
 import { aplicarLote } from '../../../src/main/db/motor';
 import { Pilha } from '../../../src/main/db/pilha';
-import { conferirReconstrucao } from '../../../src/main/db/reconstruir';
+import { conferirReconstrucao, limparSobrasDeReconstrucao, PREFIXO_TEMP_RECONSTRUIR } from '../../../src/main/db/reconstruir';
 import { acoesAleatorias } from './acoes-aleatorias';
 import { cadeiaQuebrada, conta, contexto, limparProjetos, novoProjeto } from './projeto-teste';
 
@@ -47,7 +47,7 @@ describe('conferirReconstrucao', () => {
     expect(conta(banco, "SELECT count(*) n FROM aplicacao WHERE codigo = 'SEM' AND fonte = 'programa'")).toBeGreaterThan(0);
     expect(cadeiaQuebrada(banco)).toBeNull();
     expect(conferirReconstrucao(pasta, banco)).toEqual({ igual: true, diferencas: [] });
-  });
+  }, 180_000); // ~25 s sozinho no disco D:, bem mais com a suíte inteira em paralelo
 
   test('mudança feita por fora do registro (UPDATE direto): diferente, com a diferença descrita', () => {
     const { pasta, banco } = novoProjeto();
@@ -97,5 +97,31 @@ describe('conferirReconstrucao', () => {
     expect(conferirReconstrucao(pasta, banco).igual).toBe(true);
     expect(retrato(pasta)).toEqual(antes);
     expect(temporarias()).toEqual(tmpAntes);
+  });
+});
+
+describe('limparSobrasDeReconstrucao', () => {
+  test('apaga só as pastas de reconstrução com mais de uma hora', () => {
+    const pasta = mkdtempSync(join(tmpdir(), 'sis-sobras-'));
+    try {
+      const agora = Date.now();
+      const velha = join(pasta, `${PREFIXO_TEMP_RECONSTRUIR}velha`);
+      const nova = join(pasta, `${PREFIXO_TEMP_RECONSTRUIR}nova`);
+      const outra = join(pasta, 'outra-coisa-velha');
+      for (const p of [velha, nova, outra]) {
+        mkdirSync(join(p, 'projeto', 'origem'), { recursive: true });
+        writeFileSync(join(p, 'projeto', 'origem', 'corpus_comentarios.csv'), 'x');
+      }
+      const duasHoras = (agora - 2 * 60 * 60 * 1000) / 1000;
+      utimesSync(velha, duasHoras, duasHoras);
+      utimesSync(outra, duasHoras, duasHoras);
+      expect(limparSobrasDeReconstrucao(pasta, agora)).toBe(1);
+      expect(existsSync(velha)).toBe(false);
+      expect(existsSync(nova)).toBe(true);
+      expect(existsSync(outra)).toBe(true);
+      expect(limparSobrasDeReconstrucao(join(pasta, 'nao-existe'), agora)).toBe(0);
+    } finally {
+      rmSync(pasta, { recursive: true, force: true });
+    }
   });
 });
