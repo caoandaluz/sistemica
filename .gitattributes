@@ -1,0 +1,21 @@
+# Texto sempre com LF no repositório e na cópia de trabalho, em qualquer sistema (no Windows os arquivos vinham sendo
+# regravados com CRLF).
+* text=auto eol=lf
+
+# Binários: nunca converter.
+*.mp4 binary
+*.m4a binary
+*.webm binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.icns binary
+*.zip binary
+*.sqlite binary
+*.db binary
+*.xlsx binary
+*.ods binary
+
+# Dados fictícios dos testes ficam byte a byte como estão (o mestre.csv tem CRLF e LF misturados, e o leitor do CSV é
+# testado com ele assim).
+tests/fixtures/** -text
