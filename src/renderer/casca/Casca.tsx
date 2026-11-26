@@ -13,6 +13,7 @@ function useAtalhos() {
   useEffect(() => {
     const aoTeclar = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.repeat) return; // segurar a tecla não dispara várias chamadas
       if (alvoEhCampoDeTexto(e.target instanceof Element ? e.target : null)) return;
       const tecla = e.key.toLowerCase();
       if (tecla === 'z' && !e.shiftKey) {

@@ -34,18 +34,27 @@ export async function carregarPreferencias(): Promise<void> {
 export async function mudarPreferencia<K extends keyof Preferencias>(chave: K, valor: Preferencias[K]): Promise<void> {
   const a = api();
   if (!a) return;
-  await a.preferencias.mudar({ chave, valor });
-  await carregarPreferencias();
+  try {
+    await a.preferencias.mudar({ chave, valor });
+    await carregarPreferencias();
+  } catch {
+    mostrarAviso({ texto: 'Não foi possível gravar a configuração. Tente de novo.' });
+  }
 }
 
 export async function abrirProjeto(idProjeto: string): Promise<string | null> {
   const a = api();
   if (!a) return 'Sem ligação com o programa.';
-  const r = await a.projeto.abrir({ idProjeto });
-  if ('erro' in r) return 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.';
-  reiniciarNavegacao();
-  lojaApp.definir({ projeto: { idProjeto, somenteLeitura: r.somenteLeitura, videoDisponivel: r.videoDisponivel }, aviso: null, pilha: await a.pilha.obter() });
-  return null;
+  try {
+    const r = await a.projeto.abrir({ idProjeto });
+    if ('erro' in r) return 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.';
+    const pilha = await a.pilha.obter();
+    reiniciarNavegacao();
+    lojaApp.definir({ projeto: { idProjeto, somenteLeitura: r.somenteLeitura, videoDisponivel: r.videoDisponivel }, aviso: null, pilha });
+    return null;
+  } catch {
+    return 'Não foi possível abrir o projeto. Tente de novo.';
+  }
 }
 
 export function fecharProjeto(): void {
@@ -73,11 +82,23 @@ export function tratarResposta(rotulo: 'Desfeito' | 'Refeito', r: RespostaDesfaz
   }
 }
 
+let emVoo = false;
+
+/** Uma chamada de cada vez; falha de IPC vira aviso e a trava sempre solta. */
 async function passo(tipo: 'desfazer' | 'refazer'): Promise<void> {
   const a = api();
-  if (!a) return;
-  tratarResposta(tipo === 'desfazer' ? 'Desfeito' : 'Refeito', await a[tipo]());
+  if (!a || emVoo) return;
+  emVoo = true;
+  try {
+    tratarResposta(tipo === 'desfazer' ? 'Desfeito' : 'Refeito', await a[tipo]());
+  } catch {
+    mostrarAviso({ texto: tipo === 'desfazer' ? 'Não foi possível desfazer. Tente de novo.' : 'Não foi possível refazer. Tente de novo.' });
+  } finally {
+    emVoo = false;
+  }
 }
+
+export const passoEmAndamento = () => emVoo;
 
 export const desfazer = () => passo('desfazer');
 export const refazer = () => passo('refazer');

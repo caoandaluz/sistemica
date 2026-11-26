@@ -14,21 +14,26 @@ export function Inicio() {
 
   useEffect(() => {
     if (!a) return;
-    void carregarPreferencias();
-    void a.projeto.listar().then(setProjetos);
+    const falha = () => setErro('Não foi possível carregar os dados. Feche e abra o Sistemica de novo.');
+    carregarPreferencias().catch(falha);
+    a.projeto.listar().then(setProjetos, falha);
   }, [a]);
 
   const abrir = async (id: string) => setErro(await abrirProjeto(id));
 
   const abrirPacote = async () => {
     if (!a) return;
-    const r = await a.projeto.abrirPacote();
-    if ('erro' in r) {
-      setErro(r.erro);
-      return;
+    try {
+      const r = await a.projeto.abrirPacote();
+      if ('erro' in r) {
+        setErro(r.erro);
+        return;
+      }
+      setProjetos(await a.projeto.listar());
+      await abrir(r.idProjeto);
+    } catch {
+      setErro('Não foi possível abrir o pacote. Tente de novo.');
     }
-    setProjetos(await a.projeto.listar());
-    await abrir(r.idProjeto);
   };
 
   const gravarNome = (e: FormEvent) => {
@@ -41,7 +46,7 @@ export function Inicio() {
   if (!a) {
     corpo = <p role="alert">Não foi possível ligar ao programa. Feche e abra o Sistemica de novo.</p>;
   } else if (!prefs) {
-    corpo = <p className="suave">Carregando…</p>;
+    corpo = erro ? <p role="alert">{erro}</p> : <p className="suave">Carregando…</p>;
   } else if (!prefs.nome.trim()) {
     corpo = (
       <form className="cartao" onSubmit={gravarNome}>

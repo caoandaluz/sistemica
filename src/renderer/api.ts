@@ -29,6 +29,11 @@ export interface ApiCasca {
 
 let atual: ApiCasca | null = null;
 
+/** Só para testes de unidade. */
+export function definirApi(a: ApiCasca | null): void {
+  atual = a;
+}
+
 export function api(): ApiCasca | null {
   return atual;
 }
