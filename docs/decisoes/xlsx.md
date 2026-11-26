@@ -13,7 +13,7 @@
 
 Texto que começa com `=`, `@`, `+`, `-` sai como célula de texto idêntica; emoji, bandeira e quebra de linha sobrevivem; fórmulas com nome de aba acentuado; fluxo por partes para cerca de 250 mil células; ida e volta pelo Google Planilhas. Se algum desses falhar no ExcelJS, esta decisão é revista.
 
-## Conferido na Tarefa 8 (27/11/2026)
+## Conferido na Tarefa 8 (26/11/2026)
 
 Medido com o banco real (4.335 comentários, 7.937 aplicações, 60 colunas em Comentários, cerca de 260 mil células) e com o projeto fictício. Leitor dos testes: SheetJS (independente do gravador); estilos conferidos também com openpyxl.
 
@@ -24,6 +24,6 @@ Medido com o banco real (4.335 comentários, 7.937 aplicações, 60 colunas em C
 - **Fluxo por partes (`stream.xlsx.WorkbookWriter`)**: funciona com estilos, congelar, filtro, aba oculta e fórmulas. Banco real: 8 a 15 s para o xlsx (1,1 s é leitura do banco; o resto é o ExcelJS), 1,8 MiB, memória do processo de teste em cerca de 360 MiB. Cabe na regra de rodar fora da janela (E1).
 - **ods (SheetJS)**: grava as mesmas abas, com texto idêntico ao do xlsx (comparado célula a célula no banco real), em 6 a 8 s e 32 MiB. Duas limitações do gravador: (1) não oculta abas, então `_sistemica` sai visível no ods; (2) a conversão de fórmula para ODF não sabe referência a outra aba (grava `Comentários![.$A$2:...]`, inválido). Por isso, no ods, Contagens vai só com os números (iguais aos do xlsx); a "Leia primeiro" continua dizendo que são fórmulas, o que no ods não vale.
 - **csv**: tabela mestre (aba Comentários), UTF-8 com BOM, fim de linha CRLF, separador `;` ou `,`, aspas dobradas e quebra de linha dentro de aspas. Segue a S10: texto que começa com `=`, `+`, `-`, `@`, tabulação ou retorno recebe um apóstrofo na frente (só no csv, que não é importado de volta); `protegerFormulas: false` grava o texto cru. 1 s.
-- **Ida e volta pelo Google Planilhas (Passo 4b)**: PENDENTE. Precisa da conta Google da pesquisadora: exportar o projeto fictício, subir, editar uma célula, baixar como xlsx e ver se a aba oculta `_sistemica` e as células que começam com "=" e "@" voltaram intactas.
+- **Ida e volta pelo Google Planilhas (Passo 4b)**: PENDENTE. Precisa da conta Google de Alexandre (e do OK dele para subir o arquivo fictício): exportar o projeto fictício, subir, editar uma célula, baixar como xlsx e ver se a aba oculta `_sistemica` e as células que começam com "=" e "@" voltaram intactas.
 
 Nenhum ponto exigiu rever a decisão (ExcelJS para xlsx, SheetJS para ods).
