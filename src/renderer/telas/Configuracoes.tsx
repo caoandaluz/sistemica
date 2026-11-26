@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Info } from '../componentes/Info';
+import { Sobre } from '../componentes/Sobre';
 import { Versao } from '../componentes/Versao';
 import { Voltar } from '../componentes/Voltar';
 import { lojaApp, mudarPreferencia } from '../estado/app';
@@ -8,6 +9,7 @@ import { useLoja } from '../estado/loja';
 export function Configuracoes() {
   const prefs = useLoja(lojaApp, (s) => s.preferencias);
   const [nome, setNome] = useState(prefs?.nome ?? '');
+  const [sobre, setSobre] = useState(false);
   useEffect(() => setNome(prefs?.nome ?? ''), [prefs?.nome]);
   if (!prefs) return null;
 
@@ -74,6 +76,10 @@ export function Configuracoes() {
       <p className="suave">
         Versão <Versao />
       </p>
+      <button type="button" className="botao" onClick={() => setSobre(true)}>
+        Sobre o Sistemica
+      </button>
+      {sobre && <Sobre aoFechar={() => setSobre(false)} />}
     </section>
   );
 }
