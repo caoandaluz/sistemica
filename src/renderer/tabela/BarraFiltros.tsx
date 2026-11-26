@@ -7,8 +7,8 @@ import { COLUNA_POR_ID, COLUNAS, rotuloDoValor } from './colunas';
 import { FILTRO_VAZIO, lojaTabela, mudarColunas, mudarCongeladas, mudarFiltro, mudarOrdem } from './lojaTabela';
 import type { Ordem } from './ordenar';
 
-/** Botão que abre um painel logo abaixo; fecha com Esc ou ao clicar fora. */
-function Menu({ rotulo, testid, children }: { rotulo: string; testid: string; children: ReactNode }) {
+/** Botão que abre um painel logo abaixo; fecha com Esc ou ao clicar fora. O conteúdo pode pedir `fechar` (depois de aplicar). */
+export function Menu({ rotulo, testid, children }: { rotulo: string; testid: string; children: ReactNode | ((fechar: () => void) => ReactNode) }) {
   const [aberto, setAberto] = useState(false);
   const raiz = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -31,7 +31,7 @@ function Menu({ rotulo, testid, children }: { rotulo: string; testid: string; ch
       </button>
       {aberto && (
         <div className="popover menu-painel" role="dialog" aria-label={rotulo}>
-          {children}
+          {typeof children === 'function' ? children(() => setAberto(false)) : children}
         </div>
       )}
     </div>
@@ -309,7 +309,7 @@ export function BarraFiltros(p: Props) {
             Limpar filtros
           </button>
         )}
-        <span className="suave dica-teclas">Setas movem a célula · Espaço marca a linha · Enter edita (em breve)</span>
+        <span className="suave dica-teclas">Setas movem a célula · Espaço marca a linha · Clique ou Enter edita · Enter confirma, Esc cancela · Ctrl+Z desfaz</span>
       </div>
     </div>
   );

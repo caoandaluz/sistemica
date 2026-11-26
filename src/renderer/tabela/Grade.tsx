@@ -1,10 +1,11 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { memo, useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, type KeyboardEvent, type MouseEvent } from 'react';
 import { COR_VIDEO, ROTULO_ESTADO, ROTULO_POSICAO, ROTULO_VIDEO } from '../../compartilhado/rotulos';
 import { chaveAlvo, type Alvo, type CodigoInfo, type ColunaId, type FiltroTabela, type LinhaTabela } from '../../compartilhado/tipos';
+import { EditorTexto } from './EditorTexto';
 import { IconeFicha, IconeFunil, IconeOlho } from './IconesTabela';
 import { COLUNA_POR_ID, COLUNAS, nomeDoCodigo } from './colunas';
-import { alternarSelecao, alternarSelecaoDaVista, linhaDoAlvo } from './lojaTabela';
+import { alternarSelecao, alternarSelecaoDaVista, linhaDoAlvo, marcarLinha } from './lojaTabela';
 import type { Ordem } from './ordenar';
 
 export const ALTURA_LINHA = 32;
@@ -14,6 +15,11 @@ const LARG_CAIXA = 40;
 const LARG_ACOES = 84;
 
 export type Ativa = { i: number; c: number } | null;
+
+/** Colunas que se editam na célula (Tarefa 8). */
+export const COLUNAS_EDITAVEIS: ReadonlySet<ColunaId> = new Set<ColunaId>(['codigos', 'posicao', 'estado', 'comentarioRapido']);
+
+export type Edicao = { alvo: Alvo; coluna: ColunaId };
 
 type ColunaGrade = { id: ColunaId; largura: number; esquerda: number | null };
 
@@ -84,7 +90,13 @@ type PropsLinha = {
   colunaAtiva: number | null;
   colunasAchadas: ReadonlySet<ColunaId> | undefined;
   colunaAchadaAtual: ColunaId | null;
+  /** Coluna em edição nesta linha; só o comentário rápido edita dentro da célula, as demais abrem um painel. */
+  colunaEditando: ColunaId | null;
   aoClicarCelula: (i: number, c: number) => void;
+  aoClicarParaEditar: (i: number, c: number, e: MouseEvent<HTMLElement>) => void;
+  aoMarcar: (i: number, intervalo: boolean) => void;
+  aoConfirmarTexto: (alvo: Alvo, texto: string, devolverFoco: boolean) => void;
+  aoCancelarEdicao: (devolverFoco: boolean) => void;
   aoVerDetalhes: (a: Alvo) => void;
   aoAbrirFicha: (a: Alvo) => void;
 };
@@ -107,7 +119,13 @@ const LinhaGrade = memo(function LinhaGrade(p: PropsLinha) {
         {p.i + 1}
       </div>
       <div role="gridcell" className="grade-cel grade-cel-fixa" style={{ left: LARG_NUMERO, width: LARG_CAIXA }}>
-        <input type="checkbox" aria-label={`Selecionar ${l.id}`} checked={p.selecionada} onChange={() => alternarSelecao(alvo)} />
+        <input
+          type="checkbox"
+          aria-label={`Selecionar ${l.id}`}
+          checked={p.selecionada}
+          readOnly
+          onClick={(e) => p.aoMarcar(p.i, e.shiftKey)}
+        />
       </div>
       {p.colunas.map((c, k) => {
         const achada = p.colunasAchadas?.has(c.id) ?? false;
@@ -115,6 +133,9 @@ const LinhaGrade = memo(function LinhaGrade(p: PropsLinha) {
         if (c.esquerda !== null) classes.push('grade-cel-fixa');
         if (p.colunaAtiva === k) classes.push('cel-ativa');
         if (achada) classes.push(p.colunaAchadaAtual === c.id ? 'cel-achada cel-achada-atual' : 'cel-achada');
+        const editando = p.colunaEditando === c.id;
+        if (editando) classes.push('cel-editando');
+        if (COLUNAS_EDITAVEIS.has(c.id)) classes.push('cel-editavel');
         return (
           <div
             key={c.id}
@@ -122,9 +143,22 @@ const LinhaGrade = memo(function LinhaGrade(p: PropsLinha) {
             data-coluna={c.id}
             className={classes.join(' ')}
             style={{ width: c.largura, ...(c.esquerda !== null ? { left: c.esquerda } : {}) }}
-            onMouseDown={() => p.aoClicarCelula(p.i, k)}
+            onMouseDown={(e) => {
+              if (e.shiftKey) e.preventDefault(); // Shift+clique marca um intervalo, não seleciona texto
+              p.aoClicarCelula(p.i, k);
+            }}
+            onClick={(e) => p.aoClicarParaEditar(p.i, k, e)}
           >
-            {conteudo(c.id, l, p.codigos)}
+            {editando && c.id === 'comentarioRapido' ? (
+              <EditorTexto
+                valor={l.comentarioRapido}
+                rotulo={`Comentário rápido de ${l.id}`}
+                aoConfirmar={(t, foco) => p.aoConfirmarTexto(alvo, t, foco)}
+                aoCancelar={p.aoCancelarEdicao}
+              />
+            ) : (
+              conteudo(c.id, l, p.codigos)
+            )}
           </div>
         );
       })}
@@ -157,8 +191,12 @@ type Props = {
   aoAbrirFunil: (coluna: ColunaId, ancora: HTMLElement) => void;
   aoVerDetalhes: (a: Alvo) => void;
   aoAbrirFicha: (a: Alvo) => void;
-  /** Enter na célula ativa; a edição chega na Tarefa 8. */
-  aoEditar?: (a: Alvo, coluna: ColunaId) => void;
+  /** Coluna e linha em edição (ou nenhuma). */
+  editando: Edicao | null;
+  /** Clique ou Enter numa célula; `ancora` é a célula na tela (para prender o painel). */
+  aoEditar: (a: Alvo, coluna: ColunaId, ancora: HTMLElement) => void;
+  aoConfirmarTexto: (alvo: Alvo, texto: string, devolverFoco: boolean) => void;
+  aoCancelarEdicao: (devolverFoco: boolean) => void;
   aoVisiveis?: (primeira: number, ultima: number) => void;
 };
 
@@ -223,6 +261,21 @@ export function Grade(p: Props) {
   const { aoMudarAtiva } = p;
   const aoClicarCelula = useCallback((i: number, c: number) => aoMudarAtiva({ i, c }), [aoMudarAtiva]);
 
+  // Shift+clique marca o intervalo, Ctrl+clique alterna a linha; clique simples edita a célula (se for editável)
+  const { vista, aoEditar } = p;
+  const aoClicarParaEditar = useCallback(
+    (i: number, c: number, e: MouseEvent<HTMLElement>) => {
+      if (e.target instanceof Element && e.target.closest('.editor-texto')) return;
+      if (e.shiftKey) return marcarLinha(i, true);
+      if (e.ctrlKey || e.metaKey) return marcarLinha(i, false);
+      const a = vista[i];
+      const col = colunas[c];
+      if (a && col) aoEditar(a, col.id, e.currentTarget);
+    },
+    [vista, colunas, aoEditar],
+  );
+  const aoMarcar = useCallback((i: number, intervalo: boolean) => marcarLinha(i, intervalo), []);
+
   const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target instanceof HTMLElement && e.target.closest('input, button, select, textarea')) return;
     const total = p.vista.length;
@@ -251,7 +304,8 @@ export function Grade(p: Props) {
         e.preventDefault();
         const a = p.vista[atual.i];
         const col = colunas[atual.c];
-        if (a && col) p.aoEditar?.(a, col.id);
+        const cel = rolagem.current?.querySelector<HTMLElement>(`[data-testid="linha"][aria-rowindex="${atual.i + 2}"] [data-coluna="${col?.id}"]`);
+        if (a && col && cel) p.aoEditar(a, col.id, cel);
         return;
       }
     }
@@ -330,7 +384,12 @@ export function Grade(p: Props) {
                 colunaAtiva={p.ativa?.i === v.index ? p.ativa.c : null}
                 colunasAchadas={achadoNaLinha}
                 colunaAchadaAtual={p.achadoAtual?.indice === v.index ? p.achadoAtual.coluna : null}
+                colunaEditando={p.editando && p.editando.alvo.video === l.video && p.editando.alvo.id === l.id ? p.editando.coluna : null}
                 aoClicarCelula={aoClicarCelula}
+                aoClicarParaEditar={aoClicarParaEditar}
+                aoMarcar={aoMarcar}
+                aoConfirmarTexto={p.aoConfirmarTexto}
+                aoCancelarEdicao={p.aoCancelarEdicao}
                 aoVerDetalhes={p.aoVerDetalhes}
                 aoAbrirFicha={p.aoAbrirFicha}
               />
