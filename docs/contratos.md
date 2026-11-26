@@ -18,7 +18,7 @@ No primeiro uso, o programa pede uma **pasta visível de cópias de segurança**
   origem/                  somente leitura depois de instalada
     corpus_comentarios.csv
     mestre.jsonl
-    mestre.csv             colunas derivadas (tempo_escrito_no_comentario, regras_usadas, n_correcoes) já calculadas; no banco, tempo_escrito e n_correcoes_origem têm coluna e regras_usadas é derivada do estado (regras das aplicações ativas, da posição e dos atores), com o mestre.csv como prova de paridade
+    mestre.csv             colunas derivadas (tempo_escrito_no_comentario, regras_usadas, n_correcoes) já calculadas; no banco, tempo_escrito e n_correcoes_origem têm coluna e regras_usadas é derivada do estado (regras das aplicações ativas e `regra_posicao`, sem as dos atores, como em `consolidar.py`), com o mestre.csv como prova de paridade
     codigos.json           ver 1.4
     mapa-dos-videos.json
     transcricao-L.json     segmentos (ver 1.2)
@@ -180,7 +180,7 @@ CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo',
 
 - Copia `comentario` do CSV (todos, inclusive excluídos, com o motivo), `codigo` de `codigos.json`, `comentario_estado`, `ator_comentario` (na ordem original), `momento` e `aplicacao` de `mestre.jsonl` e `mestre.csv`.
 - Aplicações de origem recebem ids 1..N na ordem do `mestre.jsonl` (linha a linha; dentro da linha, na ordem de `codigos`), por uma função única `numerarAplicacoes(registros)`, usada também pela Tarefa 7b. N = 7.937 nos dados reais.
-- `fonte` da origem é gravada sem acento: `comentário` → `comentario`, `vídeo` → `video`, `pai` → `pai` (7.425 / 492 / 20). A regra de cada ator vem de `atores_por_regra` (vazia se ausente).
+- `fonte` da origem é gravada sem acento: `comentário` → `comentario`, `vídeo` → `video`, `pai` → `pai` (7.425 / 492 / 20). `camada = 'r17'` quando `fonte == 'vídeo'` e `regra == 'R17'` (387 aplicações; como em `consolidar.py`), senão `'literal'`. A regra de cada ator vem de `atores_por_regra` (vazia se ausente).
 - A origem **não é normalizada**: aplicações `SEM` ficam como vieram (559), e comentários sem tema nem `SEM` (15 nos dados reais) também.
 - `qdpx_guid`: GUIDs determinísticos (UUID v5 de `idProjeto` + tipo + chave); só os vindos do ATLAS.ti são gravados, por evento.
 
