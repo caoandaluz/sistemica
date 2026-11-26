@@ -1,0 +1,164 @@
+{
+  "L": {
+    "tese": "Ficção: a obra da ponte depende de números que o município ainda não apresentou.",
+    "tese_trechos": [
+      {
+        "tempo": "[00:00:00–00:00:04]",
+        "texto": "Hoy hablamos del puente del Río Azul y de la consulta del próximo domingo."
+      },
+      {
+        "tempo": "[00:00:14–00:00:19]",
+        "texto": "La segunda dice que el costo supera cualquier beneficio posible."
+      },
+      {
+        "tempo": "[00:00:49–00:01:00]",
+        "texto": "Por eso la pregunta de la consulta es simple: ¿construimos el puente o no?"
+      },
+      {
+        "tempo": "[00:02:18–00:02:24]",
+        "texto": "Hay cuatrocientos camiones diarios, y el peso supera el límite de diseño."
+      }
+    ],
+    "atores": [
+      {
+        "nome": "Concejal Ejemplo",
+        "apelidos_ou_descricoes": [
+          "el concejal",
+          "Ejemplo"
+        ],
+        "postura_do_video": "defende a obra com base no tempo de viaje",
+        "resumo": "Ator fictício que apresenta o cálculo de ganho de tempo.",
+        "temas": []
+      },
+      {
+        "nome": "Vecinos",
+        "apelidos_ou_descricoes": [
+          "vecinos del barrio",
+          "gente del barrio"
+        ],
+        "postura_do_video": "cobra a promessa feita há anos",
+        "resumo": "Grupo fictício mencionado como fonte de cobrança.",
+        "temas": []
+      }
+    ],
+    "assuntos": [
+      {
+        "nome": "Custo e prazo da obra",
+        "resumo": "Números do informe municipal e a espera até a próxima eleição.",
+        "temas": [
+          {
+            "codigo": "CUSTO-OBRA",
+            "trechos": [
+              {
+                "tempo": "[00:00:25–00:00:31]",
+                "texto": "El informe estima un costo de cuarenta millones y un plazo de tres años."
+              }
+            ]
+          },
+          {
+            "codigo": "PROMESA-IRONIA",
+            "trechos": [
+              {
+                "tempo": "[00:00:37–00:00:43]",
+                "texto": "Algunos vecinos dicen que el puente ya está prometido desde hace diez años."
+              },
+              {
+                "tempo": "[00:02:00–00:02:06]",
+                "texto": "La promesa de diez años no es un argumento técnico, es un argumento político."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "frases_marcantes": [
+      {
+        "tempo": "[00:00:49–00:01:00]",
+        "texto": "Por eso la pregunta de la consulta es simple: ¿construimos el puente o no?"
+      },
+      {
+        "tempo": "[00:02:18–00:02:24]",
+        "texto": "Hay cuatrocientos camiones diarios, y el peso supera el límite de diseño."
+      }
+    ]
+  },
+  "E": {
+    "tese": "Ficção: a reforma do mercado trouxe ganhos, mas o controle de custos e prazos falhou.",
+    "tese_trechos": [
+      {
+        "tempo": "[00:00:00–00:00:05]",
+        "texto": "Hoje vou falar sobre a reforma do mercado municipal de Vila Nova."
+      },
+      {
+        "tempo": "[00:00:17–00:00:23]",
+        "texto": "Eu acho que a resposta depende do que a reforma entregou de fato."
+      },
+      {
+        "tempo": "[00:00:48–00:00:55]",
+        "texto": "Quinto, a prefeitura prometeu transparência, mas os relatórios saem atrasados."
+      },
+      {
+        "tempo": "[00:02:10–00:02:17]",
+        "texto": "Na licitação, o valor ficou acima do previsto em doze por cento."
+      }
+    ],
+    "atores": [
+      {
+        "nome": "Prefeito Fictício",
+        "apelidos_ou_descricoes": [
+          "o prefeito",
+          "Fictício"
+        ],
+        "postura_do_video": "promete proteção aos feirantes",
+        "resumo": "Ator fictício citado pela frase do decreto.",
+        "temas": []
+      },
+      {
+        "nome": "Feirantes",
+        "apelidos_ou_descricoes": [
+          "os feirantes",
+          "comerciantes"
+        ],
+        "postura_do_video": "sentem o aumento do aluguel",
+        "resumo": "Grupo fictício afetado pelo reajuste.",
+        "temas": []
+      }
+    ],
+    "assuntos": [
+      {
+        "nome": "Aluguel e transparência",
+        "resumo": "Reajuste das bancas e atraso dos relatórios.",
+        "temas": [
+          {
+            "codigo": "CUSTO-ALUGUEL",
+            "trechos": [
+              {
+                "tempo": "[00:00:41–00:00:48]",
+                "texto": "Quarto, o aluguel das bancas subiu, e isso preocupa os pequenos comerciantes."
+              }
+            ]
+          },
+          {
+            "codigo": "CRITICA-TRANSPARENCIA",
+            "trechos": [
+              {
+                "tempo": "[00:00:48–00:00:55]",
+                "texto": "Quinto, a prefeitura prometeu transparência, mas os relatórios saem atrasados."
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "frases_marcantes": [
+      {
+        "tempo": "[00:01:28–00:01:35]",
+        "texto": "Mas o prefeito disse que o reajuste é justo e que ninguém será despejado."
+      },
+      {
+        "tempo": "[00:02:31–00:02:38]",
+        "texto": "Fica a dica: acompanhem o portal da transparência todo mês."
+      }
+    ]
+  }
+}
