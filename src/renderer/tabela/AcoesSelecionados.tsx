@@ -3,11 +3,12 @@ import { ROTULO_ESTADO } from '../../compartilhado/rotulos';
 import { chaveAlvo, type Alvo, type EstadoRevisao } from '../../compartilhado/tipos';
 import { AVISO_MODO_ADMIN } from '../componentes/EditorCodigos';
 import { Info } from '../componentes/Info';
-import { lojaApp } from '../estado/app';
+import { lojaApp, mostrarAviso } from '../estado/app';
 import { useLoja } from '../estado/loja';
 import { Menu } from './BarraFiltros';
-import { descricaoDoLote, operacoesEmSelecao, type AcaoEmSelecao } from './edicao';
-import { aplicarLote, linhaDoAlvo, lojaTabela, selecionadosVisiveis } from './lojaTabela';
+import { AVISO_MUITAS_OPERACOES, LIMITE_OPERACOES, descricaoDoLote, operacoesEmSelecao, type AcaoEmSelecao } from './edicao';
+import { aplicarLote } from '../estado/lotes';
+import { linhaDoAlvo, lojaTabela, selecionadosVisiveis } from './lojaTabela';
 
 const ESTADOS = Object.keys(ROTULO_ESTADO) as EstadoRevisao[];
 
@@ -31,7 +32,12 @@ function Painel({ aoFechar }: { aoFechar: () => void }) {
       const l = linhaDoAlvo(linhas, a);
       return l ? [[chaveAlvo(a), l] as const] : [];
     }));
-    const ok = await aplicarLote(descricao(alvos), operacoesEmSelecao(alvos, acao, mapa));
+    const operacoes = operacoesEmSelecao(alvos, acao, mapa);
+    if (operacoes.length > LIMITE_OPERACOES) {
+      mostrarAviso({ texto: AVISO_MUITAS_OPERACOES });
+      return;
+    }
+    const ok = await aplicarLote(descricao(alvos), operacoes);
     if (ok) aoFechar();
   };
 

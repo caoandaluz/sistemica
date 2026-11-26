@@ -70,14 +70,19 @@ function alvoEstaNaTela(destino: Destino, alvos: Alvo[]): boolean {
   return destino.aba === 'ficha' && !destino.lateral && !!a && alvos.some((x) => x.video === a.video && x.id === a.id);
 }
 
-const ouvintesDeAlvos = new Set<(alvos: Alvo[]) => void>();
+const ouvintesDeAlvos = new Set<(alvos: Alvo[]) => void | Promise<void>>();
 
 /** Quem guarda linhas na memória (a Tabela mestre) se registra aqui para reler os comentários mudados por desfazer e refazer. */
-export function aoMudarAlvos(fn: (alvos: Alvo[]) => void): () => void {
+export function aoMudarAlvos(fn: (alvos: Alvo[]) => void | Promise<void>): () => void {
   ouvintesDeAlvos.add(fn);
   return () => {
     ouvintesDeAlvos.delete(fn);
   };
+}
+
+/** Avisa quem guarda linhas que estes comentários mudaram e espera a releitura. */
+export async function avisarAlvosMudados(alvos: Alvo[]): Promise<void> {
+  await Promise.all([...ouvintesDeAlvos].map((f) => f(alvos)));
 }
 
 export function tratarResposta(rotulo: 'Desfeito' | 'Refeito', r: RespostaDesfazer): void {
@@ -86,7 +91,7 @@ export function tratarResposta(rotulo: 'Desfeito' | 'Refeito', r: RespostaDesfaz
     mostrarAviso({ texto: r.motivo });
     return;
   }
-  for (const f of [...ouvintesDeAlvos]) f(r.alvos);
+  void avisarAlvosMudados(r.alvos);
   const primeiro = r.alvos[0];
   if (primeiro && !alvoEstaNaTela(lojaNavegacao.obter().atual, r.alvos)) {
     mostrarAviso({ texto: `${rotulo}: ${r.resumo}`, acao: { rotulo: 'Abrir', destino: { aba: 'ficha', alvo: primeiro } } });

@@ -4,12 +4,12 @@ import { Info } from '../componentes/Info';
 import { api } from '../api';
 import { useLoja } from '../estado/loja';
 import { Menu } from './BarraFiltros';
-import { descricaoDoLote, substituirEm } from './edicao';
-import { aplicarLote, linhaDoAlvo, lojaTabela, selecionadosVisiveis } from './lojaTabela';
+import { AVISO_MUITAS_OPERACOES, LIMITE_OPERACOES, descricaoDoLote, substituirEm } from './edicao';
+import { aplicarLote } from '../estado/lotes';
+import { linhaDoAlvo, lojaTabela, selecionadosVisiveis } from './lojaTabela';
 
 type Anotacoes = Map<string, { anotacaoId: number; texto: string }[]>;
 const SIMULTANEAS = 6;
-const LIMITE_OPERACOES = 5000;
 
 function Painel({ aoFechar }: { aoFechar: () => void }) {
   const linhas = useLoja(lojaTabela, (s) => s.linhas);
@@ -23,6 +23,8 @@ function Painel({ aoFechar }: { aoFechar: () => void }) {
   const [confirmando, setConfirmando] = useState(false);
   const [anotacoes, setAnotacoes] = useState<Anotacoes>(new Map());
   const [pendentes, setPendentes] = useState(0);
+  // comentários cujas anotações não deu para ler: a contagem ficaria menor que a real
+  const [semLeitura, setSemLeitura] = useState<Set<string>>(new Set());
 
   const alvos: Alvo[] = useMemo(() => (escopo === 'vista' ? vista : selecionadosVisiveis()), [escopo, vista, selecionados]);
   const doEscopo = useMemo(() => alvos.map((a) => linhaDoAlvo(linhas, a)).filter((l): l is LinhaTabela => l !== undefined), [alvos, linhas]);
@@ -31,33 +33,36 @@ function Painel({ aoFechar }: { aoFechar: () => void }) {
   useEffect(() => {
     const leitor = api()?.comentario;
     if (!nasAnotacoes || !leitor) return;
-    const faltam = doEscopo.filter((l) => l.nAnotacoes > 0 && !anotacoes.has(chaveAlvo(l)));
+    const faltam = doEscopo.filter((l) => l.nAnotacoes > 0 && !anotacoes.has(chaveAlvo(l)) && !semLeitura.has(chaveAlvo(l)));
     if (faltam.length === 0) return;
     let vivo = true;
     setPendentes(faltam.length);
     void (async () => {
       const lidas: Anotacoes = new Map();
+      const falhas = new Set<string>();
       let proximo = 0;
       const trabalhar = async () => {
         while (vivo && proximo < faltam.length) {
           const l = faltam[proximo++]!;
           try {
             const ficha = await leitor.obter({ video: l.video, id: l.id });
-            lidas.set(chaveAlvo(l), ficha.anotacoes.map((a) => ({ anotacaoId: a.anotacaoId, texto: a.texto })));
+            if ('erro' in ficha) falhas.add(chaveAlvo(l));
+            else lidas.set(chaveAlvo(l), ficha.anotacoes.map((a) => ({ anotacaoId: a.anotacaoId, texto: a.texto })));
           } catch {
-            lidas.set(chaveAlvo(l), []);
+            falhas.add(chaveAlvo(l));
           }
         }
       };
       await Promise.all(Array.from({ length: Math.min(SIMULTANEAS, faltam.length) }, trabalhar));
       if (!vivo) return;
       setAnotacoes((antes) => new Map([...antes, ...lidas]));
+      if (falhas.size > 0) setSemLeitura((antes) => new Set([...antes, ...falhas]));
       setPendentes(0);
     })();
     return () => {
       vivo = false;
     };
-  }, [nasAnotacoes, doEscopo, anotacoes]);
+  }, [nasAnotacoes, doEscopo, anotacoes, semLeitura]);
 
   const lendo = nasAnotacoes && pendentes > 0;
   const { operacoes, ocorrencias } = useMemo(
@@ -73,7 +78,8 @@ function Painel({ aoFechar }: { aoFechar: () => void }) {
   const f = (x: number) => x.toLocaleString('pt-BR');
   const trocas = `${f(ocorrencias)} ${ocorrencias === 1 ? 'ocorrência' : 'ocorrências'} em ${f(alvosAfetados.length)} ${alvosAfetados.length === 1 ? 'comentário' : 'comentários'}`;
   const demais = operacoes.length > LIMITE_OPERACOES;
-  const podeSubstituir = de !== '' && ocorrencias > 0 && !lendo && !demais && (noRapido || nasAnotacoes);
+  const falhouLeitura = nasAnotacoes && doEscopo.some((l) => semLeitura.has(chaveAlvo(l)));
+  const podeSubstituir = de !== '' && ocorrencias > 0 && !lendo && !demais && !falhouLeitura && (noRapido || nasAnotacoes);
 
   const confirmar = async () => {
     const ok = await aplicarLote(descricaoDoLote({ tipo: 'substituir', de, para, ocorrencias }, alvosAfetados), operacoes);
@@ -136,7 +142,8 @@ function Painel({ aoFechar }: { aoFechar: () => void }) {
       </fieldset>
       <p data-testid="contagem-substituir" role="status">
         {lendo ? `Lendo anotações (${f(pendentes)} comentários)…` : de === '' ? 'Digite o texto a localizar.' : ocorrencias === 0 ? 'Nenhuma ocorrência.' : trocas}
-        {demais && ' Muitas trocas de uma vez: filtre ou selecione menos comentários.'}
+        {demais && ` ${AVISO_MUITAS_OPERACOES}`}
+        {falhouLeitura && ' Não deu para ler as anotações de alguns comentários, então a contagem pode estar incompleta. Feche e abra este painel para tentar de novo, ou desmarque Anotações.'}
       </p>
       <div className="popover-rodape">
         <button type="button" className="botao" onClick={aoFechar}>

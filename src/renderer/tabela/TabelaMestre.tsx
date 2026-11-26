@@ -14,7 +14,8 @@ import { FiltroColuna } from './FiltroColuna';
 import { COLUNAS_EDITAVEIS, Grade, montarColunas, type Ativa, type Edicao } from './Grade';
 import { LocalizarSubstituir } from './LocalizarSubstituir';
 import { localizarEmTudo } from './localizar';
-import { aplicarLote, carregarTabela, linhaDoAlvo, lojaTabela } from './lojaTabela';
+import { aplicarLote } from '../estado/lotes';
+import { carregarTabela, linhaDoAlvo, lojaTabela } from './lojaTabela';
 
 const OPCOES_ESTADO = (Object.keys(ROTULO_ESTADO) as EstadoRevisao[]).map((valor) => ({ valor, rotulo: ROTULO_ESTADO[valor] }));
 const OPCOES_POSICAO = (Object.keys(ROTULO_POSICAO) as Posicao[]).map((valor) => ({ valor, rotulo: ROTULO_POSICAO[valor] }));
@@ -102,6 +103,13 @@ export function TabelaMestre() {
     fecharEdicao(true);
     void aplicarLote(descricaoDoLote({ tipo: 'posicao', valor }, [alvo]), [{ tipo: 'posicao.mudar', alvo: { video: alvo.video, id: alvo.id }, valor }]);
   };
+
+  // o campo de texto vive na célula: se a linha sai da tela, a edição acaba (o texto digitado é confirmado ao desmontar)
+  useEffect(() => {
+    if (!editando || editando.coluna !== 'comentarioRapido') return;
+    const i = vista.findIndex((a) => a.video === editando.alvo.video && a.id === editando.alvo.id);
+    if (i < janela.primeira || i > janela.ultima) setEditando(null);
+  }, [editando, vista, janela]);
 
   const linhaEditada = editando ? linhaDoAlvo(linhas, editando.alvo) : undefined;
   const aplicarCodigos = (marcados: Set<string>) => {

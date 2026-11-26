@@ -2,11 +2,14 @@
 // Quem chama monta um lote só com o resultado (uma ação do usuário = um lote = um passo de desfazer).
 import type { Operacao } from '../../compartilhado/operacoes';
 import { ROTULO_ESTADO, ROTULO_POSICAO } from '../../compartilhado/rotulos';
+import { SEM, operacoesDeCodigos as operacoesDeCodigosCompartilhada } from '../estado/codigosLote';
 import { chaveAlvo, type Alvo, type EstadoRevisao, type LinhaTabela, type Posicao } from '../../compartilhado/tipos';
 
-/** O principal recusa operação direta sobre SEM (regra B2): a interface nunca a monta. */
-const SEM = 'SEM';
 const LIMITE_DESCRICAO = 300;
+
+/** O principal aceita até 5000 operações por lote; acima disso a interface pede para reduzir. */
+export const LIMITE_OPERACOES = 5000;
+export const AVISO_MUITAS_OPERACOES = 'Muitas trocas de uma vez: filtre ou selecione menos comentários.';
 
 const alvoDe = (l: Alvo): Alvo => ({ video: l.video, id: l.id });
 
@@ -14,17 +17,9 @@ function adicionar(alvo: Alvo, codigo: string): Operacao {
   return { tipo: 'codigo.adicionar', alvo: alvoDe(alvo), codigo, citacao: '', fonte: 'especialista', camada: 'literal' };
 }
 
-/**
- * Diferença entre os códigos marcados e os da linha. Só mexe na camada literal: aplicações R17 (do vídeo) e o SEM
- * ficam como estão. Um código com duas aplicações literais desmarcado sai nas duas.
- */
+/** Diferença entre os códigos marcados e os da linha (a regra é a de `estado/codigosLote`, a mesma da ficha). */
 export function operacoesDeCodigos(linha: LinhaTabela, marcados: Set<string>): Operacao[] {
-  const literais = linha.codigos.filter((c) => c.camada === 'literal' && c.codigo !== SEM);
-  const tem = new Set(literais.map((c) => c.codigo));
-  const ops: Operacao[] = [];
-  for (const id of marcados) if (id !== SEM && !tem.has(id)) ops.push(adicionar(linha, id));
-  for (const c of literais) if (!marcados.has(c.codigo)) ops.push({ tipo: 'codigo.remover', alvo: alvoDe(linha), aplicacaoId: c.aplicacaoId });
-  return ops;
+  return operacoesDeCodigosCompartilhada(linha, linha.codigos, marcados);
 }
 
 export type AcaoEmSelecao =

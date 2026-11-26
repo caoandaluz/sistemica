@@ -16,6 +16,9 @@ export function EditorTexto({ valor, rotulo, aoConfirmar, aoCancelar }: Props) {
   const [texto, setTexto] = useState(valor);
   const campo = useRef<HTMLInputElement>(null);
   const terminado = useRef(false);
+  // a versão mais recente, para a limpeza ao desmontar
+  const ultimo = useRef({ texto, valor, aoConfirmar });
+  ultimo.current = { texto, valor, aoConfirmar };
 
   useEffect(() => {
     const c = campo.current;
@@ -23,6 +26,17 @@ export function EditorTexto({ valor, rotulo, aoConfirmar, aoCancelar }: Props) {
     c.focus();
     c.setSelectionRange(c.value.length, c.value.length);
   }, []);
+
+  // a linha saiu da janela virtual (ou o editor foi tirado) com texto digitado: confirma em vez de perder
+  useEffect(
+    () => () => {
+      const u = ultimo.current;
+      if (terminado.current || u.texto === u.valor) return;
+      terminado.current = true;
+      u.aoConfirmar(u.texto, false);
+    },
+    [],
+  );
 
   const terminar = (confirmar: boolean, devolverFoco: boolean) => {
     if (terminado.current) return;

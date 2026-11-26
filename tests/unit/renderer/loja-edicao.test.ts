@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { definirApi, type ApiCasca } from '../../../src/renderer/api';
 import { criarApiSimulada } from '../../../src/renderer/api-simulada';
 import { desfazer, lojaApp, mostrarAviso } from '../../../src/renderer/estado/app';
-import { aplicarLote, carregarTabela, linhaDoAlvo, lojaTabela, marcarLinha, reiniciarTabela, selecionadosVisiveis } from '../../../src/renderer/tabela/lojaTabela';
+import { aplicarLote } from '../../../src/renderer/estado/lotes';
+import { carregarTabela, linhaDoAlvo, lojaTabela, marcarLinha, reiniciarTabela, selecionadosVisiveis } from '../../../src/renderer/tabela/lojaTabela';
 import { chaveAlvo, type Alvo, type LinhaTabela } from '../../../src/compartilhado/tipos';
 import type { EntradaLote } from '../../../src/compartilhado/operacoes';
 

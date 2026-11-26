@@ -1,7 +1,6 @@
 import { chaveAlvo, type Alvo, type CodigoInfo, type ColunaId, type FiltroTabela, type LinhaTabela } from '../../compartilhado/tipos';
-import type { Operacao } from '../../compartilhado/operacoes';
 import { api } from '../api';
-import { aoMudarAlvos, lojaApp, mostrarAviso, tentarTrava } from '../estado/app';
+import { aoMudarAlvos, mostrarAviso } from '../estado/app';
 import { criarLoja } from '../estado/loja';
 import { COLUNAS_PADRAO } from './colunas';
 import { aplicarFiltro } from './filtros';
@@ -183,49 +182,4 @@ export async function refrescarLinhas(alvos: Alvo[]): Promise<void> {
 }
 
 // desfazer e refazer (feitos fora da tabela, como o Ctrl+Z da casca) também mudam linhas
-aoMudarAlvos((alvos) => void refrescarLinhas(alvos));
-
-/**
- * Manda uma ação do usuário como um lote só (um passo de desfazer). Depois relê as linhas mudadas e atualiza a pilha;
- * recusa vira aviso com o motivo. Devolve `true` quando algo foi gravado.
- */
-export async function aplicarLote(descricao: string, operacoes: Operacao[]): Promise<boolean> {
-  const a = api();
-  if (!a?.lote) {
-    mostrarAviso({ texto: 'Sem ligação com o programa.' });
-    return false;
-  }
-  if (operacoes.length === 0) {
-    mostrarAviso({ texto: 'Nada para mudar.' });
-    return false;
-  }
-  const soltar = tentarTrava();
-  if (!soltar) {
-    mostrarAviso({ texto: 'Aguarde a ação anterior terminar e tente de novo.' });
-    return false;
-  }
-  try {
-    const r = await a.lote.aplicar({ descricao, operacoes });
-    if ('erro' in r) {
-      mostrarAviso({ texto: 'Abra um projeto antes de editar.' });
-      return false;
-    }
-    lojaApp.definir({ pilha: r.pilha });
-    if ('recusado' in r) {
-      mostrarAviso({ texto: r.motivo });
-      return false;
-    }
-    if (r.lote === 0) {
-      mostrarAviso({ texto: r.avisos[0] ?? 'Nada mudou: já estava assim.' });
-      return false;
-    }
-    if (r.avisos.length > 0) mostrarAviso({ texto: r.avisos.length === 1 ? r.avisos[0]! : `${r.avisos[0]} (e mais ${r.avisos.length - 1})` });
-    await refrescarLinhas(r.alvos);
-    return true;
-  } catch {
-    mostrarAviso({ texto: 'Não foi possível salvar. Tente de novo.' });
-    return false;
-  } finally {
-    soltar();
-  }
-}
+aoMudarAlvos((alvos) => refrescarLinhas(alvos));
