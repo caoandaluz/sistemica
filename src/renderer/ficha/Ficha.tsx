@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { COR_VIDEO, ROTULO_VIDEO } from '../../compartilhado/rotulos';
-import { chaveAlvo, type Alvo, type CodigoInfo, type Ficha as FichaDados } from '../../compartilhado/tipos';
+import { chaveAlvo, type Alvo, type CodigoInfo, type Ficha as FichaDados, type Segmento, type VideoId } from '../../compartilhado/tipos';
 import { Info } from '../componentes/Info';
 import { Voltar } from '../componentes/Voltar';
 import { lojaApp, lojaAtualizacao } from '../estado/app';
@@ -13,6 +13,9 @@ import { vizinhos } from './fila';
 import { HistoricoFicha } from './HistoricoFicha';
 import { QuadroAnotacoes } from './QuadroAnotacoes';
 import { QuadroComentario } from './QuadroComentario';
+import { QuadroTranscricao } from './QuadroTranscricao';
+import { QuadroVideo } from './QuadroVideo';
+import { inicioDoMomento } from './sincronia';
 import './ficha.css';
 
 type Carga = { chave: string; ficha: FichaDados } | { chave: string; erro: true };
@@ -22,17 +25,8 @@ function dataBr(iso: string): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
-/** Lugar reservado, do tamanho final, para os quadros da Tarefa 10. */
-function QuadroReservado({ titulo, classe, aviso, id }: { titulo: string; classe: string; aviso: string; id: string }) {
-  return (
-    <section className={`quadro quadro-reservado ${classe}`} aria-label={titulo} data-testid={id}>
-      <header className="quadro-cab">
-        <h2>{titulo}</h2>
-      </header>
-      <p className="suave">{aviso}</p>
-    </section>
-  );
-}
+/** Transcrições já lidas: a do vídeo não muda enquanto o projeto está aberto. */
+const transcricoes = new Map<string, Segmento[]>();
 
 /** Tela "Ficha do comentário": o comentário com as citações marcadas, as anotações e a faixa de categorias. */
 export function Ficha() {
@@ -47,6 +41,39 @@ export function Ficha() {
   const [carga, setCarga] = useState<Carga | null>(null);
   const [livro, setLivro] = useState<CodigoInfo[]>([]);
   const [historicoAberto, setHistoricoAberto] = useState(false);
+  const [segmentos, setSegmentos] = useState<{ video: VideoId; segs: Segmento[] } | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const idProjeto = useLoja(lojaApp, (s) => s.projeto?.idProjeto ?? '');
+  const videoDisponivel = useLoja(lojaApp, (s) => s.projeto?.videoDisponivel);
+  const videoDoAlvo = alvo?.video ?? null;
+
+  // transcrição do vídeo do comentário aberto (lida uma vez por vídeo)
+  useEffect(() => {
+    if (!videoDoAlvo) return;
+    const guardada = transcricoes.get(`${idProjeto}:${videoDoAlvo}`);
+    if (guardada) {
+      setSegmentos({ video: videoDoAlvo, segs: guardada });
+      return;
+    }
+    let vivo = true;
+    const a = apiReal();
+    if (!a?.transcricao) {
+      setSegmentos({ video: videoDoAlvo, segs: [] });
+      return;
+    }
+    a.transcricao.obter({ video: videoDoAlvo }).then(
+      (r) => {
+        if (!vivo) return;
+        const segs = Array.isArray(r) ? r : [];
+        if (Array.isArray(r)) transcricoes.set(`${idProjeto}:${videoDoAlvo}`, segs);
+        setSegmentos({ video: videoDoAlvo, segs });
+      },
+      () => vivo && setSegmentos({ video: videoDoAlvo, segs: [] }),
+    );
+    return () => {
+      vivo = false;
+    };
+  }, [idProjeto, videoDoAlvo]);
 
   useEffect(() => {
     registrarDescargaAoFechar();
@@ -137,6 +164,7 @@ export function Ficha() {
 
   const { ficha } = carga;
   const { linha } = ficha;
+  const segsDoVideo = segmentos?.video === linha.video ? segmentos.segs : null;
   const { anterior, proximo } = vizinhos(vista, alvo);
   const irPara = async (a: Alvo) => {
     await anotacoes.descarregar(); // a anotação em digitação é gravada antes de trocar de comentário
@@ -167,9 +195,22 @@ export function Ficha() {
 
       <div className="ficha-quadros">
         <QuadroComentario ficha={ficha} codigos={codigos} />
-        <QuadroReservado titulo="Vídeo" classe="quadro-video" id="quadro-video" aviso="O vídeo do comentário aparece aqui." />
+        <QuadroVideo
+          video={linha.video}
+          disponivel={videoDisponivel?.[linha.video] ?? false}
+          chave={chave}
+          momentos={ficha.momentos}
+          segmentos={segsDoVideo}
+          videoRef={videoRef}
+        />
         <QuadroAnotacoes key={chave} ficha={ficha} alvo={alvo} somenteLeitura={somenteLeitura} />
-        <QuadroReservado titulo="Transcrição" classe="quadro-transcricao" id="quadro-transcricao" aviso="A transcrição, rolando com o vídeo, aparece aqui." />
+        <QuadroTranscricao
+          key={`${chave}:${segsDoVideo === null ? 'carregando' : 'pronta'}`}
+          segmentos={segsDoVideo}
+          videoRef={videoRef}
+          videoDisponivel={videoDisponivel?.[linha.video] ?? false}
+          tempoInicial={ficha.momentos[0] && segsDoVideo ? inicioDoMomento(ficha.momentos[0], segsDoVideo) : 0}
+        />
       </div>
 
       {historicoAberto && <HistoricoFicha alvo={alvo} aoFechar={() => setHistoricoAberto(false)} />}

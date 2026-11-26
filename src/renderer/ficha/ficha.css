@@ -8,7 +8,6 @@
 .quadro { background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; padding: 14px 16px; min-height: 0; overflow: auto; }
 .quadro-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .quadro-cab h2 { margin: 0; font-size: 1rem; }
-.quadro-reservado { display: flex; flex-direction: column; }
 
 /* comentário */
 .comentario-texto { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.02rem; margin: 6px 0; }
@@ -59,3 +58,22 @@ body.tema-escuro .cartao-nota { color: #f0b45a; }
 .historico-ficha { max-height: 260px; }
 .eventos { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 4px; font-size: 0.9rem; }
 .eventos li { display: grid; grid-template-columns: 200px 1fr; gap: 8px; overflow-wrap: anywhere; }
+
+/* vídeo e transcrição */
+.quadro-video, .quadro-transcricao { display: flex; flex-direction: column; overflow: hidden; }
+.quadro-cab-direita { display: inline-flex; align-items: center; gap: 8px; }
+.video-ficha { width: 100%; max-height: 200px; min-height: 90px; background: #000; border-radius: 8px; flex: 0 1 auto; object-fit: contain; }
+.aviso-video { margin: 0; padding: 14px 12px; border: 1px dashed var(--borda); border-radius: 8px; background: var(--fundo); }
+.lista-momentos { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow: auto; flex: 1 1 64px; min-height: 64px; }
+.botao-momento { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; padding: 3px 10px; min-width: 0; }
+.momento-tempo { font-variant-numeric: tabular-nums; font-weight: 600; flex: none; }
+.momento-texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.momento-sem { font-size: 0.82rem; flex: none; }
+.lista-segmentos { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; gap: 2px; }
+.segmento { display: flex; gap: 10px; align-items: baseline; width: 100%; text-align: left; border: 0; background: transparent; border-radius: 6px; padding: 4px 8px; font: inherit; color: inherit; cursor: pointer; }
+.segmento:hover { background: var(--linha); }
+.segmento-atual, .segmento-atual:hover { background: color-mix(in srgb, #f2c94c 45%, transparent); }
+body.tema-escuro .segmento-atual, body.tema-escuro .segmento-atual:hover { background: color-mix(in srgb, #f2c94c 30%, transparent); }
+.segmento-tempo { font-variant-numeric: tabular-nums; color: var(--suave); flex: none; }
+.segmento-texto { overflow-wrap: anywhere; }
+.etiqueta-marca { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid var(--borda); border-radius: 999px; font-size: 0.72rem; color: var(--suave); vertical-align: baseline; }
