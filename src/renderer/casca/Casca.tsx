@@ -4,6 +4,7 @@ import { desfazer, refazer } from '../estado/app';
 import { alvoEhCampoDeTexto } from '../estado/atalhos';
 import { useLoja } from '../estado/loja';
 import { lojaNavegacao } from '../estado/navegacao';
+import { Ficha } from '../ficha/Ficha';
 import { TabelaMestre } from '../tabela/TabelaMestre';
 import { Configuracoes } from '../telas/Configuracoes';
 import { BarraTopo } from './BarraTopo';
@@ -46,7 +47,7 @@ export function Casca() {
         tela = <TabelaMestre />;
         break;
       case 'ficha':
-        tela = <EmBreve titulo="Ficha do comentário" />; // Tarefa 9 coloca a ficha aqui
+        tela = <Ficha />;
         break;
       case 'revisao':
         tela = <EmBreve titulo="Revisão" etapa={2} />;

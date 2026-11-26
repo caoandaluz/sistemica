@@ -1,0 +1,211 @@
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { entrarNoProjeto, lancar, pacoteFicticio } from './ajuda';
+
+// Ficha do comentário com o preload real e o pacote fictício (48 comentários elegíveis).
+
+const AVISO_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos';
+
+async function abrir(dadosApp?: string): Promise<{ app: ElectronApplication; page: Page; dadosApp: string }> {
+  return lancar({ pacote: await pacoteFicticio(), ...(dadosApp ? { dadosApp } : {}) });
+}
+
+async function entrarNaTabela(page: Page) {
+  await entrarNoProjeto(page, 'Teste');
+  await expect(page.getByTestId('grade')).toBeVisible();
+}
+
+async function limparFiltros(page: Page) {
+  const etiquetas = page.getByTestId('etiqueta-filtro');
+  while ((await etiquetas.count()) > 0) {
+    await etiquetas.first().getByRole('button', { name: /Remover condição/ }).click();
+  }
+}
+
+async function filtrar(page: Page, texto: string) {
+  await page.getByTestId('menu-condicao').click();
+  await page.getByLabel('Texto da condição').fill(texto);
+  await page.getByRole('button', { name: 'Adicionar', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('etiqueta-filtro')).toHaveCount(1);
+}
+
+/** Pela Tabela mestre: filtra pelo texto e abre a ficha da primeira linha que sobra. */
+async function abrirFicha(page: Page, texto: string) {
+  await page.getByRole('tab', { name: 'Tabela mestre' }).click();
+  await expect(page.getByTestId('grade')).toBeVisible();
+  await limparFiltros(page);
+  await filtrar(page, texto);
+  await page.getByRole('button', { name: /^Abrir a ficha de/ }).first().click();
+  await expect(page.getByTestId('ficha')).toBeVisible();
+}
+
+const faixa = (page: Page) => page.getByTestId('faixa-categorias');
+
+test('Ficha: citações destacadas, resposta com o pai, texto não confiável como texto', async () => {
+  const { app, page } = await abrir();
+  await entrarNaTabela(page);
+
+  await abrirFicha(page, 'Muy clara la explicación');
+  await expect(page.getByTestId('ficha-id')).toHaveText('Laje · C0001');
+  await expect(page.getByTestId('ficha-autoria')).toContainText('ficticio_01 · 01/03/2026 · 0 curtidas');
+  const marca = page.getByTestId('comentario-texto').getByTestId('destaque');
+  await expect(marca).toHaveText('Muy clara la explicación');
+  await expect(marca).toHaveAttribute('title', /\S/);
+  // os dois quadros do vídeo e da transcrição existem, reservados
+  await expect(page.getByTestId('quadro-video')).toBeVisible();
+  await expect(page.getByTestId('quadro-transcricao')).toBeVisible();
+
+  // resposta: mostra o comentário-pai
+  await abrirFicha(page, 'no estoy de acuerdo con el plazo');
+  await expect(page.getByTestId('ficha-id')).toHaveText('Laje · C0005.R01');
+  await expect(page.getByTestId('comentario-pai')).toContainText('el informe del costo es la clave para votar bien');
+  await expect(page.getByTestId('ficha')).toContainText('resposta');
+
+  // texto com HTML aparece como texto
+  await abrirFicha(page, 'onerror');
+  await expect(page.getByTestId('comentario-texto')).toContainText('<img src=x onerror=alert(1)>');
+  expect(await page.locator('[data-testid=ficha] img').count()).toBe(0);
+
+  await app.close();
+});
+
+test('Ficha: estado pela faixa grava, Desfazer da faixa volta, histórico da ficha lista os eventos', async () => {
+  const { app, page } = await abrir();
+  await entrarNaTabela(page);
+  await abrirFicha(page, 'Muy clara la explicación');
+
+  const confiavel = faixa(page).getByRole('button', { name: 'Confiável', exact: true });
+  await expect(confiavel).toHaveAttribute('aria-pressed', 'false');
+  await confiavel.click();
+  await expect(confiavel).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('quadro-anotacoes')).toContainText('Confiável');
+
+  await faixa(page).getByRole('button', { name: 'Histórico da ficha' }).click();
+  const eventos = page.getByTestId('evento-ficha');
+  await expect(eventos.first()).toContainText('Estado');
+  await expect(eventos.first()).toContainText('Confiável');
+  const antes = await eventos.count();
+  expect(antes).toBe(1); // a importação não grava evento por comentário: só a mudança
+
+  await faixa(page).getByRole('button', { name: 'Desfazer', exact: true }).click();
+  await expect(confiavel).toHaveAttribute('aria-pressed', 'false');
+  await expect(eventos).toHaveCount(antes + 1); // o desfazer também fica no histórico, nada se apaga
+
+  await faixa(page).getByRole('button', { name: 'Refazer', exact: true }).click();
+  await expect(confiavel).toHaveAttribute('aria-pressed', 'true');
+
+  // posição e ironia: um lote por mudança
+  await faixa(page).getByLabel('Posição').selectOption('C');
+  await expect(faixa(page).getByLabel('Posição')).toHaveValue('C');
+  await faixa(page).getByLabel('Ironia').selectOption('contra');
+  await expect(faixa(page).getByLabel('Ironia')).toHaveValue('contra');
+
+  await app.close();
+});
+
+test('Ficha: Próximo da fila segue a ordem da Tabela mestre filtrada', async () => {
+  const { app, page } = await abrir();
+  await entrarNaTabela(page);
+
+  await filtrar(page, 'obra');
+  const linhas = page.getByTestId('linha');
+  const total = await linhas.count();
+  expect(total).toBeGreaterThanOrEqual(2);
+  const rotulo = async (i: number) => `${(await linhas.nth(i).locator('.grade-cel.cel-video').innerText()).trim()} · ${(await linhas.nth(i).locator('.cel-id').innerText()).trim()}`;
+  const fila = [await rotulo(0), await rotulo(1)];
+
+  await linhas.nth(0).getByRole('button', { name: /^Abrir a ficha de/ }).click();
+  await expect(page.getByTestId('ficha-id')).toHaveText(fila[0] as string);
+  await expect(page.getByRole('button', { name: /Anterior/ })).toBeDisabled();
+  await page.getByRole('button', { name: /Próximo da fila/ }).click();
+  await expect(page.getByTestId('ficha-id')).toHaveText(fila[1] as string);
+  await page.getByRole('button', { name: /Anterior/ }).click();
+  await expect(page.getByTestId('ficha-id')).toHaveText(fila[0] as string);
+
+  await app.close();
+});
+
+test('Ficha: anotação digitada e janela fechada logo em seguida: ao reabrir, a anotação está lá', async () => {
+  let { app, page, dadosApp } = await abrir();
+  await entrarNaTabela(page);
+  await abrirFicha(page, 'Muy clara la explicación');
+
+  await page.getByLabel('Nova anotação').fill('Anotação feita pouco antes de fechar');
+  await app.close(); // sem esperar os 800 ms: a descarga ao fechar grava
+
+  ({ app, page } = await abrir(dadosApp));
+  await entrarNaTabela(page);
+  await abrirFicha(page, 'Muy clara la explicación');
+  await expect(page.getByTestId('anotacao')).toHaveCount(1);
+  await expect(page.getByTestId('anotacao')).toContainText('Anotação feita pouco antes de fechar');
+
+  // editar e remover pela lista
+  await page.getByTestId('anotacao').getByRole('button', { name: 'Editar' }).click();
+  await page.getByLabel('Editar anotação').fill('Anotação editada');
+  await page.getByRole('button', { name: 'Pronto' }).click();
+  await expect(page.getByTestId('anotacao')).toContainText('Anotação editada');
+  await page.getByTestId('anotacao').getByRole('button', { name: 'Remover' }).click();
+  await expect(page.getByTestId('anotacao')).toHaveCount(0);
+
+  await app.close();
+});
+
+test('Ficha: sem o modo administrador o código não se edita; com ele, remover, desfazer e adicionar', async () => {
+  const { app, page } = await abrir();
+  await entrarNaTabela(page);
+  await abrirFicha(page, 'Muy clara la explicación');
+
+  // sem o modo: X desligado e o editor mostra o aviso
+  const cartoes = page.getByTestId('cartao-codigo');
+  await expect(cartoes).toHaveCount(1);
+  await expect(cartoes.first().getByRole('button', { name: /Remover código/ })).toBeDisabled();
+  await faixa(page).getByRole('button', { name: '+ Adicionar código' }).click();
+  await expect(page.getByTestId('editor-flutuante')).toContainText(AVISO_ADMIN);
+  await expect(page.getByTestId('editor-flutuante').getByRole('button', { name: 'Aplicar' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // liga o modo administrador em Configurações
+  await page.getByRole('button', { name: 'Configurações' }).click();
+  await page.getByLabel('Modo administrador').check();
+  await abrirFicha(page, 'Muy clara la explicación');
+
+  // X remove (e o programa põe o SEM, sem X); Desfazer da faixa volta
+  await cartoes.first().getByRole('button', { name: /Remover código/ }).click();
+  await expect(page.getByTestId('cartao-codigo').first()).toContainText('Sem tema');
+  await expect(page.getByTestId('cartao-codigo').first().getByRole('button', { name: /Remover código/ })).toHaveCount(0);
+  await faixa(page).getByRole('button', { name: 'Desfazer', exact: true }).click();
+  await expect(cartoes).toHaveCount(1);
+  await expect(cartoes.first()).not.toContainText('SEM');
+
+  // adicionar pelo editor: o cartão novo nasce "sem citação"; o SEM nunca é oferecido
+  await faixa(page).getByRole('button', { name: '+ Adicionar código' }).click();
+  const editor = page.getByTestId('editor-flutuante');
+  await expect(editor).not.toContainText(AVISO_ADMIN);
+  await expect(editor.getByLabel('SEM', { exact: true })).toHaveCount(0);
+  await editor.getByRole('checkbox', { checked: false }).first().check();
+  await editor.getByRole('button', { name: 'Aplicar' }).click();
+  await expect(cartoes).toHaveCount(2);
+  await expect(cartoes.nth(1)).toContainText('sem citação');
+  await expect(cartoes.nth(1)).toContainText('fonte: especialista');
+
+  await app.close();
+});
+
+test('Ficha: a anotação grava sozinha depois da pausa e vira item da lista ao sair do campo', async () => {
+  const { app, page } = await abrir();
+  await entrarNaTabela(page);
+  await abrirFicha(page, 'Muy clara la explicación');
+
+  const caixa = page.getByLabel('Nova anotação');
+  await caixa.fill('primeira parte');
+  await expect(page.getByTestId('salvo')).toContainText('Salvo às'); // gravou sem sair do campo
+  await caixa.press('End');
+  await caixa.pressSequentially(' e segunda parte');
+  await expect(page.getByTestId('anotacao')).toHaveCount(0); // enquanto digita, a anotação fica na caixa
+  await page.getByTestId('quadro-anotacoes').getByRole('heading', { name: 'Anotações' }).click(); // sai do campo
+  await expect(caixa).toHaveValue('');
+  await expect(page.getByTestId('anotacao')).toHaveCount(1);
+  await expect(page.getByTestId('anotacao')).toContainText('primeira parte e segunda parte');
+
+  await app.close();
+});
