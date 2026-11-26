@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, protocol, session, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
-import { tratarApp } from './rota-app';
+import { fluxosAbertos, registrarMidia } from './midia-registro';
+import { faixasServidas, ligarRegistroDeFaixas, tratarPedido } from './protocolo';
 import { aplicarSeguranca, bloquearNavegacao, canceladas, opcoesJanela } from './seguranca';
 
 const TESTE = process.env.SISTEMICA_TESTE === '1';
@@ -15,7 +16,17 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'sistemica', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } },
 ]);
 
-if (TESTE) (globalThis as { __sistemicaCanceladas?: string[] }).__sistemicaCanceladas = canceladas;
+if (TESTE) {
+  // ganchos só para os testes de ponta a ponta (lidos por app.evaluate)
+  Object.assign(globalThis, { __sistemicaCanceladas: canceladas, __sistemicaFaixas: faixasServidas, __sistemicaFluxos: fluxosAbertos });
+  ligarRegistroDeFaixas();
+  // SISTEMICA_MIDIA="T=C:\caminho\a.mp4;E=..." registra vídeos de prova
+  for (const par of (process.env.SISTEMICA_MIDIA ?? '').split(';').filter(Boolean)) {
+    const i = par.indexOf('=');
+    registrarMidia(par.slice(0, i), par.slice(i + 1));
+  }
+}
+const VIDEO_PROVA = TESTE && /^[A-Za-z0-9_-]{1,32}$/.test(process.env.SISTEMICA_VIDEO ?? '') ? process.env.SISTEMICA_VIDEO : undefined;
 
 let janela: BrowserWindow | null = null;
 
@@ -43,7 +54,7 @@ function criarJanela(): BrowserWindow {
   const w = new BrowserWindow(opcoesJanela(join(__dirname, '../preload/index.js')));
   w.once('ready-to-show', () => w.show());
   if (ORIGEM_DEV) void w.loadURL(ORIGEM_DEV);
-  else void w.loadURL('sistemica://app/index.html');
+  else void w.loadURL(VIDEO_PROVA ? `sistemica://app/index.html?video=${VIDEO_PROVA}` : 'sistemica://app/index.html');
   return w;
 }
 
@@ -60,7 +71,7 @@ if (!app.requestSingleInstanceLock()) {
 
   void app.whenReady().then(() => {
     aplicarSeguranca(session.defaultSession, ORIGEM_DEV, TESTE);
-    session.defaultSession.protocol.handle('sistemica', (req) => tratarApp(req));
+    session.defaultSession.protocol.handle('sistemica', tratarPedido);
     canal('app.versao', () => app.getVersion());
     janela = criarJanela();
     janela.on('closed', () => (janela = null));
