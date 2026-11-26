@@ -10,7 +10,7 @@ import { numerarAplicacoes } from '../../origem/numerar';
 import type { Segmento, VideoId } from '../../origem/tipos';
 import { abrirBanco, sincronizarArquivo, sincronizarPasta } from './abrir';
 import ESQUEMA from './esquema.sql?raw';
-import { HASH_INICIAL, hashEvento } from './eventos';
+import { gravarLote } from './eventos';
 
 type ManifestoLido = { formato: number; idProjeto: string; numeros: Record<string, unknown> };
 
@@ -101,16 +101,13 @@ export function criarBancoDaOrigem(pastaProjeto: string, agora: string = new Dat
       }
 
       // evento 1: projeto.criar (registro)
-      const autor = 'programa';
-      b.prepare('INSERT INTO lote (n,autor,criado_em,descricao,desfazivel,desfaz_lote) VALUES (1,?,?,?,0,NULL)').run(autor, agora, 'Projeto criado a partir da origem');
       const depois = JSON.stringify({ formato: manifesto.formato, numeros: manifesto.numeros });
-      const campos = {
-        n: 1, lote: 1, autor, criado_em: agora, desfaz_lote: null, classe: 'registro' as const, tipo: 'projeto.criar', versao: 1,
-        alvo: manifesto.idProjeto, antes: '{}', depois, motivo: '',
-      };
-      b.prepare('INSERT INTO evento (n,lote,classe,tipo,versao,alvo,antes,depois,motivo,hash_anterior,hash) VALUES (1,1,?,?,1,?,?,?,?,?,?)').run(
-        campos.classe, campos.tipo, campos.alvo, campos.antes, campos.depois, campos.motivo, HASH_INICIAL, hashEvento(HASH_INICIAL, campos),
+      const r = gravarLote(
+        b,
+        { autor: 'programa', criadoEm: agora, descricao: 'Projeto criado a partir da origem', desfazivel: false, desfazLote: null },
+        [{ classe: 'registro', tipo: 'projeto.criar', alvo: manifesto.idProjeto, antes: '{}', depois }],
       );
+      if (r.lote !== 1 || r.primeiroEvento !== 1) throw new Error('o evento de criação não é o primeiro');
     });
     const fk = b.prepare('PRAGMA foreign_key_check').all();
     if (fk.length) throw new Error(`chaves estrangeiras violadas: ${fk.length}`);

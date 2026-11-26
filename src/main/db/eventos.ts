@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Banco } from './abrir';
 
 /** Campos de um evento que entram no hash (contrato 3.1), na ordem fixa. */
 export type CamposEvento = {
@@ -40,4 +41,39 @@ export function hashEvento(anterior: string, campos: CamposEvento): string {
     h.update(bytes);
   }
   return h.digest('hex');
+}
+
+export type CabecalhoLote = { autor: string; criadoEm: string; descricao: string; desfazivel: boolean; desfazLote: number | null };
+export type EventoNovo = { classe: 'dados' | 'registro'; tipo: string; alvo: string; antes: string; depois: string; motivo?: string };
+
+/**
+ * Grava um lote e seus eventos (contrato 3.1): `n` do lote e dos eventos seguem os últimos gravados, e cada
+ * evento encadeia o hash do anterior (o primeiro de todos usa `HASH_INICIAL`). Só grava; quem chama aplica
+ * os eventos às tabelas de estado na mesma transação.
+ */
+export function gravarLote(banco: Banco, cab: CabecalhoLote, eventos: EventoNovo[]): { lote: number; primeiroEvento: number } {
+  if (eventos.length === 0) throw new Error('lote sem eventos');
+  return banco.transacao(() => {
+    const ultimoLote = banco.prepare('SELECT max(n) AS n FROM lote').get() as { n: number | null };
+    const ultimo = banco.prepare('SELECT n, hash FROM evento ORDER BY n DESC LIMIT 1').get() as { n: number; hash: string } | undefined;
+    const lote = (ultimoLote.n ?? 0) + 1;
+    const primeiroEvento = (ultimo?.n ?? 0) + 1;
+    banco
+      .prepare('INSERT INTO lote (n,autor,criado_em,descricao,desfazivel,desfaz_lote) VALUES (?,?,?,?,?,?)')
+      .run(lote, cab.autor, cab.criadoEm, cab.descricao, cab.desfazivel ? 1 : 0, cab.desfazLote);
+    const ins = banco.prepare(
+      'INSERT INTO evento (n,lote,classe,tipo,versao,alvo,antes,depois,motivo,hash_anterior,hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    );
+    let anterior = ultimo?.hash ?? HASH_INICIAL;
+    eventos.forEach((e, i) => {
+      const campos: CamposEvento = {
+        n: primeiroEvento + i, lote, autor: cab.autor, criado_em: cab.criadoEm, desfaz_lote: cab.desfazLote,
+        classe: e.classe, tipo: e.tipo, versao: 1, alvo: e.alvo, antes: e.antes, depois: e.depois, motivo: e.motivo ?? '',
+      };
+      const hash = hashEvento(anterior, campos);
+      ins.run(campos.n, lote, campos.classe, campos.tipo, campos.versao, campos.alvo, campos.antes, campos.depois, campos.motivo, anterior, hash);
+      anterior = hash;
+    });
+    return { lote, primeiroEvento };
+  });
 }

@@ -1,0 +1,83 @@
+// Reconstrução (contrato 3.3 e seção 4, `reconstruir.conferir`): monta, numa pasta temporária, o banco a partir
+// da origem do projeto, aplica de frente todos os eventos de dados do banco vivo, em ordem, e compara as
+// tabelas de estado linha a linha. Só lê o banco vivo e a pasta do projeto.
+import { copyFileSync, cpSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { abrirBanco, type Banco } from './abrir';
+import { aplicarEvento, type EventoGravado } from './aplicar';
+import { criarBancoDaOrigem } from './criar';
+
+const LIMITE = 50;
+
+type Linha = Record<string, unknown>;
+type Tabela = { nome: string; chave: string[]; descrever: (l: Linha) => string };
+
+const TABELAS: Tabela[] = [
+  { nome: 'aplicacao', chave: ['id'], descrever: (l) => `aplicacao ${l.id} (${l.video}:${l.comentario})` },
+  { nome: 'comentario_estado', chave: ['video', 'id'], descrever: (l) => `comentario_estado ${l.video}:${l.id}` },
+  { nome: 'ator_comentario', chave: ['video', 'id', 'ordem'], descrever: (l) => `ator_comentario ${l.video}:${l.id} ordem ${l.ordem}` },
+  { nome: 'anotacao', chave: ['id'], descrever: (l) => `anotacao ${l.id} (${l.video}:${l.comentario})` },
+  { nome: 'codigo', chave: ['id'], descrever: (l) => `codigo ${l.id}` },
+  { nome: 'projeto_config', chave: ['chave'], descrever: (l) => `projeto_config ${l.chave}` },
+];
+
+function mostrar(v: unknown): string {
+  const s = JSON.stringify(v) ?? String(v);
+  return s.length > 80 ? `${s.slice(0, 77)}...` : s;
+}
+
+function comparar(vivo: Banco, novo: Banco, diferencas: string[]): void {
+  for (const t of TABELAS) {
+    const sql = `SELECT * FROM ${t.nome} ORDER BY ${t.chave.join(', ')}`;
+    const chaveDe = (l: Linha) => JSON.stringify(t.chave.map((k) => l[k]));
+    const doNovo = new Map((novo.prepare(sql).all() as Linha[]).map((l) => [chaveDe(l), l]));
+    for (const l of vivo.prepare(sql).all() as Linha[]) {
+      const k = chaveDe(l);
+      const r = doNovo.get(k);
+      if (!r) diferencas.push(`${t.descrever(l)}: só no banco, falta na reconstrução`);
+      else {
+        doNovo.delete(k);
+        for (const col of Object.keys(l))
+          if (l[col] !== r[col]) diferencas.push(`${t.descrever(l)}: coluna ${col}: no banco ${mostrar(l[col])}, na reconstrução ${mostrar(r[col])}`);
+      }
+      if (diferencas.length >= LIMITE) return;
+    }
+    for (const r of doNovo.values()) {
+      diferencas.push(`${t.descrever(r)}: existe na reconstrução e falta no banco`);
+      if (diferencas.length >= LIMITE) return;
+    }
+  }
+}
+
+export function conferirReconstrucao(pastaProjeto: string, banco: Banco): { igual: boolean; diferencas: string[] } {
+  const tmp = mkdtempSync(join(tmpdir(), 'sistemica-reconstruir-'));
+  try {
+    const pasta = join(tmp, 'projeto');
+    cpSync(join(pastaProjeto, 'origem'), join(pasta, 'origem'), { recursive: true });
+    copyFileSync(join(pastaProjeto, 'manifesto.json'), join(pasta, 'manifesto.json'));
+    criarBancoDaOrigem(pasta);
+    const novo = abrirBanco(join(pasta, 'projeto.sqlite'));
+    try {
+      const eventos = banco.prepare("SELECT n, tipo, classe, alvo, antes, depois FROM evento WHERE n > 1 AND classe = 'dados' ORDER BY n").all() as EventoGravado[];
+      const falha = novo.transacao((): string | null => {
+        for (const ev of eventos) {
+          try {
+            aplicarEvento(novo, ev, 'frente');
+          } catch (e) {
+            return `o evento ${ev.n} (${ev.tipo} ${ev.alvo}) não se aplica na reconstrução: ${e instanceof Error ? e.message : String(e)}`;
+          }
+        }
+        return null;
+      });
+      if (falha) return { igual: false, diferencas: [falha] };
+      const diferencas: string[] = [];
+      comparar(banco, novo, diferencas);
+      return { igual: diferencas.length === 0, diferencas: diferencas.slice(0, LIMITE) };
+    } finally {
+      novo.fechar();
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
