@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, type ProjetoInstalado } from '../api';
 import { Info } from '../componentes/Info';
-import { Versao } from '../componentes/Versao';
+import { Credito } from '../componentes/Credito';
 import { abrirProjeto, carregarPreferencias, lojaApp, mudarPreferencia } from '../estado/app';
 import { useLoja } from '../estado/loja';
 
@@ -92,9 +92,7 @@ export function Inicio() {
     <main className="inicio">
       <h1>Sistemica</h1>
       {corpo}
-      <footer className="suave rodape">
-        Versão <Versao />
-      </footer>
+      <Credito />
     </main>
   );
 }
