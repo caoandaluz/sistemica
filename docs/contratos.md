@@ -235,7 +235,7 @@ type Preferencias = {
 }
 ```
 
-Validado por zod. Arquivo ilegível vira o padrão, e o original é guardado como `preferencias.json.invalido`. A pasta de cópias de segurança (seção 1) não está neste formato: entra com os backups, em versão futura deste contrato. `FiltroTabela` está em `src/compartilhado/tipos.ts` (seção 4).
+Validado por zod. Arquivo ilegível (JSON quebrado ou fora do esquema) vira o padrão, e o original é guardado como `preferencias.json.invalido`; se esse já existe, como `preferencias.json.invalido-<data e hora>`, sem apagar o anterior (v1.4). Erro de leitura do disco (arquivo em uso, sem permissão) não conta como ilegível: o programa tenta de novo e, se falhar, recusa a ação sem mexer no arquivo (v1.4). A pasta de cópias de segurança (seção 1) não está neste formato: entra com os backups, em versão futura deste contrato. `FiltroTabela` está em `src/compartilhado/tipos.ts` (seção 4).
 
 ## 3. Eventos, lotes e desfazer
 
