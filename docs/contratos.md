@@ -1,6 +1,6 @@
-# Contratos do Sistemica (v1.3)
+# Contratos do Sistemica (v1.4)
 
-26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6); v1.3: Etapa 1 — pacote, preferências, semântica dos eventos, refazer, canais. A v1.3 não muda o banco.
+26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6); v1.3: Etapa 1 — pacote, preferências, semântica dos eventos, refazer, canais. A v1.3 não muda o banco. v1.4 (fim da Etapa 1): registra decisões tomadas na implementação — alcance da regra do SEM, forma das respostas de `projeto.abrirPacote` e de desfazer/refazer, ganchos de teste do processo principal. A v1.4 não muda o banco.
 
 ## 1. Pasta de projeto
 
@@ -210,6 +210,7 @@ CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo',
 
 - Age só ao **compor** um lote a partir de operações do usuário. Desfazer, refazer, restaurar e reconstruir aplicam os eventos como estão.
 - Ao compor, em qualquer camada (R3-1; na origem o `SEM` está sempre sozinho, e os 12 comentários só com R17 não têm `SEM`): se o lote acrescenta ou reativa uma aplicação diferente de `SEM` num comentário que tem `SEM` ativo, acrescenta `codigo.remover` desse `SEM`; se, ao fim do lote, o comentário não tem nenhuma aplicação ativa (nenhuma camada), acrescenta `codigo.adicionar` de `SEM` reativando a aplicação `SEM` antiga daquele comentário, se existir, ou criando uma nova com `fonte='programa'`.
+- Alcance (v1.4): a regra só olha os comentários cujas aplicações o lote mudou (acrescentou, removeu ou reativou). Mudar posição, ironia, estado, origem, comentário rápido, atores ou anotações não cria nem remove `SEM`, porque a origem não é normalizada (seção 2.1) e um comentário sem tema não deve ganhar `SEM` por outra edição.
 - `lote.aplicar` recusa operação direta sobre `SEM`.
 - Contagens contam códigos distintos ativos por comentário, sem `SEM`, separando `literal` e `r17`.
 
@@ -327,7 +328,7 @@ Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`,
 | `app.versao` | — | `string` | comum |
 | `prova.banco` (Etapa 0 e `--fumaca`) | — | `{ motor, versaoSqlite, pragmas, ok }` | comum |
 | `preferencias.obter` / `preferencias.mudar` | — / `{ chave, valor }` | — | comum (o modo administrador liga por aqui, sem senha) |
-| `projeto.abrirPacote` | — (diálogo) | `{ idProjeto } \| { erro }` | comum |
+| `projeto.abrirPacote` | — (diálogo) | `{ idProjeto } \| { erro: 'cancelado' \| 'ja-instalado' \| 'invalido' \| 'falha'; detalhe? }` — `detalhe` em português, sem texto de comentário; `falha` = erro de disco ou permissão, não pacote ruim (v1.4) | comum |
 | `projeto.listar` | — | `{ idProjeto, titulo, ultimaAbertura }[]` | comum |
 | `projeto.abrir` | `{ idProjeto }` | `{ somenteLeitura, motivo?, videoDisponivel } \| { erro: 'banco-danificado', backups }` | comum |
 | `projeto.mostrarPasta` | — | — | comum |
@@ -338,7 +339,7 @@ Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`,
 | `transcricao.obter` | `{ video }` | `Segmento[]` | comum |
 | `livro.obter` | — | códigos, definições, regras, contagens; na Etapa 1, `CodigoInfo[]` com `comentarios` (nº de comentários com o código ativo) | comum |
 | `lote.aplicar` | `{ descricao, operacoes: Operacao[] }` | `{ lote, avisos, alvos: Alvo[], pilha: PilhaEstado }` | comum para posição, ironia, estado, origem, comentário rápido, anotações e atores; admin para `codigo.*` e `categoria.renomear` |
-| `desfazer` / `refazer` | — | `{ lote, resumo, alvos: Alvo[], pilha: PilhaEstado } \| { recusado, motivo, pilha: PilhaEstado }` | comum |
+| `desfazer` / `refazer` | — | `{ lote, avisos, resumo, alvos: Alvo[], pilha: PilhaEstado } \| { recusado, motivo, pilha: PilhaEstado }` (`avisos` sempre `[]`; v1.4) | comum, também para lotes de código (desfazer restaura o estado anterior; v1.4) |
 | `pilha.obter` | — | `PilhaEstado` | comum |
 | `ponto.criar` / `ponto.listar` / `ponto.restaurar` | `{ nome }` / — / `{ id }` | — | comum / comum / admin |
 | `historico.consultar` / `historico.exportar` | `{ alvo?: Alvo; pagina: number }` (50 por página, mais recentes primeiro) / — (diálogo) | `EventoResumo[]` / `{ ok }` | comum |
@@ -358,4 +359,5 @@ Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`,
 
 Valem só fora do instalador e com `SISTEMICA_TESTE=1`:
 - `SISTEMICA_DADOS_APP` troca `userData` e a raiz dos projetos (seção 1.5);
-- `SISTEMICA_PACOTE` substitui o diálogo de `projeto.abrirPacote`.
+- `SISTEMICA_PACOTE` substitui o diálogo de `projeto.abrirPacote`;
+- (v1.4) no processo principal, para os testes de ponta a ponta lerem com `app.evaluate`: `__sistemicaChamadas` (chamadas por canal), `__sistemicaRemetenteValido` (a conferência de remetente, para provar que um subquadro é recusado), `__sistemicaCanceladas`, `__sistemicaFaixas` e `__sistemicaFluxos` (pedidos de mídia). Nenhum existe no instalador.
