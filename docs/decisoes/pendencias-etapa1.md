@@ -47,3 +47,6 @@
 - **Tarefa 10**, menor: teste do posicionamento inicial fraco; corrida no listener seeked dos e2e; um e2e sem muted; rolagem automática x usuário sem e2e; detecção de rolagem dispara demais; definirSegmentos sem uso; formatarTempo no componente errado; rótulo do momento x início do segmento
 - **Tarefa 11**, aviso: 2 de 3 primeiras rodadas falharam (1ª ficha 1,9-2,1 s; rolagem 167 ms); 7 rodadas seguintes ok (102-190 ms; 50 ms). Atribuído a carga/antivírus pós-instalação, não provado. Sem mudança de código.
 - **Final**, pendência: "database is locked" ao abrir aparece como "banco danificado" — mensagem errada para trava; e busy_timeout definido depois de journal_mode em abrirBanco.
+- **Instalador "com projeto"**, menor: se o projeto instalado for apagado à mão e o mesmo instalador for rodado de novo, o pacote embutido é apagado na partida sem reinstalar (a chave já está registrada); conferir se a pasta do projeto ainda existe antes de apagar.
+- **Instalador "com projeto"**, menor: erros refeitos a partir da thread de criação do banco perdem a classe original (`SyntaxError`); hoje inofensivo, porque só erros com código passam.
+- **Instalador normal**, menor: o electron-builder deixa uma cópia do instalador (108 MiB, sem dados) em `%LOCALAPPDATA%\sistemica-updater` mesmo depois de desinstalar.
