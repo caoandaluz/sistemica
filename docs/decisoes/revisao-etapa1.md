@@ -53,4 +53,4 @@ Opus, sobre os 22 commits da etapa: nenhum achado crítico e seis importantes, q
 
 ## Ficaram para depois
 
-Achados menores sem efeito para o pesquisador nesta etapa: detalhes da grade virtual (contador "mostrando" com uma linha a mais, localizar sem espera entre teclas), Enter e saída do campo gravando duas vezes, testes que poderiam ser mais precisos, nova tentativa de renomear pasta no Windows, desfazer fora de ordem (Etapas 2 e 4) e validações pequenas nos canais. Estão no registro de trabalho da etapa e serão revistos no plano da Etapa 2.
+Achados menores sem efeito para o pesquisador nesta etapa: detalhes da grade virtual (contador "mostrando" com uma linha a mais, localizar sem espera entre teclas), Enter e saída do campo gravando duas vezes, testes que poderiam ser mais precisos, nova tentativa de renomear pasta no Windows, desfazer fora de ordem (Etapas 2 e 4) e validações pequenas nos canais. Estão em `docs/decisoes/pendencias-etapa1.md` e serão revistos no plano da Etapa 2.
