@@ -44,6 +44,14 @@ jobs:
       - run: npx electron-vite build
       - name: Testes de ponta a ponta (build de teste)
         run: npx playwright test
+      - name: Resultados dos testes de ponta a ponta (só na falha)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-windows
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
       - name: Instalador NSIS
         run: npx electron-builder --win nsis --x64 --publish never
       - name: Fumaça no binário desempacotado
@@ -138,6 +146,14 @@ jobs:
       - run: npx electron-vite build
       - name: Testes de ponta a ponta (build de teste)
         run: npx playwright test
+      - name: Resultados dos testes de ponta a ponta (só na falha)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-mac-${{ matrix.arch }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
       - name: dmg com assinatura ad hoc
         run: npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
       - name: Assinatura, fusíveis e fumaça

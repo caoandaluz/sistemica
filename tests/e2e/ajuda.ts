@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 
 const pastas: string[] = [];
 process.once('exit', () => {
@@ -44,9 +44,23 @@ export async function lancar(opcoes: { pacote?: string; dadosApp?: string } = {}
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !k.startsWith('SISTEMICA_')) env[k] = v;
   Object.assign(env, { SISTEMICA_TESTE: '1', SISTEMICA_DADOS_APP: dadosApp }, opcoes.pacote ? { SISTEMICA_PACOTE: opcoes.pacote } : {});
   const app = await electron.launch({ args: ['.'], env });
+  repassarRegistro(app);
   const page = await app.firstWindow();
   await esperarPronto(page);
   return { app, page, dadosApp };
+}
+
+/**
+ * Repassa ao console do teste as linhas do registro do principal (`[canal] Classe (código): mensagem`, sem conteúdo
+ * do corpus), e não o ruído do Chromium: numa falha no CI, o motivo do lado do app aparece no log do job.
+ */
+function repassarRegistro(app: ElectronApplication): void {
+  let resto = '';
+  app.process().stderr?.on('data', (d: Buffer) => {
+    const linhas = (resto + String(d)).split(/\r?\n/);
+    resto = linhas.pop() ?? '';
+    for (const l of linhas) if (/^\[[a-zA-Z.]+\] /.test(l)) console.log(`[app] ${l}`);
+  });
 }
 
 /** Partida lenta (máquina carregada): até 60 s para a primeira tela ser desenhada, antes das esperas curtas dos testes. */
@@ -73,5 +87,11 @@ export async function entrarNoProjeto(page: Page, nome = 'Pesquisador Teste'): P
   if (await instalado.count()) await instalado.first().click();
   else await abrirPacote.click();
   // instalar e abrir o projeto também pode demorar (o pacote real leva uns 12 s para instalar; mais, sob carga)
-  await expect(page.getByRole('tablist', { name: 'Telas' })).toBeVisible({ timeout: 2 * PARTIDA_MS });
+  try {
+    await expect(page.getByRole('tablist', { name: 'Telas' })).toBeVisible({ timeout: 2 * PARTIDA_MS });
+  } catch (e) {
+    // a tela em que parou (o Início, com o aviso que houver) fica em test-results/, que o CI guarda na falha
+    await page.screenshot({ path: test.info().outputPath('inicio-ao-falhar.png') }).catch(() => undefined);
+    throw e;
+  }
 }

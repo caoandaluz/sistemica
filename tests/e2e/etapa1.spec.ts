@@ -1,6 +1,8 @@
+import { execFile } from 'node:child_process';
 import { closeSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { promisify } from 'node:util';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import type { LinhaTabela } from '../../src/compartilhado/tipos';
 import { entrarNoProjeto, lancar, pacoteFicticio } from './ajuda';
@@ -174,8 +176,39 @@ const vivo = (pid: number) => {
 };
 
 /**
+ * No Windows, mata a árvore de processos do Electron que parte de `raizes` (principal, lançador e os filhos: renderer,
+ * GPU, rede) e espera cada um sair de verdade. `process.kill(pid, 0)` não serve de espera: o TerminateProcess só começa
+ * a terminar o processo, e o código de saída aparece logo; com o disco lento (o principal parado num fsync do SQLite),
+ * o processo continua de pé por segundos, com os arquivos abertos e as travas do banco presas. Reabrir nessa hora dá
+ * "database is locked". O `WaitForExit` espera o processo sinalizado, quando o Windows já fechou os arquivos (e soltou
+ * as travas). Os filhos órfãos também são mortos e esperados, para não sobrar Electron segurando a pasta de dados.
+ */
+async function matarArvoreNoWindows(raizes: number[]): Promise<void> {
+  const script = [
+    "$todos = @(Get-CimInstance Win32_Process -Filter \"Name='electron.exe'\")",
+    '$arvore = @{}',
+    '$fila = [Collections.Queue]::new()',
+    ...raizes.map((pid) => `$fila.Enqueue(${Math.trunc(pid)})`),
+    'while ($fila.Count) {',
+    '  $id = [int]$fila.Dequeue()',
+    '  if ($arvore.ContainsKey($id) -or -not ($todos | Where-Object ProcessId -eq $id)) { continue }',
+    '  $arvore[$id] = $true',
+    '  foreach ($f in $todos) { if ($f.ParentProcessId -eq $id) { $fila.Enqueue([int]$f.ProcessId) } }',
+    '}',
+    // as alças primeiro: a espera é no processo certo, mesmo depois de morto
+    '$procs = @(foreach ($id in $arvore.Keys) { try { $p = Get-Process -Id $id -ErrorAction Stop; $null = $p.Handle; $p } catch {} })',
+    'foreach ($p in $procs) { try { $p.Kill() } catch {} }',
+    '$presos = @(foreach ($p in $procs) { if (-not $p.WaitForExit(30000)) { $p.Id } })',
+    '"mortos=$($procs.Count) presos=$($presos -join \',\')"',
+  ].join('\n');
+  const { stdout } = await promisify(execFile)('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { timeout: 60_000 });
+  expect(stdout.trim(), 'algum processo do Electron não saiu em 30 s').toMatch(/^mortos=\d+ presos=$/);
+}
+
+/**
  * Mata o processo principal com SIGKILL (no Windows, TerminateProcess: sem fechar janela nem banco) e espera ele e o
- * lançador saírem. Matar só `app.process()` não basta no Windows: o principal continuaria vivo, com o banco aberto.
+ * lançador saírem. Matar só `app.process()` não basta no Windows: o principal continuaria vivo, com o banco aberto; e
+ * lá a espera é a da árvore inteira (`matarArvoreNoWindows`), não a de `vivo`.
  */
 async function matar(app: ElectronApplication, principal: number): Promise<void> {
   const lancador = app.process();
@@ -183,7 +216,8 @@ async function matar(app: ElectronApplication, principal: number): Promise<void>
     if (lancador.exitCode !== null || lancador.signalCode !== null) res();
     else lancador.once('exit', () => res());
   });
-  if (vivo(principal)) process.kill(principal, 'SIGKILL');
+  if (process.platform === 'win32') await matarArvoreNoWindows(lancador.pid === undefined ? [principal] : [principal, lancador.pid]);
+  else if (vivo(principal)) process.kill(principal, 'SIGKILL');
   if (lancador.pid !== principal) lancador.kill('SIGKILL');
   await lancadorSaiu;
   await expect.poll(() => vivo(principal), { timeout: 30_000 }).toBe(false);
