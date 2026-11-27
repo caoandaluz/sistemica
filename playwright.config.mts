@@ -5,4 +5,6 @@ export default defineConfig({
   workers: 1,
   timeout: 120_000,
   reporter: [['list']],
+  // uma pasta temporária por rodada (o Electron lançado pelos testes herda TMP/TEMP), apagada no fim
+  globalSetup: './tests/rodada-temporaria.ts',
 });

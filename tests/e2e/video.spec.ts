@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
+import { esperarPronto } from './ajuda';
 
 test('vídeo busca para 00:00:12 e dispara seeked', async () => {
   const app = await electron.launch({
@@ -7,6 +8,7 @@ test('vídeo busca para 00:00:12 e dispara seeked', async () => {
     env: { ...process.env, SISTEMICA_TESTE: '1', SISTEMICA_MIDIA: `T=${resolve('tests/fixtures/midia/teste-20s.mp4')}`, SISTEMICA_VIDEO: 'T' },
   });
   const page = await app.firstWindow();
+  await esperarPronto(page);
   const video = page.getByTestId('video');
   await expect(video).toBeVisible();
   // espera os metadados

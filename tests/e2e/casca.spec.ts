@@ -1,8 +1,10 @@
 import { _electron as electron, expect, test } from '@playwright/test';
+import { esperarPronto } from './ajuda';
 
 test('abre, mostra a versão e não faz requisição de rede', async () => {
   const app = await electron.launch({ args: ['.'], env: { ...process.env, SISTEMICA_TESTE: '1' } });
   const page = await app.firstWindow();
+  await esperarPronto(page);
   const externas: string[] = [];
   page.on('request', (r) => {
     if (!r.url().startsWith('sistemica:')) externas.push(r.url());
