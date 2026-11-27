@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
-    "tipos": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
+    "tipos": "node -e \"for (const f of require('fs').readdirSync('.')) if (f.endsWith('.tsbuildinfo')) require('fs').rmSync(f)\" && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "teste": "vitest run",
     "e2e": "playwright test"
   },

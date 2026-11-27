@@ -328,7 +328,7 @@ Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`,
 | `app.versao` | — | `string` | comum |
 | `prova.banco` (Etapa 0 e `--fumaca`) | — | `{ motor, versaoSqlite, pragmas, ok }` | comum |
 | `preferencias.obter` / `preferencias.mudar` | — / `{ chave, valor }` | — | comum (o modo administrador liga por aqui, sem senha) |
-| `projeto.abrirPacote` | — (diálogo) | `{ idProjeto } \| { erro: 'cancelado' \| 'ja-instalado' \| 'invalido' \| 'falha'; detalhe? }` — `detalhe` em português, sem texto de comentário; `falha` = erro de disco ou permissão, não pacote ruim (v1.4) | comum |
+| `projeto.abrirPacote` | — (diálogo) | `{ idProjeto } \| { erro: 'cancelado' \| 'invalido' \| 'falha'; detalhe? } \| { erro: 'ja-instalado'; detalhe; idProjeto }` (o `idProjeto` permite à interface oferecer abrir o projeto já instalado) — `detalhe` em português, sem texto de comentário; `falha` = erro de disco ou permissão, não pacote ruim (v1.4) | comum |
 | `projeto.listar` | — | `{ idProjeto, titulo, ultimaAbertura }[]` | comum |
 | `projeto.abrir` | `{ idProjeto }` | `{ somenteLeitura, motivo?, videoDisponivel } \| { erro: 'banco-danificado', backups }` | comum |
 | `projeto.mostrarPasta` | — | — | comum |
