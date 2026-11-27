@@ -97,11 +97,27 @@ export type OpcoesEmbutido = {
    * ~280 MB na pasta do programa. Pacote recusado fica onde está.
    */
   apagarDepois?: boolean;
-  /** Só para os testes de unidade: substitui `instalarPacote` (mesma assinatura). */
+  /**
+   * `instalarPacote` com as opções do processo principal (o banco criado numa thread à parte); os testes de unidade
+   * também passam a sua. Padrão: `instalarPacote` sem opções.
+   */
   instalar?: (zip: string, raiz: string) => Promise<ResultadoInstalacao>;
 };
 
-/** O que há para fazer agora: o pacote embutido ainda não tratado, ou `null`. Leitura síncrona e rápida. */
+function apagarPacote(arquivo: string): void {
+  try {
+    rmSync(arquivo, { force: true, maxRetries: 3 });
+  } catch (e) {
+    registrarErro('apagar o pacote embutido', e); // fica para a próxima partida
+  }
+}
+
+/**
+ * O que há para fazer agora: o pacote embutido ainda não tratado, ou `null`. Leitura síncrona e rápida. Um pacote já
+ * registrado como instalado (ou já instalado) que reaparece na pasta, com `apagarDepois`, é apagado aqui: reinstalar
+ * o programa, ou uma versão nova feita com o mesmo pacote, devolve o mesmo arquivo com a mesma data (o NSIS guarda a
+ * data original), e uma tentativa anterior de apagar pode ter falhado.
+ */
 export function pendente(o: OpcoesEmbutido): PacoteEmbutido | null {
   if (!o.pasta) return null;
   let p: PacoteEmbutido | null;
@@ -112,7 +128,10 @@ export function pendente(o: OpcoesEmbutido): PacoteEmbutido | null {
     return null;
   }
   if (!p) return null;
-  return Object.hasOwn(lerRegistro(o.arquivoRegistro).pacotes, p.chave) ? null : p;
+  const visto = lerRegistro(o.arquivoRegistro).pacotes[p.chave];
+  if (!visto) return p;
+  if (o.apagarDepois && visto.resultado !== 'invalido') apagarPacote(p.arquivo);
+  return null;
 }
 
 /** Instala o pacote pendente (se houver) e registra o resultado. Nunca rejeita. */
@@ -133,15 +152,9 @@ export async function instalarEmbutido(o: OpcoesEmbutido, p: PacoteEmbutido | nu
   } catch (e) {
     registrarErro('registro', e); // sem registro, a próxima partida tenta de novo e recebe ja-instalado
   }
-  if (o.apagarDepois && resultado !== 'invalido') {
-    try {
-      rmSync(p.arquivo, { force: true, maxRetries: 3 });
-    } catch (e) {
-      registrarErro('apagar o pacote embutido', e);
-    }
-  }
+  if (o.apagarDepois && resultado !== 'invalido') apagarPacote(p.arquivo);
   if (resultado === 'instalado') return { estado: 'pronto', idProjeto: (r as { idProjeto: string }).idProjeto };
-  if (resultado === 'ja-instalado') return { estado: 'nenhum' };
+  if (resultado === 'ja-instalado') return { estado: 'ja-instalado', idProjeto: (r as { idProjeto: string }).idProjeto };
   console.error('[projeto.embutido] pacote recusado');
   return { estado: 'erro', detalhe: detalheInvalido((r as { detalhe: string }).detalhe) };
 }

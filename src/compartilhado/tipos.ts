@@ -93,12 +93,14 @@ export type SemProjeto = { erro: 'sem-projeto' };
 /**
  * Projeto da pesquisa que veio dentro do instalador "com projeto" (`projeto.embutido`): `nenhum` quando não há pacote
  * embutido ou ele já foi tratado numa partida anterior; `instalando` enquanto a instalação desta partida corre;
- * `pronto` quando ela instalou o projeto; `erro` com o motivo em português (sem texto de comentário).
+ * `pronto` quando ela instalou o projeto; `ja-instalado` quando o projeto já estava instalado (o existente fica, com
+ * as mudanças feitas nele); `erro` com o motivo em português (sem texto de comentário).
  */
 export type EstadoEmbutido =
   | { estado: 'nenhum' }
   | { estado: 'instalando' }
   | { estado: 'pronto'; idProjeto: string }
+  | { estado: 'ja-instalado'; idProjeto: string }
   | { estado: 'erro'; detalhe: string };
 
 export type EventoResumo = {

@@ -64,17 +64,26 @@ const tetoDe = (d: Destino) => (d.tipo === 'manifesto' ? TETOS.manifesto : d.tip
 
 let fila: Promise<unknown> = Promise.resolve();
 
+export type OpcoesInstalacao = {
+  /**
+   * Cria o banco na pasta provisória (padrão: `criarBancoDaOrigem`, síncrono). O processo principal passa a versão
+   * que roda numa thread à parte (`criarBancoEmTrabalhador`), para a janela não parar de responder. O erro precisa
+   * trazer `code`/`errcode` como o original: é por eles que erro de disco se separa de origem ruim.
+   */
+  criarBanco?: (pasta: string) => unknown;
+};
+
 /**
  * Instala o pacote `zip` em `<raiz>/<idProjeto>`: extrai para `<idProjeto>.instalando`, cria o banco lá e só então
  * renomeia. Qualquer falha apaga a `.instalando`. Duas instalações ao mesmo tempo correm uma depois da outra.
  */
-export function instalarPacote(zip: string, raiz: string): Promise<ResultadoInstalacao> {
-  const vez = fila.then(() => instalar(zip, raiz));
+export function instalarPacote(zip: string, raiz: string, opcoes: OpcoesInstalacao = {}): Promise<ResultadoInstalacao> {
+  const vez = fila.then(() => instalar(zip, raiz, opcoes));
   fila = vez.catch(() => undefined);
   return vez;
 }
 
-async function instalar(zip: string, raiz: string): Promise<ResultadoInstalacao> {
+async function instalar(zip: string, raiz: string, opcoes: OpcoesInstalacao): Promise<ResultadoInstalacao> {
   let arquivo: yauzl.ZipFile;
   try {
     arquivo = await abrirZip(zip);
@@ -83,7 +92,7 @@ async function instalar(zip: string, raiz: string): Promise<ResultadoInstalacao>
     return { erro: 'invalido', detalhe: 'O arquivo não é um pacote .zip legível.' };
   }
   try {
-    return await instalarDe(arquivo, raiz);
+    return await instalarDe(arquivo, raiz, opcoes.criarBanco ?? criarBancoDaOrigem);
   } catch (e) {
     if (e instanceof ErroPacote) return { erro: 'invalido', detalhe: e.message };
     throw e;
@@ -260,7 +269,7 @@ function esperadoDe(m: Manifesto, d: Exclude<Destino, { tipo: 'manifesto' }>): {
   return d.tipo === 'origem' ? m.origem[d.nome]! : m.midia[d.video];
 }
 
-async function instalarDe(z: yauzl.ZipFile, raiz: string): Promise<ResultadoInstalacao> {
+async function instalarDe(z: yauzl.ZipFile, raiz: string, criarBanco: (pasta: string) => unknown): Promise<ResultadoInstalacao> {
   const arquivos = await lerLista(z);
   const entradaManifesto = arquivos.get('manifesto.json');
   if (!entradaManifesto) throw new ErroPacote('O pacote não tem manifesto.json.');
@@ -296,7 +305,7 @@ async function instalarDe(z: yauzl.ZipFile, raiz: string): Promise<ResultadoInst
     sincronizarArquivo(arqManifesto);
 
     try {
-      criarBancoDaOrigem(provisoria);
+      await criarBanco(provisoria);
     } catch (e) {
       // só a origem ruim é pacote recusado; disco cheio ou sem permissão sobem como falha
       if (erroDeDisco(e)) throw e;

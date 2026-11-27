@@ -10,9 +10,28 @@
 const { spawnSync } = require('node:child_process');
 const { existsSync, realpathSync, statSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { isAbsolute, join, relative, resolve } = require('node:path');
+const { basename, dirname, isAbsolute, join, relative, resolve } = require('node:path');
 
 const RAIZ = resolve(__dirname, '..');
+
+/** A lista padrão do electron-builder (NsisTarget) mais `.zip`: a opção substitui a padrão, não se soma a ela. */
+const PRE_COMPRIMIDOS = ['.avi', '.mov', '.m4v', '.mp4', '.m4p', '.qt', '.mkv', '.webm', '.vmdk', '.zip'];
+
+/**
+ * Caminho real de `p` mesmo que ele (ou parte dele) ainda não exista: o real do ancestral mais próximo que existe,
+ * mais o resto. Assim um atalho ou junção que leve para dentro do repositório é visto.
+ */
+function caminhoReal(p) {
+  const resto = [];
+  let atual = resolve(p);
+  while (!existsSync(atual)) {
+    const pai = dirname(atual);
+    if (pai === atual) return resolve(p);
+    resto.unshift(basename(atual));
+    atual = pai;
+  }
+  return join(realpathSync.native(atual), ...resto);
+}
 
 function parar(mensagem) {
   console.error(`instalador:projeto: ${mensagem}`);
@@ -49,7 +68,7 @@ async function principal() {
   if (!/\.zip$/i.test(caminho)) parar(`o pacote precisa ser um .zip: ${caminho}`);
   const real = realpathSync.native(caminho);
   if (dentroDoRepositorio(real)) parar('o pacote está dentro do repositório; deixe-o fora (os dados nunca entram no git).');
-  if (dentroDoRepositorio(saida)) parar(`a saída precisa ficar fora do repositório: ${saida}`);
+  if (dentroDoRepositorio(caminhoReal(saida))) parar(`a saída precisa ficar fora do repositório: ${saida}`);
 
   // a build (out/) feita aqui, e não com `&&` no script do npm: no Windows, o npm 11 estraga o argumento com espaço
   // ("Pesquisa Rafa") quando o script tem `&&`
@@ -78,7 +97,7 @@ async function principal() {
         installerLanguages: ['pt_BR'],
         language: '1046',
         // o zip fica fora do 7z do aplicativo (já vem comprimido; recomprimir só gastaria tempo)
-        preCompressedFileExtensions: ['.zip'],
+        preCompressedFileExtensions: PRE_COMPRIMIDOS,
       },
     },
   });

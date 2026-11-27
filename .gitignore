@@ -26,6 +26,8 @@ Thumbs.db
 *.ods
 *.zip
 *.sistemica
+# instaladores (o "com projeto" leva os dados da pesquisa)
+*.exe
 backups/
 origem/
 midia/

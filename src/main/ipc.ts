@@ -27,6 +27,8 @@ export type OpcoesIpc = {
   arquivoPreferencias: string;
   /** Gancho de teste `SISTEMICA_PACOTE` (contrato 4.1): substitui o diálogo de `projeto.abrirPacote`. */
   pacoteDeTeste?: string | undefined;
+  /** Cria o banco ao instalar um pacote (padrão: no processo principal; o app passa a versão numa thread à parte). */
+  criarBanco?: (pasta: string) => unknown;
   /** Projeto embutido no instalador "com projeto", instalado na partida (`projeto.embutido`). */
   embutido?: PreparoEmbutido;
   /** Conta as chamadas por canal em `chamadas` (só com `SISTEMICA_TESTE`, fora do instalador). */
@@ -182,7 +184,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       zip = r.filePaths[0];
     }
     try {
-      return await instalarPacote(zip, o.raiz);
+      return await instalarPacote(zip, o.raiz, o.criarBanco ? { criarBanco: o.criarBanco } : {});
     } catch (e) {
       registrar('projeto.abrirPacote', e);
       return { erro: 'falha', detalhe: 'Não foi possível instalar o pacote. Confira o espaço livre no disco e tente de novo.' };

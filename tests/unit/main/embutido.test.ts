@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -92,11 +92,11 @@ describe('instalarEmbutido', { timeout: 60_000 }, () => {
     expect(readdirSync(o.raiz)).toEqual([]);
   });
 
-  test('projeto já instalado (por "Abrir pacote"): nenhum, nada muda no projeto', async () => {
+  test('projeto já instalado (por "Abrir pacote"): ja-instalado, nada muda no projeto', async () => {
     const o = cenario();
     expect(await instalarPacote(zipFicticio, o.raiz)).toEqual({ idProjeto: idFicticio });
     const antes = readFileSync(join(o.raiz, idFicticio, 'projeto.sqlite'));
-    expect(await instalarEmbutido(o)).toEqual({ estado: 'nenhum' });
+    expect(await instalarEmbutido(o)).toEqual({ estado: 'ja-instalado', idProjeto: idFicticio });
     expect(readFileSync(join(o.raiz, idFicticio, 'projeto.sqlite')).equals(antes)).toBe(true);
     expect(Object.values(lerRegistro(o.arquivoRegistro).pacotes)[0]).toMatchObject({ resultado: 'ja-instalado', idProjeto: idFicticio });
   });
@@ -141,17 +141,54 @@ describe('instalarEmbutido', { timeout: 60_000 }, () => {
     expect(await instalarEmbutido(o)).toEqual({ estado: 'pronto', idProjeto: idFicticio });
     expect(readdirSync(o.pasta)).toEqual([]);
 
-    copyFileSync(zipFicticio, join(o.pasta, NOME_EMBUTIDO)); // reinstalou o programa: o pacote volta
+    copyFileSync(zipFicticio, join(o.pasta, NOME_EMBUTIDO)); // versão nova feita com o mesmo pacote, mas data nova
     utimesSync(join(o.pasta, NOME_EMBUTIDO), new Date(2026, 5, 1), new Date(2026, 5, 1));
-    expect(await instalarEmbutido(o)).toEqual({ estado: 'nenhum' });
+    expect(await instalarEmbutido(o)).toEqual({ estado: 'ja-instalado', idProjeto: idFicticio });
     expect(readdirSync(o.pasta)).toEqual([]);
+  });
+
+  test('reinstalar o programa devolve o mesmo pacote com a mesma data (chave já registrada): é apagado de novo, sem instalar', async () => {
+    const o = { ...cenario(), apagarDepois: true };
+    const zip = join(o.pasta, NOME_EMBUTIDO);
+    const data = statSync(zip).mtimeMs / 1000; // em segundos, sem arredondar o milissegundo (um Date arredondaria)
+    expect(await instalarEmbutido(o)).toEqual({ estado: 'pronto', idProjeto: idFicticio });
+    expect(existsSync(zip)).toBe(false);
+
+    // como o NSIS faz: o mesmo arquivo volta com a data original
+    copyFileSync(zipFicticio, zip);
+    utimesSync(zip, data, data);
+    const instalar = vi.fn(instalarPacote);
+    const banco = readFileSync(join(o.raiz, idFicticio, 'projeto.sqlite'));
+    const p = prepararEmbutido({ ...o, instalar });
+    expect(p.estado()).toEqual({ estado: 'nenhum' });
+    expect(await p.esperar()).toEqual({ estado: 'nenhum' });
+    expect(instalar).not.toHaveBeenCalled();
+    expect(existsSync(zip)).toBe(false);
+    expect(readFileSync(join(o.raiz, idFicticio, 'projeto.sqlite')).equals(banco)).toBe(true);
+  });
+
+  test('apagar falhou antes (ou o programa rodou sem apagar): a próxima partida com apagarDepois apaga o pacote já registrado', async () => {
+    const o = cenario();
+    expect(await instalarEmbutido(o)).toEqual({ estado: 'pronto', idProjeto: idFicticio }); // sem apagarDepois: fica
+    expect(existsSync(join(o.pasta, NOME_EMBUTIDO))).toBe(true);
+    expect(pendente({ ...o, apagarDepois: true })).toBeNull();
+    expect(existsSync(join(o.pasta, NOME_EMBUTIDO))).toBe(false);
+  });
+
+  test('pacote recusado já registrado não é apagado nem com apagarDepois', async () => {
+    const base = novaBase();
+    writeFileSync(join(base, 'falso.zip'), 'isto não é um zip');
+    const o = { ...cenario(join(base, 'falso.zip')), apagarDepois: true };
+    expect((await instalarEmbutido(o)).estado).toBe('erro');
+    expect(pendente(o)).toBeNull();
+    expect(existsSync(join(o.pasta, NOME_EMBUTIDO))).toBe(true);
   });
 
   test('registro ilegível vira vazio: tenta de novo e recebe já instalado', async () => {
     const o = cenario();
     expect(await instalarEmbutido(o)).toEqual({ estado: 'pronto', idProjeto: idFicticio });
     writeFileSync(o.arquivoRegistro, '{ quebrado');
-    expect(await instalarEmbutido(o)).toEqual({ estado: 'nenhum' });
+    expect(await instalarEmbutido(o)).toEqual({ estado: 'ja-instalado', idProjeto: idFicticio });
     expect(Object.values(lerRegistro(o.arquivoRegistro).pacotes)[0]).toMatchObject({ resultado: 'ja-instalado' });
   });
 });

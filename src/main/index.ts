@@ -1,10 +1,14 @@
 import { app, BrowserWindow, protocol, session } from 'electron';
 import { join, resolve } from 'node:path';
+import { criarBancoDaOrigem } from './db/criar';
+import { criadorEmTrabalhador } from './db/criar-em-trabalhador';
+import trabalhadorCriarBanco from './db/criar-trabalhador?modulePath';
 import { limparSobrasDeReconstrucao } from './db/reconstruir';
 import { executarFumaca, ID_VIDEO_FUMACA, lerOpcoesFumaca, prepararFumaca } from './fumaca';
 import { chamadas, registrarCanais, remetenteValido, type Canais } from './ipc';
 import { fluxosAbertos, registrarMidia } from './midia-registro';
 import { prepararEmbutido } from './projeto/embutido';
+import { instalarPacote } from './projeto/pacote';
 import { dadosAppDeTeste, raizProjetos } from './projeto/raiz';
 import { faixasServidas, ligarRegistroDeFaixas, tratarPedido } from './protocolo';
 import { aplicarSeguranca, bloquearNavegacao, canceladas, opcoesJanela } from './seguranca';
@@ -120,14 +124,23 @@ if (!app.requestSingleInstanceLock()) {
       janelaVisivel = res;
       setTimeout(res, 10_000);
     });
+    // instalar um pacote cria o banco numa thread à parte: com o projeto real, segurava o processo principal ~3 s
+    const criarBanco = criadorEmTrabalhador(trabalhadorCriarBanco, criarBancoDaOrigem);
     const embutido = prepararEmbutido(
-      { pasta: pastaDoEmbutido(), raiz, arquivoRegistro: join(app.getPath('userData'), 'projeto-embutido.json'), apagarDepois: app.isPackaged },
+      {
+        pasta: pastaDoEmbutido(),
+        raiz,
+        arquivoRegistro: join(app.getPath('userData'), 'projeto-embutido.json'),
+        apagarDepois: app.isPackaged,
+        instalar: (zip, r) => instalarPacote(zip, r, { criarBanco }),
+      },
       aposJanela,
     );
     const canais = registrarCanais({
       janela: () => janela,
       origemDev: ORIGEM_DEV,
       raiz,
+      criarBanco,
       embutido,
       arquivoPreferencias: join(app.getPath('userData'), 'preferencias.json'),
       pacoteDeTeste: TESTE && process.env.SISTEMICA_PACOTE ? resolve(process.env.SISTEMICA_PACOTE) : undefined,

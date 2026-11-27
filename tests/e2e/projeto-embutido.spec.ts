@@ -73,3 +73,46 @@ test('pacote embutido recusado: o Início explica em português e oferece "Abrir
     await app.close();
   }
 });
+
+test('pacote embutido recusado e depois "Abrir pacote" dá certo: o aviso antigo some e não volta ao voltar ao Início', async () => {
+  const falso = join(pastaTemporaria('sistemica-e2e-falso-'), 'falso.zip');
+  writeFileSync(falso, 'isto não é um pacote');
+  const { app, page } = await lancar({ embutido: pastaEmbutida(falso), pacote: await pacoteFicticio() });
+  try {
+    await informarNome(page);
+    await expect(page.getByTestId('inicio-erro')).toBeVisible({ timeout: PARTIDA_MS });
+    await page.getByRole('button', { name: 'Abrir pacote' }).click();
+    await expect(page.getByRole('tablist', { name: 'Telas' })).toBeVisible({ timeout: 2 * PARTIDA_MS });
+    await page.getByRole('button', { name: 'Voltar ao início', exact: true }).click();
+    await expect(page.getByRole('button', { name: /Laje e Eduardo/ })).toHaveCount(1);
+    await expect(page.getByTestId('inicio-erro')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('pacote embutido de um projeto já instalado: o Início avisa que o existente foi mantido, uma vez só', async () => {
+  const pacote = await pacoteFicticio();
+  let { app, page, dadosApp } = await lancar({ pacote });
+  await informarNome(page);
+  await page.getByRole('button', { name: 'Abrir pacote' }).click();
+  await expect(page.getByRole('tablist', { name: 'Telas' })).toBeVisible({ timeout: 2 * PARTIDA_MS });
+  await app.close();
+
+  ({ app, page } = await lancar({ dadosApp, embutido: pastaEmbutida(pacote) }));
+  try {
+    const aviso = page.getByTestId('inicio-aviso');
+    await expect(aviso).toHaveText(/já estava instalado neste computador\. O projeto que já existia foi mantido/, { timeout: PARTIDA_MS });
+    await expect(page.getByTestId('inicio-erro')).toHaveCount(0);
+    const projeto = page.getByRole('button', { name: /Laje e Eduardo/ });
+    await expect(projeto).toHaveCount(1);
+    // abrir o projeto e voltar ao Início: o aviso não volta
+    await projeto.click();
+    await expect(page.getByRole('tablist', { name: 'Telas' })).toBeVisible({ timeout: 2 * PARTIDA_MS });
+    await page.getByRole('button', { name: 'Voltar ao início', exact: true }).click();
+    await expect(page.getByRole('button', { name: /Laje e Eduardo/ })).toHaveCount(1);
+    await expect(page.getByTestId('inicio-aviso')).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});

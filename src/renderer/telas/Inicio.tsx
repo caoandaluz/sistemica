@@ -6,6 +6,12 @@ import { Credito } from '../componentes/Credito';
 import { abrirProjeto, carregarPreferencias, lojaApp, mudarPreferencia } from '../estado/app';
 import { useLoja } from '../estado/loja';
 
+const AVISO_JA_INSTALADO =
+  'O projeto da pesquisa que veio com o instalador já estava instalado neste computador. O projeto que já existia foi mantido, com as mudanças feitas nele.';
+
+/** O aviso do projeto embutido (erro ou já instalado) já apareceu nesta sessão, ou "Abrir pacote" deu certo depois. */
+let avisoDoEmbutidoEncerrado = false;
+
 export function Inicio() {
   const prefs = useLoja(lojaApp, (s) => s.preferencias);
   const [projetos, setProjetos] = useState<ProjetoInstalado[] | null>(null);
@@ -18,6 +24,8 @@ export function Inicio() {
    * principal não respondeu: a lista vazia só aparece como vazia quando se sabe que nada está sendo preparado.
    */
   const [preparando, setPreparando] = useState<boolean | null>(null);
+  /** Aviso que não é erro (o projeto embutido já estava instalado). */
+  const [aviso, setAviso] = useState<string | null>(null);
   const a = api();
 
   useEffect(() => {
@@ -34,7 +42,11 @@ export function Inicio() {
     const tratar = (e: EstadoEmbutido) => {
       if (!vivo) return;
       setPreparando(e.estado === 'instalando');
+      // o aviso do projeto embutido aparece uma vez: não volta ao voltar ao Início nem depois de "Abrir pacote" dar certo
+      if (avisoDoEmbutidoEncerrado || (e.estado !== 'erro' && e.estado !== 'ja-instalado')) return;
+      avisoDoEmbutidoEncerrado = true;
       if (e.estado === 'erro') setErro(e.detalhe);
+      else setAviso(AVISO_JA_INSTALADO);
     };
     void embutido()
       .then(async (e) => {
@@ -65,9 +77,11 @@ export function Inicio() {
   const abrirPacote = async () => {
     if (!a) return;
     setErro(null);
+    setAviso(null);
     setJaInstalado(null);
     try {
       const r = await a.projeto.abrirPacote();
+      if (!('erro' in r)) avisoDoEmbutidoEncerrado = true; // um aviso do embutido que chegue depois não aparece mais
       if ('erro' in r) {
         if (r.erro === 'cancelado') return; // fechou o diálogo sem escolher: nada a dizer
         if (r.erro === 'ja-instalado') {
@@ -121,6 +135,11 @@ export function Inicio() {
         {preparando && (
           <p role="status" data-testid="inicio-preparando">
             Preparando o projeto da pesquisa… Isso leva alguns segundos.
+          </p>
+        )}
+        {aviso && (
+          <p role="status" className="suave" data-testid="inicio-aviso">
+            {aviso}
           </p>
         )}
         {preparando === false && projetos && projetos.length === 0 && <p className="suave">Nenhum projeto instalado ainda. Use "Abrir pacote".</p>}
