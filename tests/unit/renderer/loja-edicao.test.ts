@@ -17,6 +17,7 @@ function apiComLote() {
   a.tabela = {
     obter: async () => {
       const ls = await obter();
+      if (!Array.isArray(ls)) return ls;
       for (const l of ls) banco.set(chaveAlvo(l), l);
       return ls;
     },
@@ -71,13 +72,13 @@ describe('aplicarLote', () => {
 
   it('recusa vira aviso com o motivo e nada muda', async () => {
     const a = apiComLote();
-    a.lote!.aplicar = async () => ({ recusado: true, motivo: 'Ligue o modo administrador em Configurações para editar códigos', pilha: PILHA });
+    a.lote!.aplicar = async () => ({ recusado: true, motivo: 'Ligue o modo administrador em Configurações para editar códigos.', pilha: PILHA });
     definirApi(a);
     await carregarTabela('p:0');
     const alvo = lojaTabela.obter().vista[0]!;
     const ok = await aplicarLote('x', [{ tipo: 'estado.mudar', alvo, valor: 'analisar' }]);
     expect(ok).toBe(false);
-    expect(lojaApp.obter().aviso?.texto).toBe('Ligue o modo administrador em Configurações para editar códigos');
+    expect(lojaApp.obter().aviso?.texto).toBe('Ligue o modo administrador em Configurações para editar códigos.');
     expect(a.relidos).toHaveLength(0);
   });
 
@@ -106,16 +107,15 @@ describe('aplicarLote', () => {
     expect(await aplicarLote('x', [op])).toBe(true);
   });
 
-  it('uma chamada de cada vez: a segunda, enquanto a primeira não terminou, é recusada com aviso', async () => {
+  it('uma chamada de cada vez: a segunda espera a primeira terminar e então grava, na ordem', async () => {
     const a = apiComLote();
     definirApi(a);
     await carregarTabela('p:0');
     const alvo = lojaTabela.obter().vista[0]!;
-    const op = { tipo: 'estado.mudar' as const, alvo, valor: 'analisar' as const };
-    const p1 = aplicarLote('1', [op]);
-    const p2 = aplicarLote('2', [op]);
-    expect(await Promise.all([p1, p2])).toEqual([true, false]);
-    expect(a.entradas).toHaveLength(1);
+    const p1 = aplicarLote('1', [{ tipo: 'estado.mudar', alvo, valor: 'analisar' }]);
+    const p2 = aplicarLote('2', [{ tipo: 'estado.mudar', alvo, valor: 'confiavel' }]);
+    expect(await Promise.all([p1, p2])).toEqual([true, true]);
+    expect(a.entradas.map((e) => e.descricao)).toEqual(['1', '2']);
   });
 
   it('sem operações não chama o principal', async () => {
@@ -130,7 +130,7 @@ describe('aplicarLote', () => {
     definirApi(a);
     await carregarTabela('p:0');
     const alvo = lojaTabela.obter().vista[0]!;
-    a.desfazer = async () => ({ lote: 3, resumo: 'Desfeito: x', alvos: [alvo], pilha: PILHA });
+    a.desfazer = async () => ({ lote: 3, resumo: 'Desfeito: x', avisos: [], alvos: [alvo], pilha: PILHA });
     await desfazer();
     await new Promise((r) => setTimeout(r, 0));
     expect(a.relidos).toEqual([[alvo]]);

@@ -3,7 +3,7 @@ import { lancar, pacoteFicticio } from './ajuda';
 
 // Catálogo IPC da Etapa 1 pelo preload real (window.sistemica), sem passar pela interface.
 
-const MENSAGEM_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos';
+const MENSAGEM_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos.';
 const L1 = { video: 'L' as const, id: 'C0001' };
 
 const chamadas = (app: ElectronApplication) => app.evaluate(() => ({ ...(globalThis as { __sistemicaChamadas?: Record<string, number> }).__sistemicaChamadas }));
@@ -96,7 +96,7 @@ test('canais de dados: tabela, ficha, transcrição, livro, lote com zod e modo 
 
     // sem nome, nada grava
     await page.evaluate(() => window.sistemica.preferencias.mudar({ chave: 'nome', valor: '' }));
-    expect(await page.evaluate(() => window.sistemica.desfazer())).toMatchObject({ recusado: true, motivo: 'Informe seu nome em Configurações' });
+    expect(await page.evaluate(() => window.sistemica.desfazer())).toMatchObject({ recusado: true, motivo: 'Informe seu nome em Configurações.' });
 
     // o principal contou as chamadas (gancho de teste)
     const n = await chamadas(app);

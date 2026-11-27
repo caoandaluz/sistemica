@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntradaLote } from '../../../src/compartilhado/operacoes';
 import { definirApi, type ApiCasca } from '../../../src/renderer/api';
 import { criarApiSimulada } from '../../../src/renderer/api-simulada';
-import { lojaApp, mostrarAviso, passoEmAndamento, tentarTrava } from '../../../src/renderer/estado/app';
+import { aguardarAcoes, lojaApp, mostrarAviso, passoEmAndamento, tentarTrava } from '../../../src/renderer/estado/app';
 import { aguardarTrava, aplicarLote, aplicarLoteDetalhado } from '../../../src/renderer/estado/lotes';
 import { anotacoes } from '../../../src/renderer/ficha/acoes';
 
@@ -38,13 +38,57 @@ describe('caminho único de lote', () => {
     expect(lojaApp.obter().aviso?.texto).toBe('Não foi possível salvar. Tente de novo.');
   });
 
-  it('com a trava ocupada, recusa com aviso (sem esperar)', async () => {
+  it('lote do usuário com a trava ocupada espera a anterior (gravação ao sair do campo) e então grava', async () => {
     const a = api();
     definirApi(a);
     const soltar = tentarTrava()!;
-    expect(await aplicarLoteDetalhado('x', [op])).toBe('falhou');
+    const p = aplicarLoteDetalhado('x', [op]);
+    await new Promise((r) => setTimeout(r, 100));
     expect(a.entradas).toHaveLength(0);
     soltar();
+    expect(await p).toBe('gravou');
+    expect(a.entradas).toHaveLength(1);
+  });
+
+  it('lote do usuário com a trava presa além de 1,5 s recusa com aviso', async () => {
+    vi.useFakeTimers();
+    try {
+      const a = api();
+      definirApi(a);
+      const soltar = tentarTrava()!;
+      const p = aplicarLoteDetalhado('x', [op]);
+      await vi.advanceTimersByTimeAsync(1400);
+      expect(lojaApp.obter().aviso).toBeNull();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await p).toBe('falhou');
+      expect(a.entradas).toHaveLength(0);
+      expect(lojaApp.obter().aviso?.texto).toBe('Aguarde a ação anterior terminar e tente de novo.');
+      soltar();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('aguardarAcoes espera o lote em andamento e o que ainda espera a trava', async () => {
+    const a = api();
+    let liberar: () => void = () => undefined;
+    a.lote!.aplicar = async (e) => {
+      a.entradas.push(e);
+      if (e.descricao === 'lento') await new Promise<void>((r) => (liberar = r));
+      return { lote: 2, avisos: [], alvos: [alvo], pilha: PILHA };
+    };
+    definirApi(a);
+    void aplicarLoteDetalhado('lento', [op]);
+    void aplicarLoteDetalhado('depois', [op]); // espera a trava
+    let pronto = false;
+    const espera = aguardarAcoes(2000).then((ok) => (pronto = ok));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(pronto).toBe(false);
+    liberar();
+    await espera;
+    expect(pronto).toBe(true);
+    expect(a.entradas.map((e) => e.descricao)).toEqual(['lento', 'depois']);
+    expect(passoEmAndamento()).toBe(false);
   });
 
   it('aguardar espera a trava ser solta e então grava', async () => {

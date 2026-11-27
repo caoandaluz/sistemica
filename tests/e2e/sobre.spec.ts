@@ -24,6 +24,10 @@ test('Início mostra o crédito; "Sobre" abre com versão e crédito e fecha com
     const janela = page.getByRole('dialog', { name: 'Sobre o Sistemica' });
     await expect(janela).toBeVisible();
     await expect(janela).toHaveAttribute('aria-modal', 'true');
+    // a janela fica fora do rodapé: não herda a letra pequena e apagada dele
+    await expect(rodape.getByRole('dialog')).toHaveCount(0);
+    const estilo = (sel: string) => page.locator(sel).first().evaluate((e) => [getComputedStyle(e).fontSize, getComputedStyle(e).color].join(' '));
+    expect(await estilo('.sobre-caixa')).toBe(await estilo('main.inicio'));
     await expect(page.getByTestId('sobre-versao')).toHaveText(/^\d+\.\d+\.\d+$/);
     await expect(janela.getByText(CREDITO)).toBeVisible();
     await expect(janela.getByText(LINHA)).toBeVisible();

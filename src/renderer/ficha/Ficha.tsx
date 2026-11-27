@@ -7,7 +7,7 @@ import { lojaApp, lojaAtualizacao } from '../estado/app';
 import { useLoja } from '../estado/loja';
 import { ir, lojaNavegacao } from '../estado/navegacao';
 import { lojaTabela, substituirLinhas } from '../tabela/lojaTabela';
-import { anotacoes, apiReal, registrarDescargaAoFechar } from './acoes';
+import { anotacoes, apiReal } from './acoes';
 import { FaixaCategorias } from './FaixaCategorias';
 import { vizinhos } from './fila';
 import { HistoricoFicha } from './HistoricoFicha';
@@ -41,7 +41,7 @@ export function Ficha() {
   const [carga, setCarga] = useState<Carga | null>(null);
   const [livro, setLivro] = useState<CodigoInfo[]>([]);
   const [historicoAberto, setHistoricoAberto] = useState(false);
-  const [segmentos, setSegmentos] = useState<{ video: VideoId; segs: Segmento[] } | null>(null);
+  const [segmentos, setSegmentos] = useState<{ video: VideoId; segs: Segmento[]; falhou?: true } | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const idProjeto = useLoja(lojaApp, (s) => s.projeto?.idProjeto ?? '');
   const videoDisponivel = useLoja(lojaApp, (s) => s.projeto?.videoDisponivel);
@@ -61,26 +61,31 @@ export function Ficha() {
       setSegmentos({ video: videoDoAlvo, segs: [] });
       return;
     }
+    // falha de leitura não é "sem transcrição": aparece como erro e não fica guardada (a próxima ficha tenta de novo)
     a.transcricao.obter({ video: videoDoAlvo }).then(
       (r) => {
         if (!vivo) return;
-        const segs = Array.isArray(r) ? r : [];
-        if (Array.isArray(r)) transcricoes.set(`${idProjeto}:${videoDoAlvo}`, segs);
-        setSegmentos({ video: videoDoAlvo, segs });
+        if (!Array.isArray(r)) {
+          setSegmentos({ video: videoDoAlvo, segs: [], falhou: true });
+          return;
+        }
+        transcricoes.set(`${idProjeto}:${videoDoAlvo}`, r);
+        setSegmentos({ video: videoDoAlvo, segs: r });
       },
-      () => vivo && setSegmentos({ video: videoDoAlvo, segs: [] }),
+      () => vivo && setSegmentos({ video: videoDoAlvo, segs: [], falhou: true }),
     );
     return () => {
       vivo = false;
     };
   }, [idProjeto, videoDoAlvo]);
 
-  useEffect(() => {
-    registrarDescargaAoFechar();
-    return () => {
+  // ao sair da ficha, grava a anotação em digitação (a descarga ao fechar a janela é registrada na partida do app)
+  useEffect(
+    () => () => {
       void anotacoes.descarregar();
-    };
-  }, []);
+    },
+    [],
+  );
 
   // livro de códigos (nomes e editor)
   useEffect(() => {
@@ -207,6 +212,7 @@ export function Ficha() {
         <QuadroTranscricao
           key={`${chave}:${segsDoVideo === null ? 'carregando' : 'pronta'}`}
           segmentos={segsDoVideo}
+          falhou={segmentos?.video === linha.video && segmentos.falhou === true}
           videoRef={videoRef}
           videoDisponivel={videoDisponivel?.[linha.video] ?? false}
           tempoInicial={ficha.momentos[0] && segsDoVideo ? inicioDoMomento(ficha.momentos[0], segsDoVideo) : 0}

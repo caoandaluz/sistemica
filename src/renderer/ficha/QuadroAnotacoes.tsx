@@ -63,7 +63,7 @@ export function QuadroAnotacoes({ ficha, alvo, somenteLeitura }: Props) {
     <section className="quadro quadro-anotacoes" aria-labelledby="ficha-titulo-anotacoes" data-testid="quadro-anotacoes">
       <header className="quadro-cab">
         <h2 id="ficha-titulo-anotacoes">Anotações</h2>
-        <Info texto="Suas anotações sobre este comentário. A anotação é gravada sozinha, um instante depois da última tecla e quando você sai do campo." />
+        <Info texto="Suas anotações sobre este comentário. A anotação é gravada sozinha quando você sai do campo, troca de comentário ou fecha o programa; cada gravação é um passo de desfazer." />
       </header>
       {lista.length > 0 && (
         <ul className="lista-anotacoes" data-testid="lista-anotacoes">

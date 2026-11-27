@@ -6,9 +6,15 @@ export type GravarAnotacao = (alvo: Alvo, anotacaoId: number | null, texto: stri
 type Caixa = { alvo: Alvo; anotacaoId: number | null; texto: string; timer: ReturnType<typeof setTimeout> | null; sujo: boolean };
 
 /**
- * Anotação em digitação: grava `espera` ms depois da última tecla (e ao sair do campo, por `gravarAgora`). Uma caixa de
- * anotação nova, depois da primeira gravação, passa a editar a anotação criada (não cria outra a cada pausa). `descarregar`
- * grava tudo o que falta e espera terminar: é o que o fechamento da janela chama.
+ * Proteção contra queda do programa: sem sair do campo, a anotação parada há este tempo é gravada. Longa de propósito:
+ * cada gravação é um lote (um passo de desfazer), e uma pausa curta na digitação não deve virar um passo.
+ */
+export const ESPERA_OCIOSA_MS = 15_000;
+
+/**
+ * Anotação em digitação: grava ao sair do campo (`gravarAgora`), ao trocar de comentário e ao fechar a janela
+ * (`descarregar`), e, como proteção contra queda, depois de `espera` ms sem tecla. Uma caixa de anotação nova, depois da
+ * primeira gravação, passa a editar a anotação criada (não cria outra). `descarregar` grava tudo o que falta e espera.
  */
 export class AnotacoesPendentes {
   private caixas = new Map<string, Caixa>();
@@ -18,7 +24,7 @@ export class AnotacoesPendentes {
 
   constructor(
     private readonly gravar: GravarAnotacao,
-    private readonly espera = 800,
+    private readonly espera = ESPERA_OCIOSA_MS,
   ) {}
 
   private chave(alvo: Alvo, anotacaoId: number | null): string {

@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
+import { Aviso } from './componentes/Aviso';
 import { Versao } from './componentes/Versao';
 import { Casca } from './casca/Casca';
+import { registrarDescargaAoFechar } from './casca/descargaAoFechar';
 import { lojaApp } from './estado/app';
 import { useLoja } from './estado/loja';
 import { Inicio } from './telas/Inicio';
@@ -39,6 +41,14 @@ export function App() {
 
 function Aplicativo() {
   useAparencia();
+  // uma descarga ao fechar para o app inteiro, desde a partida (não só depois de abrir uma ficha)
+  useEffect(() => registrarDescargaAoFechar(), []);
   const aberto = useLoja(lojaApp, (s) => s.projeto !== null);
-  return aberto ? <Casca /> : <Inicio />;
+  // o aviso fica na raiz: aparece também no Início (ex.: falha ao gravar o nome na primeira vez)
+  return (
+    <>
+      {aberto ? <Casca /> : <Inicio />}
+      <Aviso />
+    </>
+  );
 }

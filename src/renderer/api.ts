@@ -1,38 +1,23 @@
-import type { EntradaLote } from '../compartilhado/operacoes';
-import type { Alvo, CodigoInfo, Ficha, LinhaTabela, PilhaEstado, Preferencias, Recusa, ResultadoLote, SemProjeto } from '../compartilhado/tipos';
+import type { ApiSistemica } from '../preload/api';
 
-export type ProjetoInstalado = { idProjeto: string; titulo: string; ultimaAbertura: string | null };
-export type RespostaAbrir =
-  | { somenteLeitura: boolean; motivo?: string; videoDisponivel: Record<'L' | 'E', boolean> }
-  | { erro: 'banco-danificado'; backups: unknown[] };
-export type RespostaDesfazer =
-  | { lote: number; resumo: string; alvos: Alvo[]; pilha: PilhaEstado }
-  | { recusado: true; motivo: string; pilha: PilhaEstado };
+export type { ProjetoInstalado, RespostaAbrirPacote, RespostaAbrirProjeto } from '../preload/api';
+export type RespostaDesfazer = Awaited<ReturnType<ApiSistemica['desfazer']>>;
 
 /**
- * Parte da API do contrato (docs/contratos.md, seção 4) usada pela casca.
- * Assume o agrupamento por prefixo do canal (`preferencias.obter` -> `preferencias.obter()`).
+ * Parte da API do contrato (docs/contratos.md, seção 4) usada pela casca. Os tipos vêm do preload (`ApiSistemica`,
+ * fonte única): um campo que o principal devolve (`detalhe`, `{ erro: 'sem-projeto' }`) não some por um tipo copiado.
  */
-export interface ApiCasca {
-  preferencias: {
-    obter(): Promise<Preferencias>;
-    mudar(p: { chave: keyof Preferencias; valor: Preferencias[keyof Preferencias] }): Promise<void>;
-  };
-  projeto: {
-    abrirPacote(): Promise<{ idProjeto: string } | { erro: string }>;
-    listar(): Promise<ProjetoInstalado[]>;
-    abrir(p: { idProjeto: string }): Promise<RespostaAbrir>;
-  };
-  pilha: { obter(): Promise<PilhaEstado> };
-  desfazer(): Promise<RespostaDesfazer>;
-  refazer(): Promise<RespostaDesfazer>;
+export type ApiCasca = Pick<ApiSistemica, 'preferencias' | 'pilha' | 'desfazer' | 'refazer'> & {
+  projeto: Pick<ApiSistemica['projeto'], 'abrirPacote' | 'listar' | 'abrir'>;
   /** Tabela mestre (Tarefa 7): o principal real traz os três; a tela se vira sem eles. */
-  tabela?: { obter(): Promise<LinhaTabela[]>; linhas?(p: { alvos: Alvo[] }): Promise<LinhaTabela[] | SemProjeto> };
-  livro?: { obter(): Promise<CodigoInfo[]> };
-  comentario?: { obter(alvo: Alvo): Promise<Ficha> };
+  tabela?: Pick<ApiSistemica['tabela'], 'obter'> & Partial<Pick<ApiSistemica['tabela'], 'linhas'>>;
+  livro?: ApiSistemica['livro'];
+  comentario?: ApiSistemica['comentario'];
   /** Toda mudança de dado passa por aqui (ou por desfazer e refazer): uma ação do usuário, um lote. */
-  lote?: { aplicar(entrada: EntradaLote): Promise<ResultadoLote | Recusa | SemProjeto> };
-}
+  lote?: ApiSistemica['lote'];
+  /** Descarga ao fechar a janela (só o preload real tem). */
+  aoAntesDeFechar?: ApiSistemica['aoAntesDeFechar'];
+};
 
 let atual: ApiCasca | null = null;
 

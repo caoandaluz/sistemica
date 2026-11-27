@@ -34,14 +34,32 @@ const LISTA = new Map<string, Destino>([
 ]);
 const PASTAS = new Set(['origem/', 'midia/']);
 
-export type ResultadoInstalacao = { idProjeto: string } | { erro: 'ja-instalado' | 'invalido'; detalhe: string };
+/** `ja-instalado` traz o `idProjeto` já instalado, para a interface oferecer abri-lo. `detalhe` sempre em português. */
+export type ResultadoInstalacao =
+  | { idProjeto: string }
+  | { erro: 'ja-instalado'; detalhe: string; idProjeto: string }
+  | { erro: 'invalido'; detalhe: string };
 
 /** Pacote recusado: vira `{ erro: 'invalido' }`. Outros erros (disco cheio, permissão) sobem como estão. */
 class ErroPacote extends Error {}
 
-const mensagem = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** Mensagens do yauzl sobre o nome da entrada (em inglês): viram o motivo em português, com o nome. */
+const NOME_RECUSADO_YAUZL = /^(?:invalid characters in fileName|absolute path|invalid relative path): ([\s\S]*)$/;
+
+/**
+ * Erro do disco (e não do pacote): código de sistema (ENOSPC, EPERM, EBUSY…) ou SQLite sem espaço, sem conseguir ler
+ * ou gravar, ou sem abrir o arquivo (FULL, IOERR, CANTOPEN; o código primário fica nos 8 bits de baixo).
+ */
+function erroDeDisco(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  const { code, errcode } = e as { code?: unknown; errcode?: unknown };
+  if (typeof errcode === 'number') return [10, 13, 14].includes(errcode & 0xff);
+  return typeof code === 'string' && /^E[A-Z]+$/.test(code);
+}
+
 const rotuloBytes = (n: number) => (n >= GiB ? `${n / GiB} GiB` : `${n / MiB} MiB`);
-const nomeVisivel = (nome: string) => JSON.stringify(nome.length > 120 ? `${nome.slice(0, 120)}…` : nome);
+/** Nome de entrada para o detalhe: entre aspas, cortado em 120 caracteres, caracteres de controle trocados por "?". */
+const nomeVisivel = (nome: string) => `"${(nome.length > 120 ? `${nome.slice(0, 120)}…` : nome).replace(/[\u0000-\u001f\u007f]/g, '?')}"`;
 const tetoDe = (d: Destino) => (d.tipo === 'manifesto' ? TETOS.manifesto : d.tipo === 'origem' ? TETOS.origem : TETOS.video);
 
 let fila: Promise<unknown> = Promise.resolve();
@@ -61,7 +79,8 @@ async function instalar(zip: string, raiz: string): Promise<ResultadoInstalacao>
   try {
     arquivo = await abrirZip(zip);
   } catch (e) {
-    return { erro: 'invalido', detalhe: `O arquivo não é um pacote .zip legível (${mensagem(e)}).` };
+    if (erroDeDisco(e)) throw e; // arquivo preso ou sem permissão: falha, não pacote ruim
+    return { erro: 'invalido', detalhe: 'O arquivo não é um pacote .zip legível.' };
   }
   try {
     return await instalarDe(arquivo, raiz);
@@ -108,7 +127,9 @@ function lerLista(z: yauzl.ZipFile): Promise<Map<string, yauzl.Entry>> {
     const falhar = (e: unknown) => {
       if (acabou) return;
       acabou = true;
-      rej(e instanceof ErroPacote ? e : new ErroPacote(`O pacote tem uma entrada ilegível (${mensagem(e)}).`));
+      if (e instanceof ErroPacote || erroDeDisco(e)) return rej(e);
+      const nome = e instanceof Error ? NOME_RECUSADO_YAUZL.exec(e.message)?.[1] : undefined;
+      rej(new ErroPacote(nome !== undefined ? `Entrada com caminho recusado: ${nomeVisivel(nome)}.` : 'O pacote tem uma entrada ilegível.'));
     };
     z.on('error', falhar); // fica até o fim: sem ouvinte, um 'error' derrubaria o processo
     z.on('entry', (e: yauzl.Entry) => {
@@ -148,7 +169,7 @@ function lerLista(z: yauzl.ZipFile): Promise<Map<string, yauzl.Entry>> {
 
 function abrirLeitura(z: yauzl.ZipFile, e: yauzl.Entry): Promise<Readable> {
   return new Promise((res, rej) =>
-    z.openReadStream(e, (erro, fluxo) => (erro ? rej(new ErroPacote(`${e.fileName} ilegível no zip (${erro.message}).`)) : res(fluxo))),
+    z.openReadStream(e, (erro, fluxo) => (erro ? rej(new ErroPacote(`${e.fileName} ilegível no zip.`)) : res(fluxo))),
   );
 }
 
@@ -170,7 +191,7 @@ function contador(nome: string, teto: number, esperado: number | null, restante:
         yield pedaco;
       }
     } catch (e) {
-      throw e instanceof ErroPacote ? e : new ErroPacote(`${nome} ilegível no zip (${mensagem(e)}).`);
+      throw e instanceof ErroPacote || erroDeDisco(e) ? e : new ErroPacote(`${nome} ilegível no zip.`);
     }
     estado.sha256 = hash.digest('hex');
   }
@@ -249,7 +270,7 @@ async function instalarDe(z: yauzl.ZipFile, raiz: string): Promise<ResultadoInst
 
   // idProjeto passou pela regex do manifesto ([a-z0-9-]{8,64}): seguro como nome de pasta
   const final = join(raiz, m.idProjeto);
-  const jaInstalado: ResultadoInstalacao = { erro: 'ja-instalado', detalhe: `O projeto ${m.idProjeto} já está instalado.` };
+  const jaInstalado: ResultadoInstalacao = { erro: 'ja-instalado', detalhe: 'Este projeto já está instalado neste computador.', idProjeto: m.idProjeto };
   if (existsSync(final)) return jaInstalado;
 
   const provisoria = join(raiz, `${m.idProjeto}.instalando`);
@@ -277,7 +298,9 @@ async function instalarDe(z: yauzl.ZipFile, raiz: string): Promise<ResultadoInst
     try {
       criarBancoDaOrigem(provisoria);
     } catch (e) {
-      throw new ErroPacote(`A origem do pacote não cria o banco (${mensagem(e)}).`);
+      // só a origem ruim é pacote recusado; disco cheio ou sem permissão sobem como falha
+      if (erroDeDisco(e)) throw e;
+      throw new ErroPacote('A origem do pacote não cria o banco do projeto. Peça um pacote novo a quem o enviou.');
     }
 
     if (existsSync(final)) return jaInstalado;

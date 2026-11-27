@@ -49,14 +49,14 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
       if (feitos === 0) return { recusado: true, motivo: 'Nada para desfazer.', pilha: pilha() };
       feitos--;
       desfeitos++;
-      return { lote: feitos + 1, resumo: 'Mudar posição', alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha() };
+      return { lote: feitos + 1, resumo: 'Mudar posição', avisos: [], alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha() };
     },
     refazer: async (): Promise<RespostaDesfazer> => {
       contadores.refazer++;
       if (desfeitos === 0) return { recusado: true, motivo: 'Nada para refazer.', pilha: pilha() };
       desfeitos--;
       feitos++;
-      return { lote: feitos, resumo: 'Mudar posição', alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha() };
+      return { lote: feitos, resumo: 'Mudar posição', avisos: [], alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha() };
     },
   };
 }

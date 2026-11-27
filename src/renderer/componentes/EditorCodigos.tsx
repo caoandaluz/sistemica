@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { CodigoInfo } from '../../compartilhado/tipos';
 import { normalizar } from '../tabela/colunas';
 
-export const AVISO_MODO_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos';
+export const AVISO_MODO_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos.';
 
 type Props = {
   codigos: CodigoInfo[];

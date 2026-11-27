@@ -49,7 +49,7 @@ export function Configuracoes() {
           />{' '}
           Modo administrador
         </label>
-        <Info texto="Libera a edição de códigos (criar código e renomear categoria). Sem ele, o resto da revisão funciona normalmente." />
+        <Info texto="Libera a edição dos códigos dos comentários: adicionar e remover códigos, na ficha e na Tabela mestre. Sem ele, o resto da revisão funciona normalmente." />
       </div>
 
       <fieldset className="campo">

@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { Aviso } from '../componentes/Aviso';
 import { desfazer, refazer } from '../estado/app';
 import { alvoEhCampoDeTexto } from '../estado/atalhos';
 import { useLoja } from '../estado/loja';
@@ -73,7 +72,6 @@ export function Casca() {
         <BarraTopo />
         <main className="conteudo">{tela}</main>
       </div>
-      <Aviso />
     </div>
   );
 }

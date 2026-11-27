@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Alvo } from '../../../src/compartilhado/tipos';
-import { AnotacoesPendentes } from '../../../src/renderer/ficha/anotacoesPendentes';
+import { AnotacoesPendentes, ESPERA_OCIOSA_MS } from '../../../src/renderer/ficha/anotacoesPendentes';
 
 const alvo: Alvo = { video: 'L', id: 'C0001' };
 
@@ -18,23 +18,37 @@ function criar() {
 }
 
 describe('AnotacoesPendentes', () => {
-  it('grava 800 ms depois da última tecla, só a última versão', async () => {
+  it('pausas curtas na digitação não gravam: cada gravação seria um passo de desfazer', async () => {
+    const { p, chamadas } = criar();
+    for (const texto of ['a', 'ab', 'abc', 'abcd']) {
+      p.agendar(alvo, null, texto);
+      await vi.advanceTimersByTimeAsync(3000); // pausa de 3 s entre as teclas
+    }
+    expect(chamadas).toEqual([]);
+    await p.gravarAgora(alvo, null); // sair do campo grava uma vez, a última versão
+    expect(chamadas).toEqual([{ id: null, texto: 'abcd' }]);
+  });
+
+  it(`proteção contra queda: parado ${ESPERA_OCIOSA_MS / 1000} s sem tecla, grava a última versão uma vez`, async () => {
+    expect(ESPERA_OCIOSA_MS).toBeGreaterThanOrEqual(10_000);
     const { p, chamadas } = criar();
     p.agendar(alvo, null, 'a');
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(5000);
     p.agendar(alvo, null, 'ab');
-    await vi.advanceTimersByTimeAsync(700);
+    await vi.advanceTimersByTimeAsync(ESPERA_OCIOSA_MS - 100);
     expect(chamadas).toEqual([]);
-    await vi.advanceTimersByTimeAsync(150);
+    await vi.advanceTimersByTimeAsync(200);
     expect(chamadas).toEqual([{ id: null, texto: 'ab' }]);
+    await vi.advanceTimersByTimeAsync(ESPERA_OCIOSA_MS * 2);
+    expect(chamadas).toHaveLength(1);
   });
 
   it('depois de criada, a mesma caixa edita a mesma anotação', async () => {
     const { p, chamadas } = criar();
     p.agendar(alvo, null, 'um');
-    await vi.advanceTimersByTimeAsync(900);
+    await p.gravarAgora(alvo, null);
     p.agendar(alvo, null, 'um dois');
-    await vi.advanceTimersByTimeAsync(900);
+    await p.gravarAgora(alvo, null);
     expect(chamadas).toEqual([{ id: null, texto: 'um' }, { id: 10, texto: 'um dois' }]);
   });
 
@@ -43,7 +57,7 @@ describe('AnotacoesPendentes', () => {
     p.agendar(alvo, 5, 'novo texto');
     await p.descarregar();
     expect(chamadas).toEqual([{ id: 5, texto: 'novo texto' }]);
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(ESPERA_OCIOSA_MS * 2); // o relógio de proteção foi desligado
     expect(chamadas).toHaveLength(1);
   });
 
@@ -64,7 +78,8 @@ describe('AnotacoesPendentes', () => {
     });
     const p = new AnotacoesPendentes(gravar);
     p.agendar(alvo, 7, 'a');
-    await vi.advanceTimersByTimeAsync(900); // a gravação de 'a' fica em andamento
+    void p.gravarAgora(alvo, 7); // a gravação de 'a' fica em andamento
+    await vi.advanceTimersByTimeAsync(0);
     p.agendar(alvo, 7, 'ab');
     const fim = p.descarregar();
     liberar();

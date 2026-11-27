@@ -9,8 +9,14 @@ import type {
 export type ProvaBanco = { motor: 'node:sqlite'; versaoSqlite: string; pragmas: Record<string, unknown>; ok: boolean; erro?: string };
 
 export type ProjetoInstalado = { idProjeto: string; titulo: string; ultimaAbertura: string | null };
-/** `cancelado`: o diálogo foi fechado sem escolher; os outros erros vêm com `detalhe` em português (contrato 1.5). */
-export type RespostaAbrirPacote = { idProjeto: string } | { erro: 'cancelado' | 'ja-instalado' | 'invalido' | 'falha'; detalhe?: string };
+/**
+ * `cancelado`: o diálogo foi fechado sem escolher; os outros erros vêm com `detalhe` em português (contrato 1.5).
+ * `ja-instalado` traz o `idProjeto` do projeto que já está instalado, para a interface oferecer abri-lo.
+ */
+export type RespostaAbrirPacote =
+  | { idProjeto: string }
+  | { erro: 'ja-instalado'; detalhe: string; idProjeto: string }
+  | { erro: 'cancelado' | 'invalido' | 'falha'; detalhe?: string };
 export type RespostaAbrirProjeto =
   | { somenteLeitura: boolean; motivo?: string; videoDisponivel: Record<VideoId, boolean> }
   | { erro: 'banco-danificado'; backups: unknown[] };

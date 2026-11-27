@@ -10,6 +10,8 @@ export function Inicio() {
   const [projetos, setProjetos] = useState<ProjetoInstalado[] | null>(null);
   const [nome, setNome] = useState('');
   const [erro, setErro] = useState<string | null>(null);
+  /** O pacote escolhido já está instalado: a mensagem oferece abrir este projeto. */
+  const [jaInstalado, setJaInstalado] = useState<string | null>(null);
   const a = api();
 
   useEffect(() => {
@@ -19,14 +21,28 @@ export function Inicio() {
     a.projeto.listar().then(setProjetos, falha);
   }, [a]);
 
-  const abrir = async (id: string) => setErro(await abrirProjeto(id));
+  const abrir = async (id: string) => {
+    setJaInstalado(null);
+    setErro(await abrirProjeto(id));
+  };
 
   const abrirPacote = async () => {
     if (!a) return;
+    setErro(null);
+    setJaInstalado(null);
     try {
       const r = await a.projeto.abrirPacote();
       if ('erro' in r) {
-        setErro(r.erro);
+        if (r.erro === 'cancelado') return; // fechou o diálogo sem escolher: nada a dizer
+        if (r.erro === 'ja-instalado') {
+          setErro(`${r.detalhe} Use o projeto da lista ou abra-o por aqui.`);
+          setJaInstalado(r.idProjeto);
+          setProjetos(await a.projeto.listar());
+        } else if (r.erro === 'invalido') {
+          setErro(`Este pacote não pode ser instalado. ${r.detalhe ?? 'O arquivo não é um pacote do Sistemica.'}`);
+        } else {
+          setErro(r.detalhe ?? 'Não foi possível instalar o pacote. Confira o espaço livre no disco e tente de novo.');
+        }
         return;
       }
       setProjetos(await a.projeto.listar());
@@ -83,7 +99,16 @@ export function Inicio() {
           </button>
           <Info texto="O pacote é o arquivo .zip que você recebeu do pesquisador. Ele é instalado neste computador e fica na lista acima." />
         </div>
-        {erro && <p role="alert">{erro}</p>}
+        {erro && (
+          <div role="alert" data-testid="inicio-erro">
+            <p>{erro}</p>
+            {jaInstalado && (
+              <button type="button" className="botao" onClick={() => void abrir(jaInstalado)}>
+                Abrir o projeto instalado
+              </button>
+            )}
+          </div>
+        )}
       </>
     );
   }

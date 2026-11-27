@@ -68,7 +68,7 @@ describe('instalarPacote', { timeout: 60_000 }, () => {
     const antes = { arvore: arvore(raiz), sha: sha(readFileSync(banco)), mtime: statSync(banco).mtimeMs };
 
     const r = await instalarPacote(zipFicticio, raiz);
-    expect(r).toMatchObject({ erro: 'ja-instalado' });
+    expect(r).toEqual({ erro: 'ja-instalado', detalhe: 'Este projeto já está instalado neste computador.', idProjeto: idFicticio });
     expect({ arvore: arvore(raiz), sha: sha(readFileSync(banco)), mtime: statSync(banco).mtimeMs }).toEqual(antes);
   });
 
@@ -210,6 +210,8 @@ describe('instalarPacote recusa pacote malformado', { timeout: 60_000 }, () => {
 
       const r = await instalarPacote(zip, raiz);
       expect(r).toMatchObject({ erro: 'invalido', detalhe: expect.stringMatching(MOTIVO[caso]!) });
+      // o detalhe vai para a tela: português, sem mensagem do yauzl ou do Node emendada
+      expect((r as { detalhe: string }).detalhe).not.toMatch(/\b(invalid|absolute|relative|signature|unexpected|not found|error|ENOENT)\b/i);
       // nada fora da provisória, provisória apagada, nada na pasta final
       for (const p of arvore(base)) expect(['zip', 'zip/pacote.zip', 'dados', 'dados/projetos']).toContain(p);
       expect(existsSync(join(raiz, `${idFicticio}.instalando`))).toBe(false);

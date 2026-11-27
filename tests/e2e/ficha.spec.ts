@@ -3,7 +3,7 @@ import { entrarNoProjeto, lancar, pacoteFicticio } from './ajuda';
 
 // Ficha do comentário com o preload real e o pacote fictício (48 comentários elegíveis).
 
-const AVISO_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos';
+const AVISO_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos.';
 
 async function abrir(dadosApp?: string): Promise<{ app: ElectronApplication; page: Page; dadosApp: string }> {
   return lancar({ pacote: await pacoteFicticio(), ...(dadosApp ? { dadosApp } : {}) });
@@ -131,7 +131,7 @@ test('Ficha: anotação digitada e janela fechada logo em seguida: ao reabrir, a
   await abrirFicha(page, 'Muy clara la explicación');
 
   await page.getByLabel('Nova anotação').fill('Anotação feita pouco antes de fechar');
-  await app.close(); // sem esperar os 800 ms: a descarga ao fechar grava
+  await app.close(); // sem sair do campo: a descarga ao fechar grava
 
   ({ app, page } = await abrir(dadosApp));
   await entrarNaTabela(page);
@@ -191,21 +191,31 @@ test('Ficha: sem o modo administrador o código não se edita; com ele, remover,
   await app.close();
 });
 
-test('Ficha: a anotação grava sozinha depois da pausa e vira item da lista ao sair do campo', async () => {
+test('Ficha: pausas na digitação não gravam; ao sair do campo a anotação vira um lote só (um passo de desfazer)', async () => {
   const { app, page } = await abrir();
   await entrarNaTabela(page);
   await abrirFicha(page, 'Muy clara la explicación');
+  const pilha = () => page.evaluate(() => window.sistemica.pilha.obter());
+  const antes = await pilha();
 
   const caixa = page.getByLabel('Nova anotação');
   await caixa.fill('primeira parte');
-  await expect(page.getByTestId('salvo')).toContainText('Salvo às'); // gravou sem sair do campo
+  await page.waitForTimeout(1500); // pausa maior que a antiga espera de 800 ms, que gravava um lote a cada pausa
   await caixa.press('End');
   await caixa.pressSequentially(' e segunda parte');
+  await page.waitForTimeout(1500);
+  expect(await pilha()).toEqual(antes); // nada gravado enquanto digita
   await expect(page.getByTestId('anotacao')).toHaveCount(0); // enquanto digita, a anotação fica na caixa
   await page.getByTestId('quadro-anotacoes').getByRole('heading', { name: 'Anotações' }).click(); // sai do campo
   await expect(caixa).toHaveValue('');
   await expect(page.getByTestId('anotacao')).toHaveCount(1);
   await expect(page.getByTestId('anotacao')).toContainText('primeira parte e segunda parte');
+  await expect.poll(pilha).toMatchObject({ desfazer: 'Anotar' });
+
+  // um Desfazer tira a anotação inteira: as pausas não viraram passos
+  await faixa(page).getByRole('button', { name: 'Desfazer', exact: true }).click();
+  await expect(page.getByTestId('anotacao')).toHaveCount(0);
+  await expect.poll(pilha).toMatchObject({ desfazer: antes && 'desfazer' in antes ? antes.desfazer : null });
 
   await app.close();
 });

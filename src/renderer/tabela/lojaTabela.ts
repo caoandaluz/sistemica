@@ -162,6 +162,11 @@ export async function carregarTabela(chave: string): Promise<void> {
   }
   try {
     const [linhas, livro] = await Promise.all([a.tabela.obter(), a.livro?.obter() ?? Promise.resolve([] as CodigoInfo[])]);
+    // sem projeto aberto no principal: falha, sem guardar a resposta como linhas nem marcar a chave como carregada
+    if (!Array.isArray(linhas) || !Array.isArray(livro)) {
+      lojaTabela.definir({ falhou: true, carregado: true });
+      return;
+    }
     lojaTabela.definir({ linhas, codigos: new Map(livro.map((c) => [c.id, c])), carregado: true, falhou: false, cargaDe: chave });
     atualizarVista();
   } catch {

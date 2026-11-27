@@ -7,11 +7,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { AlvoZ, EntradaLoteZ } from '../compartilhado/operacoes';
-import type { Recusa, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto } from '../compartilhado/tipos';
+import type { Preferencias, Recusa, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto } from '../compartilhado/tipos';
 import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela } from './db/consultas';
 import { aplicarLote, ErroOperacao, ErroPermissao, type Contexto } from './db/motor';
 import { conferirReconstrucao } from './db/reconstruir';
-import { gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
+import { ErroPreferencia, gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
 import { instalarPacote } from './projeto/pacote';
 import { abrirProjeto, fecharProjeto, listarProjetos, type ProjetoAberto } from './projeto/projetos';
 import { provaBanco } from './prova';
@@ -31,6 +31,7 @@ export type OpcoesIpc = {
 };
 
 export const MENSAGEM_GENERICA = 'Não foi possível concluir a ação.';
+export const MENSAGEM_SEM_NOME = 'Informe seu nome em Configurações.';
 const SEM_PROJETO: SemProjeto = { erro: 'sem-projeto' };
 const PRAZO_DESCARGA_MS = 3000;
 
@@ -131,9 +132,15 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       if (!p) return SEM_PROJETO;
       const recusa = (motivo: string): Recusa => ({ recusado: true, motivo, pilha: p.pilha.estado(p.banco) });
       if (p.somenteLeitura) return recusa(p.motivo ? `Este projeto está aberto só para leitura: ${p.motivo}` : 'Este projeto está aberto só para leitura.');
-      const prefs = lerPreferencias(o.arquivoPreferencias);
+      let prefs: Preferencias;
+      try {
+        prefs = lerPreferencias(o.arquivoPreferencias);
+      } catch (e) {
+        registrar(nome, e); // arquivo de preferências preso: recusa sem trocar as preferências pelo padrão
+        return recusa(MENSAGEM_GENERICA);
+      }
       const autor = prefs.nome.trim();
-      if (!autor) return recusa('Informe seu nome em Configurações');
+      if (!autor) return recusa(MENSAGEM_SEM_NOME);
       const ctx: Contexto = { autor, agora: () => new Date().toISOString(), admin: prefs.modoAdministrador };
       try {
         return fn(p, ctx, entrada);
@@ -155,8 +162,9 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     try {
       mudarPreferencia(o.arquivoPreferencias, chave, valor);
     } catch (e) {
-      // valor fora do esquema: a mensagem só tem o nome da preferência
-      throw new ErroOperacao(e instanceof Error ? e.message : 'Valor inválido.');
+      // valor fora do esquema: a mensagem só tem o nome da preferência; erro de disco vira a mensagem genérica
+      if (e instanceof ErroPreferencia) throw new ErroOperacao(e.message);
+      throw e;
     }
   });
 

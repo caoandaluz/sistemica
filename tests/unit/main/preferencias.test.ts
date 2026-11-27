@@ -1,9 +1,9 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import type { Preferencias } from '../../../src/compartilhado/tipos';
-import { gravarPreferencias, lerPreferencias, mudarPreferencia } from '../../../src/main/preferencias';
+import { ErroPreferencia, gravarPreferencias, lerPreferencias, mudarPreferencia } from '../../../src/main/preferencias';
 
 const base = mkdtempSync(join(tmpdir(), 'sis-prefs-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -62,13 +62,44 @@ test('arquivo corrompido vira padrão e é guardado como .invalido', () => {
   expect(existsSync(arq)).toBe(false);
 });
 
-test('JSON legível mas fora do esquema também vira padrão e .invalido (substitui o .invalido anterior)', () => {
+test('JSON legível mas fora do esquema também vira padrão; um .invalido anterior nunca é substituído', () => {
   const arq = novoArquivo();
   gravarPreferencias(arq, PADRAO);
   writeFileSync(`${arq}.invalido`, 'antigo');
   writeFileSync(arq, JSON.stringify({ ...PADRAO, formato: 2 }));
   expect(lerPreferencias(arq)).toEqual(PADRAO);
-  expect(JSON.parse(readFileSync(`${arq}.invalido`, 'utf8')).formato).toBe(2);
+  expect(readFileSync(`${arq}.invalido`, 'utf8')).toBe('antigo');
+  const novos = readdirSync(join(arq, '..')).filter((f) => f.startsWith('preferencias.json.invalido-'));
+  expect(novos).toHaveLength(1);
+  expect(JSON.parse(readFileSync(join(arq, '..', novos[0]!), 'utf8')).formato).toBe(2);
+  // um terceiro arquivo ruim no mesmo instante também ganha nome próprio
+  writeFileSync(arq, '{');
+  lerPreferencias(arq);
+  expect(readdirSync(join(arq, '..')).filter((f) => f.startsWith('preferencias.json.invalido'))).toHaveLength(3);
+});
+
+test('erro de leitura que não é "não existe" sobe e não troca o arquivo pelo padrão', () => {
+  const arq = novoArquivo();
+  mkdirSync(arq, { recursive: true }); // ler uma pasta dá EISDIR: um erro de disco, não um arquivo ilegível
+  expect(() => lerPreferencias(arq)).toThrow();
+  expect(() => mudarPreferencia(arq, 'nome', 'Rafael')).toThrow();
+  expect(statSync(arq).isDirectory()).toBe(true);
+  expect(readdirSync(join(arq, '..'))).toEqual(['preferencias.json']);
+});
+
+test('mudarPreferencia: valor fora do esquema é ErroPreferencia; erro de disco não é', () => {
+  const arq = novoArquivo();
+  expect(() => mudarPreferencia(arq, 'tema', 'roxo')).toThrow(ErroPreferencia);
+  const pasta = novoArquivo();
+  mkdirSync(pasta, { recursive: true });
+  let erro: unknown;
+  try {
+    mudarPreferencia(pasta, 'tema', 'escuro');
+  } catch (e) {
+    erro = e;
+  }
+  expect(erro).toBeInstanceOf(Error);
+  expect(erro).not.toBeInstanceOf(ErroPreferencia);
 });
 
 test('mudarPreferencia grava e devolve o novo estado', () => {

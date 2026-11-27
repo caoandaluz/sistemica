@@ -69,6 +69,21 @@ describe('lojaTabela', () => {
     expect(lojaTabela.obter().falhou).toBe(true);
   });
 
+  it('principal sem projeto aberto ({ erro: "sem-projeto" }): falha, sem guardar a resposta como linhas nem dar a chave por carregada', async () => {
+    const a = criarApiSimulada();
+    a.tabela!.obter = async () => ({ erro: 'sem-projeto' });
+    definirApi(a);
+    await carregarTabela('p:0');
+    const s = lojaTabela.obter();
+    expect(s.falhou).toBe(true);
+    expect(s.linhas).toEqual([]);
+    expect(s.cargaDe).not.toBe('p:0');
+    // a próxima tentativa com o projeto aberto carrega
+    definirApi(criarApiSimulada());
+    await carregarTabela('p:0');
+    expect(lojaTabela.obter().linhas).toHaveLength(48);
+  });
+
   it('mudarFiltro e mudarOrdem refazem a vista na hora', () => {
     lojaTabela.definir({
       linhas: [linha({ id: 'a', estado: 'analisar', curtidas: 1 }), linha({ id: 'b', estado: 'confiavel', curtidas: 9 }), linha({ id: 'c', estado: 'analisar', curtidas: 5 })],

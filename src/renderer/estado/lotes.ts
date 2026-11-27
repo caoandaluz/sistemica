@@ -1,34 +1,33 @@
 // Caminho único de mudança de dado da interface: tabela e ficha mandam suas ações por aqui. Um lote = uma ação do
-// usuário = um passo de desfazer. A trava (`tentarTrava`) é a mesma de desfazer e refazer: um de cada vez.
+// usuário = um passo de desfazer. A trava (`aguardarTrava`) é a mesma de desfazer e refazer: um de cada vez.
 import type { Operacao } from '../../compartilhado/operacoes';
 import { api } from '../api';
-import { avisarAlvosMudados, lojaApp, mostrarAviso, tentarTrava } from './app';
+import { acompanhar, aguardarTrava, avisarAlvosMudados, AVISO_AGUARDE, ESPERA_ACAO_MS, lojaApp, mostrarAviso } from './app';
+
+export { aguardarTrava } from './app';
 
 export type ResultadoDoLote = 'gravou' | 'nada' | 'falhou';
 
 type Opcoes = {
-  /** Espera até esta quantidade de ms por uma trava ocupada (gravação em segundo plano, como a descarga ao fechar). Sem isso, trava ocupada recusa com aviso. */
+  /**
+   * Espera até esta quantidade de ms por uma trava ocupada (gravação em segundo plano, como a descarga ao fechar). Sem
+   * isso, espera `ESPERA_ACAO_MS` (a gravação ao sair de um campo, logo antes do clique) e então recusa com aviso.
+   */
   aguardar?: number;
   /** Sem aviso de "nada mudou" (gravação em segundo plano). */
   silencioso?: boolean;
 };
 
-/** Pega a trava, esperando até `ms` (o principal dá 3 s ao fechar a janela). `null` se não deu tempo. */
-export async function aguardarTrava(ms: number): Promise<(() => void) | null> {
-  const limite = Date.now() + ms;
-  for (;;) {
-    const soltar = tentarTrava();
-    if (soltar) return soltar;
-    if (Date.now() >= limite) return null;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-}
-
 /**
  * Manda as operações como um lote só; atualiza a pilha, relê as linhas mudadas (quem guarda linhas se registra em
- * `aoMudarAlvos`) e traduz recusa e falha em aviso. A trava sempre solta.
+ * `aoMudarAlvos`) e traduz recusa e falha em aviso. A trava sempre solta. A descarga ao fechar espera os lotes em
+ * andamento (`aguardarAcoes`), inclusive os que ainda esperam a trava.
  */
-export async function aplicarLoteDetalhado(descricao: string, operacoes: Operacao[], opcoes: Opcoes = {}): Promise<ResultadoDoLote> {
+export function aplicarLoteDetalhado(descricao: string, operacoes: Operacao[], opcoes: Opcoes = {}): Promise<ResultadoDoLote> {
+  return acompanhar(aplicar(descricao, operacoes, opcoes));
+}
+
+async function aplicar(descricao: string, operacoes: Operacao[], opcoes: Opcoes): Promise<ResultadoDoLote> {
   const a = api();
   if (!a?.lote) {
     mostrarAviso({ texto: 'Sem ligação com o programa.' });
@@ -38,9 +37,10 @@ export async function aplicarLoteDetalhado(descricao: string, operacoes: Operaca
     if (!opcoes.silencioso) mostrarAviso({ texto: 'Nada para mudar.' });
     return 'nada';
   }
-  const soltar = opcoes.aguardar !== undefined ? await aguardarTrava(opcoes.aguardar) : tentarTrava();
+  // a primeira tentativa é síncrona: quem chama primeiro pega a trava primeiro
+  const soltar = await aguardarTrava(opcoes.aguardar ?? ESPERA_ACAO_MS);
   if (!soltar) {
-    mostrarAviso({ texto: 'Aguarde a ação anterior terminar e tente de novo.' });
+    mostrarAviso({ texto: AVISO_AGUARDE });
     return 'falhou';
   }
   try {

@@ -1,6 +1,7 @@
 // Preferências do aplicativo (contrato 2.4), fora do banco: `<userData>/preferencias.json`, validadas por zod,
-// gravadas por arquivo provisório + rename. Arquivo ilegível vira o padrão e o original fica como `.invalido`.
-import { closeSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
+// gravadas por arquivo provisório + rename. Arquivo ilegível (JSON quebrado ou fora do esquema) vira o padrão e o
+// original fica como `.invalido` (ou `.invalido-<data>`, se já houver um). Erro de leitura do disco não é ilegível: sobe.
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { ColunaId, FiltroTabela, Preferencias } from '../compartilhado/tipos';
@@ -38,22 +39,50 @@ function padrao(): Preferencias {
   return { formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {} };
 }
 
+/** Nome livre para guardar o arquivo ilegível: `.invalido`, ou com data e hora se já houver um (nunca substitui). */
+function nomeDoInvalido(arquivo: string): string {
+  const simples = `${arquivo}.invalido`;
+  if (!existsSync(simples)) return simples;
+  const carimbo = new Date().toISOString().replace(/[:.]/g, '-');
+  for (let n = 0; ; n++) {
+    const nome = `${arquivo}.invalido-${carimbo}${n === 0 ? '' : `-${n}`}`;
+    if (!existsSync(nome)) return nome;
+  }
+}
+
 function guardarInvalido(arquivo: string): void {
   try {
-    renameSync(arquivo, `${arquivo}.invalido`); // substitui um `.invalido` anterior
+    renameSync(arquivo, nomeDoInvalido(arquivo));
   } catch {
     /* nem renomear deu: segue com o padrão, a próxima gravação substitui o arquivo */
   }
 }
 
-export function lerPreferencias(arquivo: string): Preferencias {
-  let texto: string;
-  try {
-    texto = readFileSync(arquivo, 'utf8');
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') guardarInvalido(arquivo);
-    return padrao();
+/** Espera curta sem devolver o controle (o principal lê as preferências de forma síncrona). */
+function pausa(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Texto do arquivo, ou `null` se ele não existe. Outro erro de leitura (arquivo preso por antivírus ou sincronizador)
+ * tenta mais uma vez e então sobe: não é arquivo ilegível, e trocá-lo pelo padrão perderia nome, modo e filtros.
+ */
+function lerTexto(arquivo: string): string | null {
+  for (let tentativa = 0; ; tentativa++) {
+    try {
+      return readFileSync(arquivo, 'utf8');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      if (tentativa >= 1) throw e;
+      pausa(50);
+    }
   }
+}
+
+/** Arquivo ausente vira o padrão; JSON quebrado ou fora do esquema vira o padrão e o original fica guardado. */
+export function lerPreferencias(arquivo: string): Preferencias {
+  const texto = lerTexto(arquivo);
+  if (texto === null) return padrao();
   let dados: unknown;
   try {
     dados = JSON.parse(texto.replace(/^﻿/, ''));
@@ -85,12 +114,18 @@ export function gravarPreferencias(arquivo: string, p: Preferencias): void {
   sincronizarPasta(dirname(arquivo));
 }
 
-/** Muda uma preferência, validando o valor; valor fora do esquema é recusado (exceção) e nada é gravado. */
+/** Preferência desconhecida ou valor fora do esquema (a mensagem só tem o nome da preferência). */
+export class ErroPreferencia extends Error {}
+
+/**
+ * Muda uma preferência, validando o valor; valor fora do esquema é recusado (`ErroPreferencia`) e nada é gravado.
+ * Erro de disco sobe como está.
+ */
 export function mudarPreferencia(arquivo: string, chave: keyof Preferencias, valor: unknown): Preferencias {
   const atual = lerPreferencias(arquivo);
-  if (!Object.hasOwn(atual, chave)) throw new Error(`Preferência desconhecida: ${String(chave)}.`);
+  if (!Object.hasOwn(atual, chave)) throw new ErroPreferencia(`Preferência desconhecida: ${String(chave)}.`);
   const r = PreferenciasZ.safeParse({ ...atual, [chave]: valor });
-  if (!r.success) throw new Error(`Valor inválido para ${String(chave)}.`);
+  if (!r.success) throw new ErroPreferencia(`Valor inválido para ${String(chave)}.`);
   gravarPreferencias(arquivo, r.data);
   return r.data;
 }

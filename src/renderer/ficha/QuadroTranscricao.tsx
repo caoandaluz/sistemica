@@ -37,6 +37,8 @@ const Linha = memo(function Linha({ seg, atual, aoClicar }: { seg: Segmento; atu
 
 type Props = {
   segmentos: Segmento[] | null;
+  /** A leitura da transcrição falhou (diferente de o vídeo não ter transcrição). */
+  falhou?: boolean;
   /** Vídeo do quadro ao lado; ausente quando o vídeo não está disponível. */
   videoRef: RefObject<HTMLVideoElement | null>;
   videoDisponivel: boolean;
@@ -49,7 +51,7 @@ type Props = {
  * `seeking`, `seeked`); clicar num segmento leva o vídeo ao início dele, sem dar play. Rolar a transcrição suspende o
  * seguimento (E3) e mostra "voltar a seguir". Montada com `key` do comentário: cada ficha começa seguindo.
  */
-export function QuadroTranscricao({ segmentos, videoRef, videoDisponivel, tempoInicial }: Props) {
+export function QuadroTranscricao({ segmentos, falhou = false, videoRef, videoDisponivel, tempoInicial }: Props) {
   const segs = segmentos ?? [];
   const [atual, setAtual] = useState<number | null>(() => segmentoNoInstante(segs, tempoInicial));
   const [seguindo, setSeguindo] = useState(true);
@@ -128,6 +130,10 @@ export function QuadroTranscricao({ segmentos, videoRef, videoDisponivel, tempoI
       </header>
       {segmentos === null ? (
         <p className="suave">Carregando a transcrição…</p>
+      ) : falhou ? (
+        <p role="alert" data-testid="transcricao-falhou">
+          Não foi possível ler a transcrição deste vídeo.
+        </p>
       ) : segmentos.length === 0 ? (
         <p className="suave">Este vídeo não tem transcrição no projeto.</p>
       ) : (

@@ -20,7 +20,7 @@ export class ErroOperacao extends Error {
   override name = 'ErroOperacao';
 }
 
-export const MENSAGEM_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos';
+export const MENSAGEM_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos.';
 const PRIMEIRO_ID_NOVO = 1_000_000;
 
 const exigeAdmin = (op: Operacao) => op.tipo.startsWith('codigo.') || op.tipo === 'categoria.renomear';

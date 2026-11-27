@@ -152,7 +152,7 @@ test('sem modo administrador, códigos ficam só para leitura com o aviso', asyn
     await celula(page, 0, 'codigos').click();
     const editor = page.getByRole('dialog', { name: 'Editar Códigos' });
     await expect(editor).toBeVisible();
-    await expect(editor.getByText('Ligue o modo administrador em Configurações para editar códigos')).toBeVisible();
+    await expect(editor.getByText('Ligue o modo administrador em Configurações para editar códigos.')).toBeVisible();
     const caixas = editor.locator('input[type=checkbox]');
     expect(await caixas.count()).toBeGreaterThan(0);
     for (let i = 0; i < (await caixas.count()); i++) await expect(caixas.nth(i)).toBeDisabled();
@@ -229,7 +229,7 @@ test('seleção de 3 linhas, mudar estado: um lote, um passo de desfazer', async
 
     // sem modo administrador, o painel avisa e não deixa mexer em códigos
     await page.getByTestId('menu-acoes').click();
-    await expect(page.getByRole('dialog', { name: 'Ações nos selecionados' }).getByText('Ligue o modo administrador em Configurações para editar códigos')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Ações nos selecionados' }).getByText('Ligue o modo administrador em Configurações para editar códigos.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Adicionar código' })).toBeDisabled();
   } finally {
     await app.close();

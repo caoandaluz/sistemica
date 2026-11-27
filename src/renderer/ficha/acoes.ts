@@ -44,16 +44,5 @@ async function gravarAnotacao(alvo: Alvo, anotacaoId: number | null, texto: stri
   return criada?.anotacaoId ?? null;
 }
 
-/** Uma só para o app: sobrevive à troca de comentário e de tela, e é o que o fechar da janela descarrega. */
+/** Uma só para o app: sobrevive à troca de comentário e de tela, e é o que o fechar da janela descarrega (casca/descargaAoFechar). */
 export const anotacoes = new AnotacoesPendentes(gravarAnotacao);
-
-let descargaRegistrada = false;
-
-/** Registra uma vez a descarga ao fechar (o principal espera até 3 s). */
-export function registrarDescargaAoFechar(): void {
-  if (descargaRegistrada) return;
-  const a = apiReal();
-  if (typeof a?.aoAntesDeFechar !== 'function') return;
-  descargaRegistrada = true;
-  a.aoAntesDeFechar(() => anotacoes.descarregar());
-}

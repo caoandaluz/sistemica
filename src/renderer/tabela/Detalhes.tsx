@@ -27,7 +27,7 @@ export function Detalhes({ linha, codigos, aoFechar }: Props) {
     const obter = api()?.comentario?.obter;
     if (obter) {
       obter({ video: linha.video, id: linha.id }).then(
-        (f) => vivo && setFicha(f),
+        (f) => vivo && !('erro' in f) && setFicha(f),
         () => undefined, // sem ficha, o painel mostra só o que a tabela já tem
       );
     }
