@@ -84,10 +84,10 @@ test('etapa 1 de ponta a ponta: nome, Abrir pacote, filtrar, editar, desfazer e 
 
     // desfazer volta o código (o último lote) e deixa o estado; refazer devolve o código
     await page.getByTestId('grade').focus();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => literais(await linhaDe(page, alvo))).toEqual(literais(original));
     expect((await linhaDe(page, alvo)).estado).toBe('confiavel');
-    await page.keyboard.press('Control+y');
+    await page.keyboard.press('ControlOrMeta+y');
     await expect.poll(async () => literais(await linhaDe(page, alvo))).toEqual(codigosDepois);
     await expect(celula(page, 0, 'codigos')).toContainText(nomeCodigo);
     expect(await conferir(page)).toEqual(IGUAL);

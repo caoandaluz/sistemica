@@ -45,11 +45,11 @@ test('primeira abertura pede o nome; Abrir pacote instala e abre; abas e ícones
     const campo = page.getByLabel('Seu nome');
     await campo.click();
     await campo.press('End');
-    await campo.press('Control+z');
+    await campo.press('ControlOrMeta+z');
     await page.waitForTimeout(300);
     expect((await chamadas(app)).desfazer ?? 0).toBe(0);
     await page.getByRole('heading', { name: 'Configurações' }).click();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await chamadas(app)).desfazer ?? 0).toBe(1);
 
     // Voltar das Configurações volta para a aba

@@ -114,14 +114,14 @@ test('Ctrl+Z no campo desfaz o texto; fora do campo desfaz o lote', async () => 
     // dentro do campo: o Ctrl+Z é do próprio campo e não chama o desfazer do programa
     await celula(page, 1, 'comentarioRapido').click();
     await page.keyboard.type('xyz');
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(page.getByTestId('editor-texto')).toHaveValue('');
     expect(await n(app, 'desfazer')).toBe(0);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('editor-texto')).toHaveCount(0);
 
     // fora do campo (foco na grade): desfaz o lote e a linha volta
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(celula(page, 0, 'comentarioRapido')).toHaveText('');
     expect(await n(app, 'desfazer')).toBe(1);
   } finally {
@@ -136,9 +136,9 @@ test('Ctrl+Y refaz', async () => {
     await page.keyboard.type('abc');
     await page.keyboard.press('Enter');
     await expect(celula(page, 0, 'comentarioRapido')).toHaveText('abc');
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(celula(page, 0, 'comentarioRapido')).toHaveText('');
-    await page.keyboard.press('Control+y');
+    await page.keyboard.press('ControlOrMeta+y');
     await expect(celula(page, 0, 'comentarioRapido')).toHaveText('abc');
     expect(await n(app, 'refazer')).toBe(1);
   } finally {
@@ -194,7 +194,7 @@ test('com o modo, marcar um código cria a etiqueta e reconstruir.conferir conti
     expect(await page.evaluate(() => window.sistemica.reconstruir.conferir())).toEqual({ igual: true, diferencas: [] });
 
     // um passo de desfazer volta ao que era
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(literais).toEqual(antes);
     expect(await page.evaluate(() => window.sistemica.reconstruir.conferir())).toEqual({ igual: true, diferencas: [] });
   } finally {
@@ -223,7 +223,7 @@ test('seleção de 3 linhas, mudar estado: um lote, um passo de desfazer', async
 
     // um Ctrl+Z desfaz as três
     await page.getByTestId('grade').focus();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     for (let i = 0; i < 3; i++) await expect(celula(page, i, 'estado')).toHaveText('Não revisado');
     expect(await n(app, 'desfazer')).toBe(1);
 
@@ -240,7 +240,7 @@ test('contador mostra os selecionados escondidos por filtro, e as ações só al
   const { app, page } = await abrir();
   try {
     await linha(page, 0).getByRole('checkbox').click();
-    await linha(page, 1).getByRole('checkbox').click({ modifiers: ['Control'] });
+    await linha(page, 1).getByRole('checkbox').click({ modifiers: ['ControlOrMeta'] });
     const id0 = (await alvoDaLinha(page, 0)).id;
     // filtro que deixa só a primeira linha marcada: texto do ID
     await page.getByTestId('menu-condicao').click();
@@ -298,7 +298,7 @@ test('localizar e substituir em comentário rápido: um lote; desfazer volta tud
 
     // um desfazer volta os dois comentários
     await page.getByTestId('grade').focus();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(celula(page, 0, 'comentarioRapido')).toHaveText('falta Europa e Europa');
     await expect(celula(page, 1, 'comentarioRapido')).toHaveText('Europa');
     expect(await n(app, 'desfazer')).toBe(1);
