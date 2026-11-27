@@ -32,7 +32,7 @@
 | Testes de ponta a ponta | 41 passaram em duas rodadas completas seguidas (3 pulados, os de dados reais) |
 | Processo morto no meio de um lote de 500 operações | o lote ficou inteiro ou ausente, conforme o instante da morte; `integrity_check` ok e reconstrução igual em todas as rodadas |
 | Paridade das consultas com o `mestre.csv` | regras iguais nas 4.335 linhas |
-| CI nos três alvos | (preenchido após a execução) |
+| CI nos três alvos | todos os jobs verdes na execução [45942545811](https://github.com/caoandaluz/sistemica/actions/runs/45942545811): verificação, Windows (instalar, usar, desinstalar e reinstalar), Mac Apple Silicon e Mac Intel; instaladores de 107, 112 e 119 MiB |
 
 Tempos medidos com o pacote real neste computador (Windows, disco D: lento):
 
@@ -53,6 +53,7 @@ As duas falhas de tempo apareceram nas primeiras rodadas depois de instalar o pa
 - "Exportar esta vista", "Ver no livro de códigos" e "Criar ponto de salvamento" aparecem desligados, com o aviso da etapa em que chegam.
 - Ao abrir, o programa ainda não confere o SHA-256 da origem, a trava de pasta, a pasta de nuvem nem o tamanho e a data dos vídeos instalados (Etapa 2). Por isso o modo "somente leitura" nunca é ligado nesta etapa.
 - Abrir um segundo projeto mantém a seleção e os filtros do anterior. Com um projeto só, como agora, não aparece.
+- Reabrir o programa poucos segundos depois de ele ter sido fechado à força (pelo Gerenciador de Tarefas, por exemplo) pode mostrar "O banco deste projeto está danificado". O banco não está danificado: o Windows ainda não terminou de encerrar o processo anterior, que segura o arquivo. Basta esperar alguns segundos e abrir de novo; a mensagem certa para esse caso entra na Etapa 2.
 - Se uma gravação ficar presa por mais de 2 s no exato momento de fechar a janela, o programa fecha no prazo de 3 s e pode perder a última anotação digitada.
 - Um erro de leitura permanente do arquivo de preferências (sem permissão, por exemplo) recusa as ações até alguém apagar o arquivo. A escolha protege as preferências de um erro passageiro do disco.
 
