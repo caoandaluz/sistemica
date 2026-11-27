@@ -8,7 +8,8 @@ export type RespostaDesfazer = Awaited<ReturnType<ApiSistemica['desfazer']>>;
  * fonte única): um campo que o principal devolve (`detalhe`, `{ erro: 'sem-projeto' }`) não some por um tipo copiado.
  */
 export type ApiCasca = Pick<ApiSistemica, 'preferencias' | 'pilha' | 'desfazer' | 'refazer'> & {
-  projeto: Pick<ApiSistemica['projeto'], 'abrirPacote' | 'listar' | 'abrir'>;
+  /** `embutido` só existe no preload real (o instalador "com projeto"); sem ele, o Início não espera nada. */
+  projeto: Pick<ApiSistemica['projeto'], 'abrirPacote' | 'listar' | 'abrir'> & Partial<Pick<ApiSistemica['projeto'], 'embutido'>>;
   /** Tabela mestre (Tarefa 7): o principal real traz os três; a tela se vira sem eles. */
   tabela?: Pick<ApiSistemica['tabela'], 'obter'> & Partial<Pick<ApiSistemica['tabela'], 'linhas'>>;
   livro?: ApiSistemica['livro'];

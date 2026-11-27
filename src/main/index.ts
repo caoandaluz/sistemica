@@ -4,6 +4,7 @@ import { limparSobrasDeReconstrucao } from './db/reconstruir';
 import { executarFumaca, ID_VIDEO_FUMACA, lerOpcoesFumaca, prepararFumaca } from './fumaca';
 import { chamadas, registrarCanais, remetenteValido, type Canais } from './ipc';
 import { fluxosAbertos, registrarMidia } from './midia-registro';
+import { prepararEmbutido } from './projeto/embutido';
 import { dadosAppDeTeste, raizProjetos } from './projeto/raiz';
 import { faixasServidas, ligarRegistroDeFaixas, tratarPedido } from './protocolo';
 import { aplicarSeguranca, bloquearNavegacao, canceladas, opcoesJanela } from './seguranca';
@@ -57,6 +58,16 @@ if (FUMACA) prepararFumaca(FUMACA);
 const VIDEO_PROVA = FUMACA ? ID_VIDEO_FUMACA : TESTE && /^[A-Za-z0-9_-]{1,32}$/.test(process.env.SISTEMICA_VIDEO ?? '') ? process.env.SISTEMICA_VIDEO : undefined;
 
 /**
+ * Pasta do pacote embutido: `<resources>/projeto` no instalador; fora dele, só o gancho de teste
+ * `SISTEMICA_PROJETO_EMBUTIDO` (contrato 4.1). A fumaça nunca instala projeto.
+ */
+function pastaDoEmbutido(): string | undefined {
+  if (FUMACA) return undefined;
+  if (app.isPackaged) return join(process.resourcesPath, 'projeto');
+  return TESTE && process.env.SISTEMICA_PROJETO_EMBUTIDO ? resolve(process.env.SISTEMICA_PROJETO_EMBUTIDO) : undefined;
+}
+
+/**
  * Descarga ao fechar (contrato 4): a primeira tentativa de fechar é adiada; a interface grava o que estiver em
  * edição (`app.antesDeFechar`, até 3 s), o projeto fecha e só então a janela fecha de verdade.
  */
@@ -101,16 +112,30 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.protocol.handle('sistemica', tratarPedido);
     // uma queda no meio de "reconstruir" deixa uma cópia do corpus na pasta temporária
     limparSobrasDeReconstrucao();
+    const raiz = raizProjetos({ dadosAppTeste: DADOS_TESTE, appData: app.getPath('appData') });
+    // instalador "com projeto": o pacote embutido é instalado na partida, pelo mesmo caminho de "Abrir pacote", logo
+    // depois que a janela aparece (com "Preparando o projeto da pesquisa…"); se ela não aparecer, em 10 s do mesmo jeito
+    let janelaVisivel: () => void = () => undefined;
+    const aposJanela = new Promise<void>((res) => {
+      janelaVisivel = res;
+      setTimeout(res, 10_000);
+    });
+    const embutido = prepararEmbutido(
+      { pasta: pastaDoEmbutido(), raiz, arquivoRegistro: join(app.getPath('userData'), 'projeto-embutido.json'), apagarDepois: app.isPackaged },
+      aposJanela,
+    );
     const canais = registrarCanais({
       janela: () => janela,
       origemDev: ORIGEM_DEV,
-      raiz: raizProjetos({ dadosAppTeste: DADOS_TESTE, appData: app.getPath('appData') }),
+      raiz,
+      embutido,
       arquivoPreferencias: join(app.getPath('userData'), 'preferencias.json'),
       pacoteDeTeste: TESTE && process.env.SISTEMICA_PACOTE ? resolve(process.env.SISTEMICA_PACOTE) : undefined,
       contarChamadas: TESTE,
     });
     app.on('will-quit', () => canais.fecharProjetoAtual());
     janela = criarJanela(canais);
+    janela.once('show', () => setTimeout(janelaVisivel, 300)); // um instante para a primeira tela ser desenhada
     janela.on('closed', () => (janela = null));
     if (FUMACA) void executarFumaca(janela, FUMACA);
   });

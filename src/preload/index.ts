@@ -20,6 +20,7 @@ const api: ApiSistemica = {
   preferencias: { obter: chamar('preferencias.obter'), mudar: chamar('preferencias.mudar') },
   projeto: {
     abrirPacote: chamar('projeto.abrirPacote'),
+    embutido: chamar('projeto.embutido'),
     listar: chamar('projeto.listar'),
     abrir: chamar('projeto.abrir'),
     mostrarPasta: chamar('projeto.mostrarPasta'),

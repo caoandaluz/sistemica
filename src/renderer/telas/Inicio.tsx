@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import type { EstadoEmbutido } from '../../compartilhado/tipos';
 import { api, type ProjetoInstalado } from '../api';
 import { Info } from '../componentes/Info';
 import { Credito } from '../componentes/Credito';
@@ -12,13 +13,48 @@ export function Inicio() {
   const [erro, setErro] = useState<string | null>(null);
   /** O pacote escolhido já está instalado: a mensagem oferece abrir este projeto. */
   const [jaInstalado, setJaInstalado] = useState<string | null>(null);
+  /**
+   * O projeto da pesquisa que veio com o instalador está sendo instalado (na partida do programa); `null` enquanto o
+   * principal não respondeu: a lista vazia só aparece como vazia quando se sabe que nada está sendo preparado.
+   */
+  const [preparando, setPreparando] = useState<boolean | null>(null);
   const a = api();
 
   useEffect(() => {
     if (!a) return;
-    const falha = () => setErro('Não foi possível carregar os dados. Feche e abra o Sistemica de novo.');
+    let vivo = true;
+    const falha = () => vivo && setErro('Não foi possível carregar os dados. Feche e abra o Sistemica de novo.');
     carregarPreferencias().catch(falha);
-    a.projeto.listar().then(setProjetos, falha);
+    a.projeto.listar().then((l) => vivo && setProjetos(l), falha);
+    const embutido = a.projeto.embutido;
+    if (!embutido) {
+      setPreparando(false);
+      return () => void (vivo = false);
+    }
+    const tratar = (e: EstadoEmbutido) => {
+      if (!vivo) return;
+      setPreparando(e.estado === 'instalando');
+      if (e.estado === 'erro') setErro(e.detalhe);
+    };
+    void embutido()
+      .then(async (e) => {
+        let fim = e;
+        if (e.estado === 'instalando') {
+          tratar(e);
+          fim = await embutido({ esperar: true });
+        }
+        if (fim.estado === 'pronto' || e.estado === 'instalando') {
+          const lista = await a.projeto.listar();
+          if (vivo) setProjetos(lista); // lista e fim da preparação no mesmo desenho: a lista vazia não pisca
+        }
+        tratar(fim);
+      })
+      .catch(() => {
+        if (!vivo) return;
+        setPreparando(false);
+        setErro('Não foi possível preparar o projeto da pesquisa. Use "Abrir pacote".');
+      });
+    return () => void (vivo = false);
   }, [a]);
 
   const abrir = async (id: string) => {
@@ -82,7 +118,12 @@ export function Inicio() {
       <>
         <p>Olá, {prefs.nome}.</p>
         <h2>Projetos instalados</h2>
-        {projetos && projetos.length === 0 && <p className="suave">Nenhum projeto instalado ainda. Use "Abrir pacote".</p>}
+        {preparando && (
+          <p role="status" data-testid="inicio-preparando">
+            Preparando o projeto da pesquisa… Isso leva alguns segundos.
+          </p>
+        )}
+        {preparando === false && projetos && projetos.length === 0 && <p className="suave">Nenhum projeto instalado ainda. Use "Abrir pacote".</p>}
         <ul className="lista-projetos">
           {(projetos ?? []).map((p) => (
             <li key={p.idProjeto}>

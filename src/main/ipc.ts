@@ -12,6 +12,7 @@ import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela } from './db/c
 import { aplicarLote, ErroOperacao, ErroPermissao, type Contexto } from './db/motor';
 import { conferirReconstrucao } from './db/reconstruir';
 import { ErroPreferencia, gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
+import type { PreparoEmbutido } from './projeto/embutido';
 import { instalarPacote } from './projeto/pacote';
 import { abrirProjeto, fecharProjeto, listarProjetos, type ProjetoAberto } from './projeto/projetos';
 import { provaBanco } from './prova';
@@ -26,6 +27,8 @@ export type OpcoesIpc = {
   arquivoPreferencias: string;
   /** Gancho de teste `SISTEMICA_PACOTE` (contrato 4.1): substitui o diálogo de `projeto.abrirPacote`. */
   pacoteDeTeste?: string | undefined;
+  /** Projeto embutido no instalador "com projeto", instalado na partida (`projeto.embutido`). */
+  embutido?: PreparoEmbutido;
   /** Conta as chamadas por canal em `chamadas` (só com `SISTEMICA_TESTE`, fora do instalador). */
   contarChamadas?: boolean;
 };
@@ -73,6 +76,7 @@ const curto = (s: string) => (s.length > 200 ? `${s.slice(0, 199)}…` : s);
 const erroDoMotor = (e: unknown): e is Error => e instanceof Error && e.constructor === Error && !('code' in e);
 
 const Nada = z.undefined();
+const EmbutidoZ = z.union([z.undefined(), z.object({ esperar: z.literal(true) }).strict()]);
 const IdProjetoZ = z.object({ idProjeto: z.string().regex(/^[a-z0-9-]{8,64}$/) }).strict();
 const PreferenciaZ = z.object({ chave: PreferenciasZ.keyof(), valor: z.unknown() }).strict();
 const LinhasZ = z.object({ alvos: z.array(AlvoZ).max(5000) }).strict();
@@ -184,6 +188,10 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       return { erro: 'falha', detalhe: 'Não foi possível instalar o pacote. Confira o espaço livre no disco e tente de novo.' };
     }
   });
+  // sem entrada: o estado agora; `{ esperar: true }`: o estado quando a instalação da partida terminar
+  canal('projeto.embutido', EmbutidoZ, (entrada) =>
+    !o.embutido ? { estado: 'nenhum' } : entrada?.esperar ? o.embutido.esperar() : o.embutido.estado(),
+  );
   canal('projeto.listar', Nada, () => listarProjetos(o.raiz, lerPreferencias(o.arquivoPreferencias)));
   canal('projeto.abrir', IdProjetoZ, ({ idProjeto }) => {
     fecharProjetoAtual(); // um projeto aberto por vez: o banco anterior fecha antes

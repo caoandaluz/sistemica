@@ -31,3 +31,23 @@ Electron 45: Windows 10 ou mais novo (64 bits); macOS 12 (Monterey) ou mais novo
 ## Gatilhos e custo
 
 `push` em `main` roda só `verificar` e `windows`; `workflow_dispatch` e etiquetas `v*` incluem os dois Macs. O grupo de concorrência separa push e disparo manual, para um não cancelar o outro.
+
+## Instalador "com projeto" (Windows, feito só nesta máquina)
+
+27/11/2026. Pedido do Alexandre: o instalador dá a opção de começar com tudo (tabela mestre, transcrições e os dois vídeos), com os dados dentro do instalador.
+
+**Como fazer.** Na raiz do repositório, com o pacote do projeto fora dele:
+
+```
+npm run instalador:projeto -- "C:\Users\alexa\Desktop\Pesquisa Rafa\app\pacote\Sistemica-pacote-teste.zip"
+```
+
+O script (`scripts/instalador-projeto.cjs`) faz o `electron-vite build` e chama o electron-builder com o `electron-builder.yml` mais quatro ajustes: o pacote como `extraResources` em `resources/projeto/Sistemica-projeto.zip`; o nome `Sistemica-<versão>-win-x64-com-projeto.exe`; o NSIS assistido em português (`build/installer-projeto.nsh`); o `.zip` fora do 7z do aplicativo (`preCompressedFileExtensions`), porque já vem comprimido. Fusíveis (`afterPack`) e integridade do asar são os mesmos do comum. A saída padrão é `<pasta temporária>\release-projeto` (com `TMP=D:\sistemica-tmp`, `D:\sistemica-tmp\release-projeto`); `--saida <pasta>` troca. O script para com mensagem clara se o pacote não existe, não é `.zip`, ou se o pacote ou a saída estão dentro do repositório.
+
+**Por que só Windows e só aqui.** Os dados da pesquisa nunca vão para o git nem para o GitHub. Os instaladores de Mac só são feitos nos runners do GitHub (Actions), então não há variante de Mac com o projeto: no Mac, o dmg comum mais o pacote `.zip` e "Abrir pacote". O CI continua fazendo só os instaladores comuns, sem mudança.
+
+**O instalador.** Por usuário, como o comum (`perMachine: false`, sem pedir administrador; a página de escolha do modo é pulada por `customInstallMode`), atalhos na área de trabalho e no menu Iniciar. Uma página "Projeto da pesquisa" traz a caixa "Começar com o projeto da pesquisa (tabela mestre, transcrições e os dois vídeos)", marcada por padrão, e diz que ocupa cerca de 300 MB. Sem a caixa, o `.zip` é apagado da pasta do programa logo depois da cópia. Em silêncio: `/S` instala com o projeto; `/S /SEMPROJETO` sem. O electron-builder guarda uma cópia do instalador em `%LOCALAPPDATA%\sistemica-updater\installer.exe` (para atualização automática, que o Sistemica não usa) e não a apaga ao desinstalar; nesta variante ela teria os dados e mais 382 MB, então o `.nsh` a apaga ao instalar e ao desinstalar. (O instalador comum ainda deixa essa cópia, de ~107 MB; fica como pendência.)
+
+**No programa.** Na partida, se existe `resources/projeto/*.zip` e esse pacote (nome, tamanho e data) ainda não foi tratado, o processo principal o instala com `instalarPacote`, o mesmo caminho de "Abrir pacote" (lista fechada, tetos, SHA-256, `.instalando` e então o nome final). A instalação começa logo depois que a janela aparece; o Início mostra "Preparando o projeto da pesquisa…" e, ao terminar, o projeto na lista, pronto para abrir (o pedido do nome continua antes de tudo). O resultado fica em `<userData>/projeto-embutido.json` e o mesmo pacote nunca é tentado de novo: instalado, já instalado (nada muda) ou recusado (o Início explica em português e oferece "Abrir pacote"). Falha de disco não é registrada: tenta de novo na partida seguinte. Depois de instalado (ou se já estava), o programa apaga o `.zip` da pasta do programa, para não ocupar o dobro do disco; um pacote recusado fica. Desinstalar não apaga os projetos nem o banco (`deleteAppDataOnUninstall: false`).
+
+**Prova (27/11/2026, nesta máquina).** Instalador de 382,1 MiB (pacote de 277,0 MiB), feito em 80 s. Instalado em silêncio numa pasta do D:, com os dados do programa isolados (`LOCALAPPDATA` trocado para a raiz dos projetos e `--user-data-dir` para as preferências, que o programa instalado respeita): com a caixa (padrão), 23 s para instalar e 13 a 17 s para o projeto ficar pronto depois de abrir o programa; banco com 4.335 estados de comentário, 7.937 aplicações e o evento 1; o `.zip` saiu da pasta do programa; a segunda partida não mexeu no banco; desinstalar (8 s) deixou o projeto. Com `/SEMPROJETO`, 22 s para instalar, nenhum `.zip` na pasta do programa e nenhum projeto ao abrir. Fumaça no binário desempacotado, fusíveis lidos de volta e asar adulterado recusado, como no comum.

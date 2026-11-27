@@ -3,7 +3,7 @@
 // do canal. Canal de dados sem projeto aberto devolve `{ erro: 'sem-projeto' }`.
 import type { EntradaLote } from '../compartilhado/operacoes';
 import type {
-  Alvo, CodigoInfo, EventoResumo, Ficha, LinhaTabela, PilhaEstado, Preferencias, Recusa, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto, VideoId,
+  Alvo, CodigoInfo, EstadoEmbutido, EventoResumo, Ficha, LinhaTabela, PilhaEstado, Preferencias, Recusa, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto, VideoId,
 } from '../compartilhado/tipos';
 
 export type ProvaBanco = { motor: 'node:sqlite'; versaoSqlite: string; pragmas: Record<string, unknown>; ok: boolean; erro?: string };
@@ -33,6 +33,11 @@ export interface ApiSistemica {
   };
   projeto: {
     abrirPacote(): Promise<RespostaAbrirPacote>;
+    /**
+     * Projeto da pesquisa embutido no instalador "com projeto": sem entrada, o estado agora; com `{ esperar: true }`,
+     * o estado quando a instalação feita na partida terminar.
+     */
+    embutido(p?: { esperar: true }): Promise<EstadoEmbutido>;
     listar(): Promise<ProjetoInstalado[]>;
     /** Fecha o projeto que estiver aberto antes de abrir este. */
     abrir(p: { idProjeto: string }): Promise<RespostaAbrirProjeto>;

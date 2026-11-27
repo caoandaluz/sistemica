@@ -12,7 +12,8 @@
     "build": "electron-vite build",
     "tipos": "node -e \"for (const f of require('fs').readdirSync('.')) if (f.endsWith('.tsbuildinfo')) require('fs').rmSync(f)\" && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
     "teste": "vitest run",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "instalador:projeto": "node scripts/instalador-projeto.cjs"
   },
   "devDependencies": {
     "@electron/fuses": "2.1.3",
