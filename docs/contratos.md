@@ -1,6 +1,6 @@
-# Contratos do Sistemica (v1.4)
+# Contratos do Sistemica (v1.5)
 
-26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6); v1.3: Etapa 1 — pacote, preferências, semântica dos eventos, refazer, canais. A v1.3 não muda o banco. v1.4 (fim da Etapa 1): registra decisões tomadas na implementação — alcance da regra do SEM, forma das respostas de `projeto.abrirPacote` e de desfazer/refazer, ganchos de teste do processo principal. A v1.4 não muda o banco.
+26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6); v1.3: Etapa 1 — pacote, preferências, semântica dos eventos, refazer, canais. A v1.3 não muda o banco. v1.4 (fim da Etapa 1): registra decisões tomadas na implementação — alcance da regra do SEM, forma das respostas de `projeto.abrirPacote` e de desfazer/refazer, ganchos de teste do processo principal. A v1.4 não muda o banco. v1.5: instalador "com projeto" do Windows, feito só na máquina do desenvolvedor, com o pacote embutido instalado na partida pelo mesmo caminho de "Abrir pacote"; canal `projeto.embutido`; gancho `SISTEMICA_PROJETO_EMBUTIDO`; criação do banco numa thread à parte. A v1.5 não muda o banco.
 
 ## 1. Pasta de projeto
 
@@ -122,6 +122,18 @@ Instalação: extrai para `<idProjeto>.instalando`, cria o banco lá (seção 2.
 Raiz dos projetos (a mesma da seção 1):
 - Windows: `%LOCALAPPDATA%\Sistemica\projetos`
 - macOS: `app.getPath('appData')/Sistemica/projetos`
+
+#### Pacote embutido (v1.5)
+
+O instalador "com projeto" do Windows leva o pacote em `resources/projeto/Sistemica-projeto.zip` (vale qualquer `*.zip` dessa pasta; o primeiro em ordem de nome). Ele é feito só na máquina do desenvolvedor (`npm run instalador:projeto -- <pacote.zip>`); o CI e os instaladores de Mac nunca levam dados. Na partida (exceto `--fumaca`), se esse pacote ainda não foi tratado, o processo principal o instala com a mesma instalação desta seção (lista fechada, tetos, SHA-256, `.instalando` e então o nome final), começando logo depois que a janela aparece (ou em 10 s). O resultado fica em `<userData>/projeto-embutido.json`:
+
+```ts
+{ formato: 1, pacotes: Record<string /* "<nome>|<bytes>|<mtimeMs inteiro>" */, { resultado: 'instalado' | 'ja-instalado' | 'invalido'; idProjeto?: string; em: string /* ISO */ }> }
+```
+
+O mesmo pacote nunca é tentado de novo; erro de disco não é registrado e a próxima partida tenta outra vez. Depois de `instalado` ou `ja-instalado`, o programa apaga o `.zip` da pasta do programa; se um `.zip` cuja chave já está registrada como `instalado` ou `ja-instalado` reaparece (reinstalação: o NSIS devolve a data original), ele é apagado na partida, sem instalar nada. Pacote recusado (`invalido`) fica. No instalador, a caixa "Começar com o projeto da pesquisa (tabela mestre, transcrições e os dois vídeos)", marcada por padrão, decide se o `.zip` fica; em silêncio, `/SEMPROJETO` a desmarca. Desinstalar não apaga projetos nem o banco.
+
+No processo principal, a criação do banco na instalação de um pacote (o embutido e "Abrir pacote") roda numa thread à parte (`worker_threads`), com o mesmo `code`/`errcode` no erro; se a thread não começa, cai no caminho síncrono; se ela cai no meio, a instalação falha como erro de disco (`ETRABALHADOR`), não como pacote recusado.
 
 ## 2. Banco v1 (`user_version = 1`)
 
@@ -329,6 +341,7 @@ Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`,
 | `prova.banco` (Etapa 0 e `--fumaca`) | — | `{ motor, versaoSqlite, pragmas, ok }` | comum |
 | `preferencias.obter` / `preferencias.mudar` | — / `{ chave, valor }` | — | comum (o modo administrador liga por aqui, sem senha) |
 | `projeto.abrirPacote` | — (diálogo) | `{ idProjeto } \| { erro: 'cancelado' \| 'invalido' \| 'falha'; detalhe? } \| { erro: 'ja-instalado'; detalhe; idProjeto }` (o `idProjeto` permite à interface oferecer abrir o projeto já instalado) — `detalhe` em português, sem texto de comentário; `falha` = erro de disco ou permissão, não pacote ruim (v1.4) | comum |
+| `projeto.embutido` | — ou `{ esperar: true }` | `{ estado: 'nenhum' } \| { estado: 'instalando' } \| { estado: 'pronto'; idProjeto } \| { estado: 'ja-instalado'; idProjeto } \| { estado: 'erro'; detalhe }` — sem entrada, o estado agora; com `esperar`, quando a instalação da partida terminar; `ja-instalado`: o projeto já estava instalado e o existente fica (a interface avisa uma vez); `detalhe` em português, sem texto de comentário (v1.5) | comum |
 | `projeto.listar` | — | `{ idProjeto, titulo, ultimaAbertura }[]` | comum |
 | `projeto.abrir` | `{ idProjeto }` | `{ somenteLeitura, motivo?, videoDisponivel } \| { erro: 'banco-danificado', backups }` | comum |
 | `projeto.mostrarPasta` | — | — | comum |
@@ -361,3 +374,4 @@ Valem só fora do instalador e com `SISTEMICA_TESTE=1`:
 - `SISTEMICA_DADOS_APP` troca `userData` e a raiz dos projetos (seção 1.5);
 - `SISTEMICA_PACOTE` substitui o diálogo de `projeto.abrirPacote`;
 - (v1.4) no processo principal, para os testes de ponta a ponta lerem com `app.evaluate`: `__sistemicaChamadas` (chamadas por canal), `__sistemicaRemetenteValido` (a conferência de remetente, para provar que um subquadro é recusado), `__sistemicaCanceladas`, `__sistemicaFaixas` e `__sistemicaFluxos` (pedidos de mídia). Nenhum existe no instalador.
+- (v1.5) `SISTEMICA_PROJETO_EMBUTIDO` faz uma pasta valer como a `resources/projeto` do instalador "com projeto"; no instalador, a pasta é sempre `process.resourcesPath/projeto`.
