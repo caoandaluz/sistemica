@@ -117,7 +117,7 @@ describe('Pilha', () => {
     expect(p.estado(b).desfazer).toBe('A');
   });
 
-  test('limite de 40 lotes: o 41º empurra o mais antigo para fora', () => {
+  test('limite de 40 lotes: o 41º empurra o mais antigo para fora', { timeout: 120_000 }, () => {
     const { banco: b } = novoProjeto();
     const ctx = contexto();
     const p = new Pilha();

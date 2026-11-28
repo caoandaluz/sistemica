@@ -104,7 +104,7 @@ export function listarProjetos(raiz: string, prefs: Preferencias): ProjetoListad
 
 const fechamentos = new WeakMap<ProjetoAberto, AbortController>();
 /**
- * `busy_timeout` durante as checagens do banco: outro processo no meio de uma transação vira `em-uso` em menos de 6 s
+ * `busy_timeout` durante as checagens do banco: outro processo no meio de uma transação vira `em-uso` em poucos segundos
  * (no Windows a espera real passa ~1,5× do pedido: 3 s viram ~4,8 s, e os 5 s do contrato, ~7,7 s). Depois das
  * checagens, a conexão volta para os 5 s do contrato 2.
  */

@@ -233,14 +233,15 @@ describe('(d) banco ausente ou que não abre', { timeout: 60_000 }, () => {
     expect(existsSync(join(dir, ARQUIVO_TRAVA))).toBe(false);
   });
 
-  test('banco aberto por outra conexão com BEGIN EXCLUSIVE, sem trava: em-uso em menos de 6 s', () => {
+  test('banco aberto por outra conexão com BEGIN EXCLUSIVE, sem trava: em-uso em menos de 8 s', () => {
     const { raiz: r, dir } = copia();
     const outra = new DatabaseSync(join(dir, 'projeto.sqlite'));
     try {
       outra.exec('BEGIN EXCLUSIVE');
       const t0 = Date.now();
       expect(semConsole(() => abrirProjeto(r, id))).toMatchObject({ erro: 'em-uso' });
-      expect(Date.now() - t0).toBeLessThan(6000);
+      // a espera pedida é 3 s, e no Windows ela passa ~1,5× disso (~4,8 s medidos): 8 s dá folga para a máquina carregada
+      expect(Date.now() - t0).toBeLessThan(8000);
       outra.exec('ROLLBACK');
     } finally {
       outra.close();

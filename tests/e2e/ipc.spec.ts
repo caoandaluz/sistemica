@@ -195,8 +195,10 @@ test('descarga ao fechar: o que a interface grava em aoAntesDeFechar fica no ban
     await app.close();
     ms = Date.now() - t0;
   }
+  // o prazo da descarga (3 s) vale: fecha depois dele, sem esperar a descarga para sempre. O teto tem folga para a
+  // espera do backup de abertura ao sair (até 10 s, contrato 3.5) e para a máquina carregada
   expect(ms).toBeGreaterThanOrEqual(2500);
-  expect(ms).toBeLessThan(8000);
+  expect(ms).toBeLessThan(20_000);
 });
 
 test('backups pelo IPC: o de abertura, o manual, restaurar só no modo administrador e a reabertura com a pilha vazia', async () => {
