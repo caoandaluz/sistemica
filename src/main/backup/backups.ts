@@ -46,6 +46,7 @@ export const MENSAGENS_BACKUP = {
   naoEncontrado: 'Backup não encontrado.',
   danificado: 'A cópia de um banco danificado não pode ser restaurada.',
   shaDiferente: 'O backup escolhido não confere (SHA-256 diferente do registrado) e não foi restaurado. Nada foi mudado.',
+  antesRestauracao: 'Não foi possível gravar a cópia de segurança antes de restaurar. Confira o espaço livre no disco.',
 } as const;
 
 export type CodigoErroBackup = 'espaco' | 'conferencia' | 'disco' | 'invalido' | 'sem-acesso';
@@ -639,9 +640,15 @@ async function copiaPorConexao(arquivoBanco: string, pastaBackups: string, agora
     try {
       r = await backupPara(banco, arquivo, { conferir: conferirCopia, renomear: renomearComTentativas });
     } catch (e) {
-      const recusa = recusaDoBanco(e);
-      if (recusa) throw recusa;
-      return null;
+      // a conexão já leu o banco: o que falha aqui é gravar a cópia (o `.parcial`), não acessar o banco. Só banco em uso
+      // continua `em-uso`, e banco danificado no meio da cópia continua levando à cópia crua; disco cheio é `espaco`
+      const tipo = classificarFalhaDoBanco(e);
+      if (tipo === 'danificado') return null;
+      if (tipo === 'em-uso') throw new ErroBackup('disco', MENSAGENS_BACKUP.emUso);
+      const comum = comoErroBackup(e);
+      if (comum.codigo === 'espaco') throw comum;
+      registrarErro('antes-restauracao', e);
+      throw new ErroBackup('disco', MENSAGENS_BACKUP.antesRestauracao);
     }
     if (!r.integro) return null;
     const registro: Registro = { formato: 1, id, criadoEm: agora.toISOString(), evento, motivo, bytes: statSync(arquivo).size, sha256: r.sha256, protegido: true };

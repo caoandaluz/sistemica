@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -647,6 +647,50 @@ describe('restaurarBackup (projeto fechado)', () => {
     expect(nomes(pastaBackups(pasta))).toEqual(antesDosBackups);
     expect(nomes(pasta)).toEqual(antesDoProjeto);
     expect(statSync(join(pasta, 'projeto.sqlite')).isDirectory()).toBe(true);
+  });
+});
+
+/**
+ * Tira a permissão de criar arquivos na pasta enquanto `fn` roda (Windows: icacls com negação de criar arquivo; POSIX: modo
+ * 555). Como root no POSIX a permissão não vale: devolve `false` sem rodar.
+ */
+async function semGravarNaPasta(pasta: string, fn: () => Promise<void>): Promise<boolean> {
+  const windows = process.platform === 'win32';
+  if (!windows && process.getuid?.() === 0) return false;
+  // só criar arquivo e criar subpasta (WD, AD): o (W) genérico inclui SYNCHRONIZE e impediria até listar a pasta
+  if (windows) execFileSync('icacls', [pasta, '/deny', `${userInfo().username}:(WD,AD)`], { stdio: 'ignore' });
+  else chmodSync(pasta, 0o555);
+  try {
+    await fn();
+  } finally {
+    if (windows) execFileSync('icacls', [pasta, '/remove:d', userInfo().username], { stdio: 'ignore' });
+    else chmodSync(pasta, 0o755);
+  }
+  return true;
+}
+
+describe('antes-restauracao que não se grava', () => {
+  test('a cópia antes de restaurar não se cria (pasta de backups sem gravação): diz que a cópia não foi gravada, nada mudado', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    banco.fechar();
+    const arq = join(pasta, 'projeto.sqlite');
+    const shaAntes = sha(arq);
+    const antesDosBackups = nomes(pastaBackups(pasta));
+    const mensagem = 'Não foi possível gravar a cópia de segurança antes de restaurar. Confira o espaço livre no disco.';
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const rodou = await semGravarNaPasta(pastaBackups(pasta), async () => {
+        await expect(copiarBancoFechado(pasta, 'antes-restauracao')).rejects.toMatchObject({ name: 'ErroBackup', codigo: 'disco', message: mensagem });
+        await expect(restaurarBackup(pasta, info.id, 'Pesquisador Teste')).rejects.toMatchObject({ name: 'ErroBackup', codigo: 'disco', message: mensagem });
+      });
+      if (!rodou) return;
+    } finally {
+      erro.mockRestore();
+    }
+    expect(nomes(pastaBackups(pasta))).toEqual(antesDosBackups);
+    expect(sha(arq)).toBe(shaAntes);
+    expect(existsSync(`${arq}.restaurando`)).toBe(false);
   });
 });
 
