@@ -83,7 +83,7 @@ Nasce na preparação do pacote (Etapa 0, Tarefa 7b). Regra de cada grupo, sobre
 
 As 9 perguntas de regra (`pergunta-1` a `pergunta-9`, até 230 comentários no total) **não nascem na Etapa 0** e continuam fora: entram depois que o pesquisador conferir membros e respostas (A13). As duas ampliações (`r10-h4` e `r13-h3`) têm respostas guardadas, mas a resposta em bloco só fica ligada para o grupo conferido (`RESPOSTAS_CONFERIDAS`, abaixo; v1.6). Se uma regra escrita não der o número, o agente para e pergunta, sem ajustar a regra.
 
-**Respostas** (R3-2; corrigido na v1.6): a composição do lote de `verificar.responder` (inversos do lote da resposta vigente, um só evento `verificar.responder` e as operações da resposta nova) está na seção 3.2. Os inversos passam pela conferência da seção 3.3; se falhar, recusa tudo. Cada operação guardada só é aplicada se o alvo ainda está como na origem (aplicação ativa com o mesmo id; atores iguais à lista de atores de origem da seção 2.3); senão é pulada e volta em `avisos`. Os ids de aplicação usados nas respostas saem da mesma função que numera as aplicações no banco (`numerarAplicacoes`, Tarefa 4b), e um teste cruza os ids de `grupos-verificar.json` com os do banco.
+**Respostas** (R3-2; corrigido na v1.6): a composição do lote de `verificar.responder` (inversos das operações da resposta vigente, um só evento `verificar.responder` e as operações da resposta nova) está na seção 3.2. Os inversos passam pela conferência da seção 3.3; se falhar, recusa tudo. Cada operação guardada só é aplicada se o alvo ainda está como na origem (aplicação ativa com o mesmo id; atores iguais à lista de atores de origem da seção 2.3); senão é pulada e volta em `avisos`. Os ids de aplicação usados nas respostas saem da mesma função que numera as aplicações no banco (`numerarAplicacoes`, Tarefa 4b), e um teste cruza os ids de `grupos-verificar.json` com os do banco.
 
 **Grupos conferidos** (v1.6): `RESPOSTAS_CONFERIDAS` (`src/main/db/conferidas.ts`) é a lista de pares grupo → SHA-256 do JSON de `respostas` como guardado em `grupo_verificar.respostas`; começa vazia e não tem dado da pesquisa. Responder só é aceito para grupo cujo SHA-256 está na lista (seção 3.2). O script `scripts/relatorio-respostas.ts` gera, com o projeto instalado, a planilha que o pesquisador confere (operações de cada grupo e o SHA-256 de cada um); a planilha fica fora do repositório.
 
@@ -144,7 +144,7 @@ No processo principal, a criação do banco na instalação de um pacote (o embu
 { formato: 1, videos: Record<'L' | 'E', { bytes: number; mtimeMs: number } | null> }
 ```
 
-Gravado ao fim da instalação (arquivo provisório + rename), na pasta do projeto. Projeto instalado antes da v1.6 (sem o arquivo): na primeira abertura, o programa grava o arquivo com o tamanho e a data atuais dos vídeos cujo tamanho confere com o manifesto; os outros ficam `null`. Abertura só em leitura não grava o arquivo (seção 1.8).
+Gravado ao fim da instalação (arquivo provisório + rename), na pasta do projeto. Toda gravação posterior também é por provisória + rename. Projeto instalado antes da v1.6 (sem o arquivo): vale como se as duas entradas fossem `null` (seção 1.8, i); o vídeo cujo tamanho confere com o manifesto tem o SHA-256 conferido em segundo plano e, se confere, o programa grava o arquivo com o tamanho e a data atuais dele; os outros ficam `null`. Abertura só em leitura não grava o arquivo (seção 1.8).
 
 ### 1.7 Trava (v1.6)
 
@@ -153,6 +153,8 @@ Gravado ao fim da instalação (arquivo provisório + rename), na pasta do proje
 ```ts
 { formato: 1, pid: number, maquina: string, criadaEm: string /* ISO */, renovadaEm: string /* ISO */ }
 ```
+
+`maquina` = `os.hostname()`.
 
 - Renovada a cada 30 s e ao voltar de suspensão (`powerMonitor`, evento `resume`).
 - Velha quando `renovadaEm` passou de 2 min, ou quando a máquina é esta e o `pid` não existe mais. Trava velha não impede a abertura.
@@ -163,17 +165,17 @@ Gravado ao fim da instalação (arquivo provisório + rename), na pasta do proje
 
 `projeto.abrir` passa por esta ordem; a primeira que decide encerra:
 
-- (a) manifesto (seção 1.1).
+- (a) manifesto (seção 1.1): ausente ou inválido → `{ erro: 'banco-danificado', backups }`, como na v1.5; `backups` lista os backups só se a pasta `backups/` puder ser lida (senão, lista vazia).
 - (b) pasta em nuvem (seção 1) → só leitura.
-- (c) trava (seção 1.7): trava desta máquina com pid vivo diferente do nosso → `{ erro: 'em-uso' }`, mensagem "O projeto ainda está sendo fechado por outra janela. Tente de novo em alguns segundos." O programa tem instância única, então esse pid é quase sempre o processo anterior morrendo; pid reutilizado deixa a mensagem por até 2 min (aceito). Trava viva de outra máquina → só leitura.
-- (d) banco que não abre: `SQLITE_BUSY` ou `database is locked` → `{ erro: 'em-uso' }`; `SQLITE_CANTOPEN`, `SQLITE_IOERR`, `EACCES`, `EPERM`, `EBUSY` → `{ erro: 'sem-acesso' }`, mensagem "Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo."; só `SQLITE_CORRUPT`, `SQLITE_NOTADB` e `quick_check` diferente de `ok` dão `banco-danificado`.
+- (c) trava (seção 1.7): trava **viva** desta máquina com pid vivo diferente do nosso → `{ erro: 'em-uso' }`, mensagem "O projeto ainda está sendo fechado por outra janela. Tente de novo em alguns segundos." O programa tem instância única, então esse pid é quase sempre o processo anterior morrendo; pid reutilizado deixa a mensagem por até 2 min (aceito). Trava viva de outra máquina → só leitura.
+- (d) antes de tentar abrir o banco: `projeto.sqlite` não existe → `{ erro: 'banco-ausente', backups }` (com backups na pasta, oferece a restauração guiada). Depois, banco que não abre: `SQLITE_BUSY` ou `database is locked` → `{ erro: 'em-uso' }`; `SQLITE_CANTOPEN`, `SQLITE_IOERR`, `EACCES`, `EPERM`, `EBUSY` → `{ erro: 'sem-acesso' }`, mensagem "Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo."; só `SQLITE_CORRUPT`, `SQLITE_NOTADB` e `quick_check` diferente de `ok` dão `banco-danificado`.
 - (e) `user_version` maior que 1 → `{ erro: 'versao-nova' }`.
 - (f) `PRAGMA quick_check` diferente de `ok` → `{ erro: 'banco-danificado', backups }`.
 - (g) cadeia de hash (seção 3.1: `n` contíguo, `hash_anterior` igual ao `hash` do anterior, `hash` recalculado igual) quebrada → só leitura, motivo "O registro de mudanças não confere.", com `backups`.
 - (h) SHA-256 de algum arquivo de `origem/` diferente do manifesto → só leitura.
-- (i) vídeos: tamanho diferente do manifesto → indisponível; tamanho igual e data diferente da de `instalacao.json` → disponível enquanto o SHA-256 é conferido em segundo plano (confere: atualiza a data em `instalacao.json`; não confere: desliga o vídeo e avisa).
+- (i) vídeos: tamanho diferente do manifesto → indisponível. Tamanho igual e data diferente da de `instalacao.json`, ou entrada `null`, ou `instalacao.json` ausente → disponível enquanto o SHA-256 é conferido em segundo plano contra o manifesto. Confere: grava `bytes` e `mtimeMs` atuais daquele vídeo em `instalacao.json`; não confere: desliga o vídeo e avisa. Em só leitura a conferência roda igual, mas nada é gravado (o vídeo que confere fica disponível nesta sessão, e `instalacao.json` fica como estava).
 
-`banco-ausente` com backups na pasta também oferece a restauração guiada (`projeto.restaurarGuiado`, seção 4). Só leitura nunca grava nada na pasta: nem trava, nem `instalacao.json`, nem backup de abertura.
+A restauração guiada é `projeto.restaurarGuiado` (seção 4). Só leitura nunca grava nada na pasta: nem trava, nem `instalacao.json`, nem backup de abertura.
 
 ## 2. Banco v1 (`user_version = 1`)
 
@@ -317,7 +319,7 @@ Validado por zod. Arquivo ilegível (JSON quebrado ou fora do esquema) vira o pa
 | `codigo.criar` | dados | `codigo:<id>` | `null` / `{ id, nome, supercategoria, ordem, definicao }` |
 | `categoria.renomear` | dados | `codigo:<id>` | nome anterior / novo |
 | `esquema.ativar` | dados | `projeto:esquema_ativo` | conteúdo completo do esquema anterior / novo |
-| `verificar.responder` | dados | `grupo:<id>` | resposta vigente / nova (`'sim'`, `'nao'`, `null`); um só por lote, junto com os inversos do lote da resposta vigente e as operações da nova (abaixo) |
+| `verificar.responder` | dados | `grupo:<id>` | resposta vigente / nova (`'sim'`, `'nao'`, `null`); um só por lote, depois dos inversos das operações da resposta vigente e antes das operações da nova (abaixo) |
 | `qdpx.guid` | dados | `qdpx:<tipo>:<chave>` | guid anterior / novo |
 | `importacao.aplicar` | dados | `arquivo:<sha256>` | `{}` / `{ arquivo, linhaDeBase: { idProjeto, ultimoEvento, hashUltimoEvento }, resumo }` |
 | `ponto.criar` | registro | `ponto:<id>` | `null` / `{ nome, evento, automatico }` |
@@ -335,10 +337,10 @@ Um lote de desfazer contém os eventos inversos (antes e depois trocados), em or
 - `verificar.responder` (v1.6): frente `grupo_verificar.resposta_atual = depois` (`'sim'`, `'nao'` ou `NULL`); inverso `= antes`.
 - Eventos de classe `registro` não mudam estado.
 
-**`verificar.responder`** (v1.6, corrige a 1.3). A resposta nova grava num só lote:
-- (a) os inversos dos eventos de dados do **lote da resposta vigente**: o lote mais recente sem `desfaz_lote` e sem `ponto.restaurar` cujo evento `verificar.responder` daquele grupo tem `depois` igual a `resposta_atual`; o evento `verificar.responder` desse lote não entra nos inversos. Se `resposta_atual` não vem de nenhum lote assim (por exemplo, voltou por restauração de ponto), (a) fica vazio;
+**`verificar.responder`** (v1.6, corrige a 1.3). A resposta nova grava num só lote, nesta ordem:
+- (a) os inversos, em ordem inversa, dos eventos de dados que vêm **depois** do evento `verificar.responder` daquele grupo no **lote da resposta vigente** (o lote mais recente sem `desfaz_lote` e sem `ponto.restaurar` cujo evento `verificar.responder` daquele grupo tem `depois` igual a `resposta_atual`). Esses eventos são as operações da resposta vigente, inclusive os de `SEM` e os `estado.mudar` compostos com elas. O próprio `verificar.responder` e os eventos antes dele não entram: um lote de resposta também guarda os inversos da resposta anterior, e eles não podem ser invertidos de novo (senão, a partir da terceira resposta, uma resposta antiga voltaria). Se `resposta_atual` não vem de nenhum lote assim (por exemplo, voltou por restauração de ponto), (a) fica vazio;
 - (b) um só evento `verificar.responder`, com `antes` = resposta vigente e `depois` = nova;
-- (c) as operações da resposta nova (seção 1.3). O `sim` das ampliações é composto na hora: `estado.mudar` para `confiavel` dos membros com estado `nao_revisado` (os outros são pulados com aviso).
+- (c) as operações da resposta nova (seção 1.3), inclusive os eventos de `SEM` compostos com elas (seção 2.2). O `sim` das ampliações é composto na hora: `estado.mudar` para `confiavel` dos membros com estado `nao_revisado` (os outros são pulados com aviso).
 
 Responder só é aceito para grupo com `respostas` cujo SHA-256 está em `RESPOSTAS_CONFERIDAS` (seção 1.3); senão recusa com `'Este grupo aguarda a conferência do pesquisador.'`.
 
@@ -369,17 +371,19 @@ Operação cujo alvo já está no estado final é pulada e volta em `avisos`. Se
   ```
 
   `id` = nome sem extensão, `^\d{8}-\d{6}-e\d+-[a-z-]+(-\d+)?$` (`-<k>` quando repete no mesmo segundo). `.json` cujo `id` difere do nome é ignorado. Motivos: `abertura`, `periodico`, `antes-importacao`, `antes-esquema`, `antes-restauracao`, `manual`, `danificado` (`MotivoBackup`, seção 4).
-- Cópia: sai da **conexão de escrita** com `VACUUM INTO ?` (seção 2; nenhum lote pode estar no meio, porque é a mesma thread); `PRAGMA integrity_check` e SHA-256 da cópia rodam numa thread à parte.
+- Cópia: sai da **conexão de escrita** com `VACUUM INTO ?` (seção 2; nenhum lote pode estar no meio, porque é a mesma thread), exceto o `antes-restauracao` da restauração de backup (abaixo); `PRAGMA integrity_check` e SHA-256 da cópia rodam numa thread à parte.
 - Quando: periódico a cada 30 min, só se houve lote desde o último backup; abertura logo depois de abrir para escrita; `manual` por `backup.criar`.
 - Espelho: depois de conferido, cópia do `.sqlite` e do `.json` para `<pastaCopias>/<idProjeto>/` (seção 2.4), com a mesma rotação. Falha no espelho não invalida o backup e vira aviso (`backup.aviso`).
 - Rotação, depois de cada backup conferido: mantém os 20 mais recentes, o mais recente de cada dia dos últimos 30 dias e todo protegido; só apaga nomes que casam com a regex do `id`; `antes-restauracao` e `danificado` são protegidos pelo nome (não só pelo `.json`). Nada é apagado antes de o novo passar na conferência. Espaço livre exigido antes do backup: 2× o tamanho do banco.
-- Ao abrir para escrita, o programa apaga `*.parcial` e `*.restaurando` que sobraram e recria o `.json` de um `.sqlite` órfão que passe na conferência.
+- Todo backup é gravado como `backups/<id>.sqlite.parcial` e só é renomeado para `<id>.sqlite` depois de conferido; `projeto.sqlite.restaurando` fica ao lado de `projeto.sqlite` (restauração, abaixo).
+- Com menos de 2× o tamanho do banco livre, o backup falha com o código `espaco` e um `backup.aviso`, e nada é apagado.
+- Ao abrir para escrita, o programa apaga `backups/*.parcial` e `projeto.sqlite.restaurando` que sobraram e recria o `.json` de um `.sqlite` órfão que passe na conferência.
 - Fechar o projeto, restaurar e sair esperam o backup em andamento terminar (`parar()` devolve promessa). Todo rename e remoção no Windows tem novas tentativas (5 vezes, 200 ms) em `EPERM`/`EBUSY`.
 - Restaurar backup (v1.6), com o projeto fechado e o backup em andamento terminado:
-  1. backup `antes-restauracao` (protegido) do banco atual; se o banco atual não abre, copia o arquivo como `<data>-e0-danificado.sqlite` (protegido), sem conferência; o `projeto.sqlite-journal` que existir vai junto com essa cópia (nunca fica ao lado do banco restaurado, senão o SQLite o aplicaria ao banco novo);
+  1. backup `antes-restauracao` (protegido) do banco atual, por uma conexão aberta só para essa cópia (`VACUUM INTO ?`), porque o projeto está fechado; com `banco-ausente`, este passo é pulado. Se o banco atual não abre, copia o arquivo como `<data>-e0-danificado.sqlite` (protegido), sem conferência, com `.json` (`protegido: true`, `evento: 0`, `sha256` calculado do arquivo bruto); o `projeto.sqlite-journal` que existir vai junto com essa cópia (nunca fica ao lado do banco restaurado, senão o SQLite o aplicaria ao banco novo). A cópia `danificado` aparece em `backup.listar`, mas nunca é oferecida para restaurar nem tratada como órfã;
   2. confere o SHA-256 do backup escolhido;
   3. copia para `projeto.sqlite.restaurando`, `fsync`, renomeia por cima de `projeto.sqlite`;
-  4. acrescenta uma linha em `diario/restauracoes.log`: `<ISO>\t<autor>\t<id do backup>\t<id do antes-restauracao>`;
+  4. acrescenta uma linha em `diario/restauracoes.log`: `<ISO>\t<autor>\t<id do backup>\t<id do antes-restauracao>` (no lugar do `antes-restauracao`, o id da cópia `danificado` quando foi ela; vazio quando o passo 1 foi pulado);
   5. reabre pela sequência de checagens (seção 1.8);
   6. zera a pilha de desfazer.
 - Restaurar backup exige modo administrador (`backup.restaurar`), exceto a restauração guiada de banco danificado, ausente ou com cadeia quebrada (`projeto.restaurarGuiado`, seção 4).
