@@ -29,3 +29,6 @@ export const ROTULO_MOTIVO_BACKUP: Record<MotivoBackup, string> = {
   manual: 'Manual',
   danificado: 'Banco danificado',
 };
+
+/** Motivo do só leitura por cadeia de hash quebrada (contrato 1.8, g); o único com restauração guiada ao reabrir. */
+export const MOTIVO_CADEIA_QUEBRADA = 'O registro de mudanças não confere.';

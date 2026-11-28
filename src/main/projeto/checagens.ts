@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { join } from 'node:path';
+import { MOTIVO_CADEIA_QUEBRADA } from '../../compartilhado/rotulos';
 import type { VideoId } from '../../compartilhado/tipos';
 import type { Manifesto } from '../../origem/manifesto';
 import { classificarFalhaDoBanco, MENSAGENS_BACKUP } from '../backup/backups';
@@ -18,7 +19,7 @@ export { gravarInstalacao, gravarVideoInstalado, lerInstalacao, videoInstalado, 
 
 export const MENSAGEM_NUVEM =
   'O projeto está numa pasta sincronizada com a nuvem (OneDrive, Google Drive, iCloud Drive ou Dropbox), onde a sincronização pode estragar o banco. Ele abre só para leitura.';
-export const MENSAGEM_CADEIA = 'O registro de mudanças não confere.';
+export const MENSAGEM_CADEIA = MOTIVO_CADEIA_QUEBRADA;
 export const MENSAGEM_ORIGEM = 'Os arquivos de origem do projeto não conferem com o manifesto.';
 export const MENSAGEM_SEM_ACESSO = MENSAGENS_BACKUP.semAcesso;
 export const MENSAGEM_VERSAO_NOVA = 'Este projeto foi gravado por uma versão mais nova do Sistemica.';

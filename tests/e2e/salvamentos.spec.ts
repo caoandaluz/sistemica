@@ -292,6 +292,10 @@ test('só leitura (cadeia quebrada): faixa amarela com o motivo, botões de grav
     await page.getByRole('button', { name: 'Abrir só para leitura' }).click();
     await expect(page.getByTestId('grade')).toBeVisible();
     await expect(page.getByTestId('faixa-so-leitura')).toHaveText(/Aberto só para leitura: O registro de mudanças não confere\./);
+    // o "i" da faixa, com a cadeia quebrada, diz que reabrir oferece restaurar
+    await page.getByTestId('faixa-so-leitura').getByRole('button', { name: 'Explicação' }).click();
+    await expect(page.getByTestId('faixa-so-leitura').getByRole('tooltip')).toContainText('Ao abrir de novo, o Início oferece restaurar uma cópia de segurança.');
+    await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Criar ponto de salvamento', exact: true })).toBeDisabled();
     await historico(page).click();
     await expect(page.getByRole('button', { name: 'Fazer backup agora' })).toBeDisabled();
