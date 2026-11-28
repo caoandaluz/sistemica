@@ -38,28 +38,33 @@ export type ProjetoAberto = {
 /** Por que o projeto não abriu; `detalhe` só vai para o registro do console, nunca para a interface. */
 export type ErroAbertura =
   | { erro: 'banco-danificado' | 'banco-ausente'; backups: BackupInfo[]; detalhe?: string }
-  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova'; detalhe?: string };
+  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova' | 'manifesto-invalido'; detalhe?: string };
 
 export type ProjetoListado = { idProjeto: string; titulo: string; ultimaAbertura: string | null };
 
 const ID_PROJETO = /^[a-z0-9-]{8,64}$/;
 const VIDEOS: readonly VideoId[] = ['L', 'E'];
 
-function lerManifesto(pasta: string): { manifesto: Manifesto } | { erro: string } {
+/**
+ * Lê `manifesto.json`. Só arquivo ausente (`ENOENT`), JSON inválido e esquema inválido são manifesto ruim (`invalido`);
+ * qualquer outro erro de leitura (antivírus segurando o arquivo, permissão) é `sem-acesso`, para tentar de novo.
+ */
+function lerManifesto(pasta: string): { manifesto: Manifesto } | { erro: 'invalido' | 'sem-acesso'; detalhe: string } {
   let texto: string;
   try {
     texto = readFileSync(join(pasta, 'manifesto.json'), 'utf8');
-  } catch {
-    return { erro: 'O projeto não tem manifesto.json.' };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { erro: 'invalido', detalhe: 'O projeto não tem manifesto.json.' };
+    return { erro: 'sem-acesso', detalhe: `manifesto.json não se lê (${codigoDe(e)})` };
   }
   let dados: unknown;
   try {
     dados = JSON.parse(texto.replace(/^﻿/, ''));
   } catch {
-    return { erro: 'manifesto.json não é JSON válido.' };
+    return { erro: 'invalido', detalhe: 'manifesto.json não é JSON válido.' };
   }
   const r = Manifesto.safeParse(dados);
-  return r.success ? { manifesto: r.data } : { erro: 'manifesto.json fora do formato.' };
+  return r.success ? { manifesto: r.data } : { erro: 'invalido', detalhe: 'manifesto.json fora do formato.' };
 }
 
 /** O manifesto não tem título: o nome mostrado vem dos vídeos (fixos) e da data de preparação. */
@@ -142,10 +147,10 @@ export function abrirProjeto(raiz: string, idProjeto: string): ProjetoAberto | E
   if (!ID_PROJETO.test(idProjeto)) throw new Error('idProjeto fora do formato.');
   const pasta = resolve(raiz, idProjeto);
 
-  // (a) manifesto
+  // (a) manifesto: ausente ou inválido não se conserta restaurando o banco (sem backups); erro de leitura é sem-acesso
   const lido = lerManifesto(pasta);
-  if ('erro' in lido) return { erro: 'banco-danificado', backups: backupsDaPasta(pasta), detalhe: lido.erro };
-  if (lido.manifesto.idProjeto !== idProjeto) return { erro: 'banco-danificado', backups: backupsDaPasta(pasta), detalhe: 'O manifesto é de outro projeto.' };
+  if ('erro' in lido) return lido.erro === 'invalido' ? { erro: 'manifesto-invalido', detalhe: lido.detalhe } : { erro: 'sem-acesso', detalhe: lido.detalhe };
+  if (lido.manifesto.idProjeto !== idProjeto) return { erro: 'manifesto-invalido', detalhe: 'O manifesto é de outro projeto.' };
   const m = lido.manifesto;
 
   // (b) nuvem e (c) trava decidem só leitura (ou em-uso) antes de qualquer gravação

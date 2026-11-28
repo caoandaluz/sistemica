@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
-  cpSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, closeSync, writeSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, closeSync, writeSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
@@ -139,25 +139,29 @@ describe('abrir para escrita', { timeout: 60_000 }, () => {
 });
 
 describe('(a) manifesto', { timeout: 60_000 }, () => {
-  test('ausente, ilegível, fora do esquema ou de outro projeto: banco-danificado com os backups da pasta', async () => {
+  test('ausente, ilegível, fora do esquema ou de outro projeto: manifesto-invalido, sem backups (restaurar não conserta o manifesto)', async () => {
     const { raiz: r, dir } = copia();
-    const idBackup = await comBackup(r);
+    await comBackup(r);
     const arq = join(dir, 'manifesto.json');
     const m = JSON.parse(readFileSync(arq, 'utf8')) as Record<string, unknown>;
     for (const ruim of ['{', JSON.stringify({ ...m, extra: 1 }), JSON.stringify({ ...m, idProjeto: 'outro-projeto-1' }), null]) {
       if (ruim === null) rmSync(arq);
       else writeFileSync(arq, ruim);
       const res = semConsole(() => abrirProjeto(r, id));
-      expect(res).toMatchObject({ erro: 'banco-danificado' });
-      expect(idsDosBackups(res)).toEqual([idBackup]);
+      expect(res).toEqual({ erro: 'manifesto-invalido', detalhe: expect.any(String) });
     }
     expect(existsSync(join(dir, ARQUIVO_TRAVA))).toBe(false);
   });
 
-  test('sem pasta de backups: lista vazia', () => {
+  test('manifesto que existe mas não se lê (erro diferente de ENOENT): sem-acesso, nunca manifesto-invalido', () => {
     const { raiz: r, dir } = copia();
-    writeFileSync(join(dir, 'manifesto.json'), '{');
-    expect(semConsole(() => abrirProjeto(r, id))).toEqual({ erro: 'banco-danificado', backups: [], detalhe: expect.any(String) });
+    const arq = join(dir, 'manifesto.json');
+    rmSync(arq);
+    mkdirSync(arq); // ler uma pasta dá EISDIR: um erro de leitura que não é "arquivo ausente"
+    const res = semConsole(() => abrirProjeto(r, id));
+    expect(res).toMatchObject({ erro: 'sem-acesso' });
+    expect(res).not.toHaveProperty('backups');
+    expect(existsSync(join(dir, ARQUIVO_TRAVA))).toBe(false);
   });
 });
 

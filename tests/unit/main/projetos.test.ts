@@ -132,19 +132,19 @@ describe('abrirProjeto', { timeout: 30_000 }, () => {
     expect(abrirProjeto(outra, id)).toMatchObject({ erro: 'banco-ausente', backups: [] });
   });
 
-  // contrato 1.8 (a), v1.6: manifesto ausente ou inválido dá banco-danificado, com os backups
-  test('manifesto ilegível, fora do esquema ou de outro projeto: erro banco-danificado', () => {
+  // contrato 1.8 (a), v1.7: manifesto ausente ou inválido dá manifesto-invalido, sem backups
+  test('manifesto ilegível, fora do esquema ou de outro projeto: erro manifesto-invalido', () => {
     const outra = copiaDoProjeto();
     const arq = join(outra, id, 'manifesto.json');
     const m = JSON.parse(readFileSync(arq, 'utf8')) as Record<string, unknown>;
     writeFileSync(arq, '{');
-    expect(abrirProjeto(outra, id)).toMatchObject({ erro: 'banco-danificado', backups: [] });
+    expect(abrirProjeto(outra, id)).toEqual({ erro: 'manifesto-invalido', detalhe: expect.any(String) });
     writeFileSync(arq, JSON.stringify({ ...m, extra: 1 }));
-    expect(abrirProjeto(outra, id)).toMatchObject({ erro: 'banco-danificado', backups: [] });
+    expect(abrirProjeto(outra, id)).toEqual({ erro: 'manifesto-invalido', detalhe: expect.any(String) });
     writeFileSync(arq, JSON.stringify({ ...m, idProjeto: 'outro-projeto-1' }));
-    expect(abrirProjeto(outra, id)).toMatchObject({ erro: 'banco-danificado', backups: [] });
+    expect(abrirProjeto(outra, id)).toEqual({ erro: 'manifesto-invalido', detalhe: expect.any(String) });
     rmSync(arq);
-    expect(abrirProjeto(outra, id)).toMatchObject({ erro: 'banco-danificado', backups: [] });
+    expect(abrirProjeto(outra, id)).toEqual({ erro: 'manifesto-invalido', detalhe: expect.any(String) });
   });
 
   test('idProjeto fora do formato é recusado sem tocar o disco', () => {

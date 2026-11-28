@@ -13,7 +13,7 @@ function backupsIniciais(): BackupInfo[] {
 }
 
 /**
- * Os projetos `danificado`, `ausente`, `cadeia`, `em-uso`, `sem-acesso` e `versao-nova` abrem com o resultado que o nome diz
+ * Os projetos `danificado`, `ausente`, `cadeia`, `em-uso`, `sem-acesso`, `versao-nova` e `manifesto-invalido` abrem com o resultado que o nome diz
  * (contrato 1.8), para ver as mensagens do Início em desenvolvimento.
  */
 export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number; refazer: number } } {
@@ -61,7 +61,7 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
       abrir: async ({ idProjeto }): Promise<RespostaAbrirProjeto> => {
         if (idProjeto === 'danificado') return { erro: 'banco-danificado', backups };
         if (idProjeto === 'ausente') return { erro: 'banco-ausente', backups };
-        if (idProjeto === 'em-uso' || idProjeto === 'sem-acesso' || idProjeto === 'versao-nova') return { erro: idProjeto };
+        if (idProjeto === 'em-uso' || idProjeto === 'sem-acesso' || idProjeto === 'versao-nova' || idProjeto === 'manifesto-invalido') return { erro: idProjeto };
         if (idProjeto === 'cadeia') return { somenteLeitura: true, motivo: 'O registro de mudanças não confere.', videoDisponivel: { L: true, E: false }, backups };
         return { somenteLeitura: false, videoDisponivel: { L: true, E: false } };
       },

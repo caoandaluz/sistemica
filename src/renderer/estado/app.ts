@@ -86,6 +86,7 @@ const MENSAGEM_ERRO_ABERTURA: Record<Extract<RespostaAbrirProjeto, { erro: strin
   'versao-nova': 'Este projeto foi gravado por uma versão mais nova do Sistemica.',
   'banco-danificado': MENSAGEM_DANIFICADO_SEM_COPIA,
   'banco-ausente': MENSAGEM_DANIFICADO_SEM_COPIA,
+  'manifesto-invalido': 'O arquivo de descrição deste projeto (manifesto.json) está ausente ou foi alterado. Reinstale o projeto pelo pacote.',
 };
 
 const ouvintesDeAbertura = new Set<() => void>();

@@ -162,4 +162,4 @@ export type GrupoResumo = {
 export type RespostaAbrirProjeto =
   | { somenteLeitura: boolean; motivo?: string; videoDisponivel: Record<VideoId, boolean>; backups?: BackupInfo[] }
   | { erro: 'banco-danificado' | 'banco-ausente'; backups: BackupInfo[] }
-  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova' };
+  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova' | 'manifesto-invalido' };

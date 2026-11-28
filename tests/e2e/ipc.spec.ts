@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, truncateSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -306,6 +306,19 @@ test('checagens ao abrir e restauração guiada pelo IPC: trava, cadeia quebrada
     expect(await page.evaluate(() => window.sistemica.reconstruir.conferir())).toEqual({ igual: true, diferencas: [] });
   } finally {
     await terceira.app.close();
+  }
+
+  // manifesto estragado: manifesto-invalido, sem backups, e a restauração guiada recusa (restaurar não conserta o manifesto)
+  writeFileSync(join(pasta, 'manifesto.json'), '{');
+  const quarta = await lancar({ dadosApp });
+  try {
+    const { page } = quarta;
+    expect(await page.evaluate((x) => window.sistemica.projeto.abrir({ idProjeto: x }), idProjeto)).toEqual({ erro: 'manifesto-invalido' });
+    expect(await page.evaluate((x) => window.sistemica.projeto.restaurarGuiado(x), { idProjeto, idBackup })).toEqual({
+      erro: 'recusado', detalhe: expect.stringContaining('restauração guiada'),
+    });
+  } finally {
+    await quarta.app.close();
   }
 });
 

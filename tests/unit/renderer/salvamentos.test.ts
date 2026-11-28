@@ -172,6 +172,14 @@ describe('restauração guiada pelo Início', () => {
     expect(sem).toEqual({ tipo: 'falha', mensagem: 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.' });
   });
 
+  it('manifesto inválido: mensagem de reinstalar, sem oferecer restauração (restaurar não conserta o manifesto)', async () => {
+    const r = await abrirProjetoDetalhado('manifesto-invalido');
+    expect(r).toEqual({
+      tipo: 'falha',
+      mensagem: 'O arquivo de descrição deste projeto (manifesto.json) está ausente ou foi alterado. Reinstale o projeto pelo pacote.',
+    });
+  });
+
   it('cadeia quebrada (só leitura com backups): o Início oferece restaurar ou abrir só para leitura', async () => {
     lojaApp.definir({ projeto: null });
     const r = await abrirProjetoDetalhado('cadeia');

@@ -165,7 +165,7 @@ Gravado ao fim da instalação (arquivo provisório + rename), na pasta do proje
 
 `projeto.abrir` passa por esta ordem; a primeira que decide encerra:
 
-- (a) manifesto (seção 1.1): ausente ou inválido → `{ erro: 'banco-danificado', backups }`, como na v1.5; `backups` lista os backups só se a pasta `backups/` puder ser lida (senão, lista vazia).
+- (a) manifesto (seção 1.1), v1.7: ausente (`ENOENT`), JSON inválido, fora do esquema ou de outro projeto → `{ erro: 'manifesto-invalido' }`, mensagem "O arquivo de descrição deste projeto (manifesto.json) está ausente ou foi alterado. Reinstale o projeto pelo pacote." Sem backups e sem restauração guiada: restaurar o banco não conserta o manifesto. Qualquer outro erro ao ler o manifesto (antivírus, permissão) → `{ erro: 'sem-acesso' }`. (Até a v1.6, manifesto ruim dava `banco-danificado` com os backups.)
 - (b) pasta em nuvem (seção 1) → só leitura.
 - (c) trava (seção 1.7): trava **viva** desta máquina com pid vivo diferente do nosso → `{ erro: 'em-uso' }`, mensagem "O projeto ainda está sendo fechado por outra janela. Tente de novo em alguns segundos." O programa tem instância única, então esse pid é quase sempre o processo anterior morrendo; pid reutilizado deixa a mensagem por até 2 min (aceito). Trava viva de outra máquina → só leitura.
 - (d) antes de tentar abrir o banco: `projeto.sqlite` não existe → `{ erro: 'banco-ausente', backups }` (com backups na pasta, oferece a restauração guiada). Depois, banco que não abre: `SQLITE_BUSY` ou `database is locked` → `{ erro: 'em-uso' }`; `SQLITE_CANTOPEN`, `SQLITE_IOERR`, `EACCES`, `EPERM`, `EBUSY` → `{ erro: 'sem-acesso' }`, mensagem "Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo."; só `SQLITE_CORRUPT`, `SQLITE_NOTADB` e `quick_check` diferente de `ok` dão `banco-danificado`.
@@ -423,7 +423,7 @@ type GrupoResumo = { id: string; titulo: string; explicacao: string; membros: nu
 type RespostaAbrirProjeto =
   | { somenteLeitura: boolean; motivo?: string; videoDisponivel: Record<'L' | 'E', boolean>; backups?: BackupInfo[] }
   | { erro: 'banco-danificado' | 'banco-ausente'; backups: BackupInfo[] }
-  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova' }
+  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova' | 'manifesto-invalido' }   // manifesto-invalido: v1.7
 ```
 
 | Canal | Entrada | Saída | Permissão |
@@ -434,7 +434,7 @@ type RespostaAbrirProjeto =
 | `projeto.abrirPacote` | — (diálogo) | `{ idProjeto } \| { erro: 'cancelado' \| 'invalido' \| 'falha'; detalhe? } \| { erro: 'ja-instalado'; detalhe; idProjeto }` (o `idProjeto` permite à interface oferecer abrir o projeto já instalado) — `detalhe` em português, sem texto de comentário; `falha` = erro de disco ou permissão, não pacote ruim (v1.4) | comum |
 | `projeto.embutido` | — ou `{ esperar: true }` | `{ estado: 'nenhum' } \| { estado: 'instalando' } \| { estado: 'pronto'; idProjeto } \| { estado: 'ja-instalado'; idProjeto } \| { estado: 'erro'; detalhe }` — sem entrada, o estado agora; com `esperar`, quando a instalação da partida terminar; `ja-instalado`: o projeto já estava instalado e o existente fica (a interface avisa uma vez); `detalhe` em português, sem texto de comentário (v1.5) | comum |
 | `projeto.listar` | — | `{ idProjeto, titulo, ultimaAbertura }[]` | comum |
-| `projeto.abrir` | `{ idProjeto }` | `RespostaAbrirProjeto` (v1.6): `{ somenteLeitura, motivo?, videoDisponivel, backups?: BackupInfo[] } \| { erro: 'banco-danificado' \| 'banco-ausente'; backups: BackupInfo[] } \| { erro: 'em-uso' \| 'sem-acesso' \| 'versao-nova' }`; checagens na seção 1.8 | comum |
+| `projeto.abrir` | `{ idProjeto }` | `RespostaAbrirProjeto` (v1.6): `{ somenteLeitura, motivo?, videoDisponivel, backups?: BackupInfo[] } \| { erro: 'banco-danificado' \| 'banco-ausente'; backups: BackupInfo[] } \| { erro: 'em-uso' \| 'sem-acesso' \| 'versao-nova' \| 'manifesto-invalido' }` (`manifesto-invalido`: v1.7, sem backups e sem restauração guiada); checagens na seção 1.8 | comum |
 | `projeto.restaurarGuiado` (v1.6) | `{ idProjeto, idBackup }` | `RespostaAbrirProjeto \| { erro: 'recusado'; detalhe: string }` | comum; só aceito quando a última abertura daquele projeto nesta sessão deu `banco-danificado`, `banco-ausente` ou cadeia quebrada; fecha antes o projeto aberto em leitura |
 | `projeto.mostrarPasta` | — | — | comum |
 | `projeto.exportarPacote` | `{ comVideos: boolean }` (diálogo) | `{ ok } \| { erro }` | comum |
