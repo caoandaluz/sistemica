@@ -3,8 +3,8 @@
 // do canal. Canal de dados sem projeto aberto devolve `{ erro: 'sem-projeto' }`.
 import type { EntradaLote } from '../compartilhado/operacoes';
 import type {
-  Alvo, BackupInfo, CodigoInfo, EstadoEmbutido, EventoResumo, Ficha, LinhaTabela, PilhaEstado, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoLote,
-  Segmento, SemProjeto, VideoId,
+  Alvo, BackupInfo, CodigoInfo, EstadoEmbutido, EventoResumo, Ficha, GrupoResumo, LinhaTabela, PilhaEstado, Preferencias, Recusa, RespostaAbrirProjeto,
+  ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto, VideoId,
 } from '../compartilhado/tipos';
 
 export type { RespostaAbrirProjeto } from '../compartilhado/tipos';
@@ -64,6 +64,23 @@ export interface ApiSistemica {
   /** 50 eventos por página, mais recentes primeiro; `pagina` começa em 0. */
   historico: { consultar(p: { alvo?: Alvo; pagina: number }): Promise<EventoResumo[] | SemProjeto> };
   reconstruir: { conferir(): Promise<RespostaReconstruir | SemProjeto> };
+  /** Grupos de Verificar (contrato 1.3 e 3.2, v1.6). */
+  verificar: {
+    /** Na ordem da origem; `conferido` diz se as respostas em bloco estão ligadas para o grupo. */
+    grupos(): Promise<GrupoResumo[] | SemProjeto>;
+    /** Membros do grupo, Laje antes de Eduardo, por id. Grupo inexistente rejeita a promessa. */
+    membros(p: { grupo: string }): Promise<Alvo[] | SemProjeto>;
+    /**
+     * Responde (`null` limpa) num lote só, um passo de desfazer, no modo comum. Grupo não conferido, sem respostas,
+     * conflito com uma mudança feita depois da resposta atual, só leitura ou sem nome voltam como `Recusa`; a mesma
+     * resposta volta com `lote: 0` e um aviso. Operações puladas (comentário mexido à mão) vêm em `avisos`.
+     */
+    responder(p: { grupo: string; resposta: 'sim' | 'nao' | null }): Promise<ResultadoLote | Recusa | SemProjeto>;
+  };
+  revisao: {
+    /** Comentários distintos cujo último `estado.mudar` de hoje (fuso local) levou a um estado revisado. */
+    revisadosHoje(): Promise<number | SemProjeto>;
+  };
   /** Backups do projeto aberto (contrato 3.5). Nenhum caminho passa por aqui: os diálogos são do principal. */
   backup: {
     /** Backup `manual` agora. */

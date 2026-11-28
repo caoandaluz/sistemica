@@ -5,7 +5,9 @@
 // Etapa 2 (contrato 3.5): o projeto aberto para escrita tem a agenda de backups (abertura e periódico); fechar,
 // restaurar e sair esperam o backup em andamento. Abrir passa pelas checagens do contrato 1.8 (em `abrirProjeto`); o
 // projeto aberto para escrita renova a trava a cada 30 s; a restauração guiada (`projeto.restaurarGuiado`) só vale
-// para o projeto cuja última abertura nesta sessão deu banco danificado, ausente ou cadeia quebrada.
+// para o projeto cuja última abertura nesta sessão deu banco danificado, ausente ou cadeia quebrada. Verificar
+// (contrato 1.3 e 3.2): responder a um grupo é um lote só, um passo de desfazer, no modo comum, só para grupo cujas
+// respostas estão conferidas (`RESPOSTAS_CONFERIDAS`, ou o gancho de teste `SISTEMICA_CONFERIDAS`).
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -19,9 +21,11 @@ import { AgendaBackup } from './backup/agenda';
 import {
   conferirBackup, criarBackup, ErroBackup, exportarBackup, ID_BACKUP, limparSobras, listarBackups, MENSAGENS_BACKUP, restaurarBackup, ultimoEvento,
 } from './backup/backups';
-import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela } from './db/consultas';
+import { RESPOSTAS_CONFERIDAS } from './db/conferidas';
+import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela, revisadosHoje } from './db/consultas';
 import { aplicarLote, ErroOperacao, ErroPermissao, type Contexto } from './db/motor';
 import { conferirReconstrucao } from './db/reconstruir';
+import { membrosDoGrupo, responderGrupo, resumoGrupos, todasConferidas } from './db/verificar';
 import { ErroPreferencia, gravarPastaCopias, gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
 import type { PreparoEmbutido } from './projeto/embutido';
 import { instalarPacote } from './projeto/pacote';
@@ -47,6 +51,11 @@ export type OpcoesIpc = {
   embutido?: PreparoEmbutido;
   /** Conta as chamadas por canal em `chamadas` (só com `SISTEMICA_TESTE`, fora do instalador). */
   contarChamadas?: boolean;
+  /**
+   * Gancho de teste `SISTEMICA_CONFERIDAS` (contrato 4.1; só com `SISTEMICA_TESTE`, fora do instalador): substitui
+   * `RESPOSTAS_CONFERIDAS`; `'todos'` vale para todos os grupos com respostas do projeto aberto.
+   */
+  conferidas?: ReadonlyMap<string, string> | 'todos' | undefined;
 };
 
 export const MENSAGEM_GENERICA = 'Não foi possível concluir a ação.';
@@ -110,6 +119,9 @@ const HistoricoZ = z.object({ alvo: AlvoZ.optional(), pagina: z.number().int().m
 // ids de backup só pela regex do contrato (3.5) e depois resolvidos contra listarBackups, nunca concatenados crus
 const IdBackupZ = z.object({ id: z.string().max(120).regex(ID_BACKUP) }).strict();
 const RestaurarGuiadoZ = z.object({ idProjeto: z.string().regex(/^[a-z0-9-]{8,64}$/), idBackup: z.string().max(120).regex(ID_BACKUP) }).strict();
+const IdGrupo = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+const GrupoZ = z.object({ grupo: IdGrupo }).strict();
+const ResponderZ = z.object({ grupo: IdGrupo, resposta: z.union([z.literal('sim'), z.literal('nao'), z.null()]) }).strict();
 
 /** Resolve com a promessa ou depois de `ms`, o que vier primeiro (nunca rejeita). */
 function comPrazo(p: Promise<unknown>, ms: number): Promise<void> {
@@ -506,6 +518,33 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       return 'recusado' in r ? { ...r, pilha } : { lote: r.lote, resumo: r.resumo, avisos: [], alvos: r.alvos, pilha };
     });
   }
+
+  // Verificar e Revisão (contrato 1.3, 3.2 e 4, v1.6)
+  const conferidasDe = (p: ProjetoAberto): ReadonlyMap<string, string> =>
+    o.conferidas === 'todos' ? todasConferidas(p.banco) : (o.conferidas ?? RESPOSTAS_CONFERIDAS);
+  dados('verificar.grupos', Nada, (p) => resumoGrupos(p.banco, conferidasDe(p)));
+  dados('verificar.membros', GrupoZ, (p, { grupo }) => membrosDoGrupo(p.banco, grupo));
+  gravacao('verificar.responder', (p, ctx, entrada) => {
+    const lida = ResponderZ.safeParse(entrada);
+    if (!lida.success) {
+      console.error(`[verificar.responder] entrada inválida em ${lida.error.issues.map((i) => i.path.join('.') || '(raiz)').join(', ')}`);
+      return { recusado: true, motivo: 'A ação pedida não está num formato válido.', pilha: p.pilha.estado(p.banco) };
+    }
+    let r: ReturnType<typeof responderGrupo>;
+    try {
+      r = responderGrupo(p.banco, lida.data.grupo, lida.data.resposta, ctx, conferidasDe(p));
+    } catch (e) {
+      // grupo não conferido, sem respostas ou conflito nos inversos: a mensagem do motor já é a frase para a interface
+      if (e instanceof ErroOperacao) return { recusado: true, motivo: curto(e.message), pilha: p.pilha.estado(p.banco) };
+      throw e;
+    }
+    if (r.lote > 0) {
+      const d = p.banco.prepare('SELECT descricao FROM lote WHERE n = ?').get(r.lote) as { descricao: string };
+      p.pilha.registrar(r.lote, d.descricao);
+    }
+    return { ...r, pilha: p.pilha.estado(p.banco) };
+  });
+  dados('revisao.revisadosHoje', Nada, (p) => revisadosHoje(p.banco, new Date()));
 
   // Backups (contrato 3.5 e 4, v1.6). Nenhum caminho vem da interface: os diálogos são do principal.
   canal('backup.criar', Nada, async (): Promise<{ ok: true; id: string } | { erro: string }> => {

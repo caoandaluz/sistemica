@@ -48,6 +48,12 @@ const api: ApiSistemica = {
   pilha: { obter: chamar('pilha.obter') },
   historico: { consultar: chamar('historico.consultar') },
   reconstruir: { conferir: chamar('reconstruir.conferir') },
+  verificar: {
+    grupos: () => ipcRenderer.invoke('verificar.grupos') as Promise<never>,
+    membros: chamar('verificar.membros'),
+    responder: chamar('verificar.responder'),
+  },
+  revisao: { revisadosHoje: () => ipcRenderer.invoke('revisao.revisadosHoje') as Promise<never> },
   backup: {
     criar: () => ipcRenderer.invoke('backup.criar') as Promise<never>,
     listar: () => ipcRenderer.invoke('backup.listar') as Promise<never>,

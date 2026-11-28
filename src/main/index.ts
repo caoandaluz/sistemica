@@ -2,6 +2,7 @@ import { app, BrowserWindow, powerMonitor, protocol, session } from 'electron';
 import { join, resolve } from 'node:path';
 import { usarTrabalhadorBackup } from './backup/backups';
 import trabalhadorBackup from './backup/trabalhador-backup?modulePath';
+import { lerGanchoConferidas } from './db/conferidas';
 import { criarBancoDaOrigem } from './db/criar';
 import { criadorEmTrabalhador } from './db/criar-em-trabalhador';
 import trabalhadorCriarBanco from './db/criar-trabalhador?modulePath';
@@ -62,6 +63,21 @@ if (TESTE) {
 const FUMACA = lerOpcoesFumaca(process.argv);
 if (FUMACA) prepararFumaca(FUMACA);
 const VIDEO_PROVA = FUMACA ? ID_VIDEO_FUMACA : TESTE && /^[A-Za-z0-9_-]{1,32}$/.test(process.env.SISTEMICA_VIDEO ?? '') ? process.env.SISTEMICA_VIDEO : undefined;
+
+/**
+ * Gancho de teste `SISTEMICA_CONFERIDAS` (contrato 4.1, v1.6): `grupo=sha256,grupo=sha256` ou `*`; só com
+ * `SISTEMICA_TESTE=1` e fora do instalador (no instalador vale sempre `RESPOSTAS_CONFERIDAS`).
+ */
+function conferidasDeTeste(): ReturnType<typeof lerGanchoConferidas> | undefined {
+  const valor = TESTE ? process.env.SISTEMICA_CONFERIDAS : undefined;
+  if (!valor) return undefined;
+  try {
+    return lerGanchoConferidas(valor);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : 'SISTEMICA_CONFERIDAS inválido');
+    return undefined;
+  }
+}
 
 /**
  * Pasta do pacote embutido: `<resources>/projeto` no instalador; fora dele, só o gancho de teste
@@ -152,6 +168,7 @@ if (!app.requestSingleInstanceLock()) {
       arquivoPreferencias: join(app.getPath('userData'), 'preferencias.json'),
       pacoteDeTeste: TESTE && process.env.SISTEMICA_PACOTE ? resolve(process.env.SISTEMICA_PACOTE) : undefined,
       contarChamadas: TESTE,
+      conferidas: conferidasDeTeste(),
     });
     // a trava da pasta (contrato 1.7) é renovada também ao voltar de suspensão: o relógio de 30 s parou junto
     powerMonitor.on('resume', () => canais.renovarTrava());

@@ -1,13 +1,15 @@
 // Composição de um lote a partir das operações do usuário (contrato 3.2 e seção 4): lê o estado atual,
 // monta `antes`/`depois`, pula o que já está no estado final, aplica a regra do SEM (2.2) e grava tudo
 // numa transação só, com os eventos aplicados às tabelas de estado à medida que são compostos.
+// `comporLote` é o compositor comum (Etapa 2): serve a `lote.aplicar` (por `aplicarLote`, que valida a entrada) e às
+// respostas de Verificar, que emitem antes das operações os inversos da resposta vigente e o `verificar.responder`.
 import { EntradaLoteZ, type Operacao } from '../../compartilhado/operacoes';
-import { ROTULO_ESTADO, ROTULO_POSICAO } from '../../compartilhado/rotulos';
+import { ROTULO_ESTADO, ROTULO_POSICAO, ROTULO_VIDEO } from '../../compartilhado/rotulos';
 import type { Alvo, EstadoRevisao, Posicao } from '../../compartilhado/tipos';
 import type { Banco } from './abrir';
 import {
-  aplicarEvento, canonico, instrucao, lerAnotacao, lerAplicacao, lerAtores, lerCodigo, lerColuna, valorAnotacao, valorAplicacao,
-  type EventoGravado, type ValorAplicacao,
+  aplicarEvento, alvoComentario, atoresDeOrigem, canonico, instrucao, lerAnotacao, lerAplicacao, lerAtores, lerCodigo, lerColuna, valorAnotacao,
+  valorAplicacao, type EventoGravado, type ValorAplicacao,
 } from './aplicar';
 import { gravarLote } from './eventos';
 
@@ -74,14 +76,47 @@ function avisoValor(op: Extract<Operacao, { valor: unknown }>): string {
 }
 
 type Tocado = { alvo: Alvo; aplicacoes: boolean; acrescentou: boolean };
+type Resultado = { lote: number; avisos: string[]; alvos: Alvo[] };
 
-export function aplicarLote(banco: Banco, entrada: { descricao: string; operacoes: Operacao[] }, ctx: Contexto): { lote: number; avisos: string[]; alvos: Alvo[] } {
+/** Emite um evento de dados no lote em composição: aplica às tabelas na hora e guarda para gravar no fim. */
+export type Emissor = (tipo: string, alvo: string, antes: unknown, depois: unknown) => void;
+
+export type OpcoesComposicao = {
+  /** `exigir`: operação de código sem modo administrador recusa o lote (`lote.aplicar`); `dispensar`: respostas de Verificar. */
+  admin: 'exigir' | 'dispensar';
+  /**
+   * Chamado dentro da transação, antes das operações: o que ele emite entra no lote como está (sem a regra do SEM,
+   * como num desfazer) e conta para "lote vazio". Lançar desfaz tudo.
+   */
+  antes?: (emitir: Emissor) => void;
+  /**
+   * Respostas de Verificar (contrato 1.3): `codigo.remover` só se a aplicação está ativa, `atores.mudar` só se a lista
+   * atual é a de origem (2.3) e `estado.mudar` só se o estado é `nao_revisado`; senão a operação é pulada com aviso.
+   */
+  pularForaDaOrigem?: boolean;
+};
+
+const rotuloVideo = (a: Alvo) => `${ROTULO_VIDEO[a.video]} ${a.id}`;
+export const avisoForaDaOrigem = (a: Alvo) => `${rotuloVideo(a)}: mudou depois da preparação; não foi alterado`;
+export const avisoJaRevisado = (a: Alvo) => `${rotuloVideo(a)}: já tinha sido revisado; o estado ficou como estava`;
+
+/** `lote.aplicar`: valida a entrada (zod) e compõe o lote exigindo o modo administrador para códigos. */
+export function aplicarLote(banco: Banco, entrada: { descricao: string; operacoes: Operacao[] }, ctx: Contexto): Resultado {
   const lida = EntradaLoteZ.safeParse(entrada);
   if (!lida.success)
     throw new ErroOperacao(`entrada inválida: ${lida.error.issues.map((i) => `${i.path.join('.') || '(raiz)'}: ${i.message}`).join('; ')}`);
-  const { descricao, operacoes } = lida.data;
-  if (!ctx.admin && operacoes.some(exigeAdmin)) throw new ErroPermissao(MENSAGEM_ADMIN);
+  return comporLote(banco, lida.data, ctx, { admin: 'exigir' });
+}
+
+/**
+ * Compositor comum de lotes. Recebe operações já validadas (aceita lista vazia) e grava um lote desfazível com os
+ * eventos de `antes`, seguidos dos das operações e dos da regra do SEM. Sem nenhum evento, não grava (`lote: 0`).
+ */
+export function comporLote(banco: Banco, entrada: { descricao: string; operacoes: Operacao[] }, ctx: Contexto, opcoes: OpcoesComposicao): Resultado {
+  const { descricao, operacoes } = entrada;
+  if (opcoes.admin === 'exigir' && !ctx.admin && operacoes.some(exigeAdmin)) throw new ErroPermissao(MENSAGEM_ADMIN);
   operacoes.forEach(conferirForma);
+  const pular = opcoes.pularForaDaOrigem === true;
   const agora = ctx.agora();
 
   return banco.transacao(() => {
@@ -127,6 +162,16 @@ export function aplicarLote(banco: Banco, entrada: { descricao: string; operacoe
       return l;
     };
 
+    // eventos de `antes` (inversos da resposta vigente, verificar.responder): o comentário volta em `alvos`, mas a
+    // regra do SEM não olha para eles, que se aplicam como estão, como num desfazer (contrato 2.2)
+    opcoes.antes?.((tipo, alvo, antes, depois) => {
+      emitir(tipo, alvo, antes, depois);
+      if (/^[LE]:/.test(alvo)) {
+        const c = alvoComentario(alvo);
+        tocar({ video: c.video as Alvo['video'], id: c.id });
+      }
+    });
+
     for (const op of operacoes) {
       switch (op.tipo) {
         case 'codigo.adicionar': {
@@ -153,6 +198,10 @@ export function aplicarLote(banco: Banco, entrada: { descricao: string; operacoe
           exigirComentario(op.alvo);
           const l = aplicacaoDoAlvo(op.alvo, op.aplicacaoId);
           const remover = op.tipo === 'codigo.remover';
+          if (pular && remover && l.ativa !== 1) {
+            avisos.push(avisoForaDaOrigem(op.alvo));
+            break;
+          }
           if ((l.ativa === 1) !== remover) {
             avisos.push(`${rotulo(op.alvo)}: a aplicação ${op.aplicacaoId} já estava ${remover ? 'removida' : 'ativa'}`);
             break;
@@ -172,6 +221,10 @@ export function aplicarLote(banco: Banco, entrada: { descricao: string; operacoe
         case 'comentario_rapido.mudar': {
           exigirComentario(op.alvo);
           const atual = lerColuna(banco, op.tipo, op.alvo.video, op.alvo.id)!;
+          if (pular && op.tipo === 'estado.mudar' && atual !== 'nao_revisado') {
+            avisos.push(avisoJaRevisado(op.alvo));
+            break;
+          }
           if (atual === op.valor) {
             avisos.push(avisoValor(op));
             break;
@@ -183,6 +236,10 @@ export function aplicarLote(banco: Banco, entrada: { descricao: string; operacoe
         case 'atores.mudar': {
           exigirComentario(op.alvo);
           const atual = lerAtores(banco, op.alvo.video, op.alvo.id);
+          if (pular && canonico(atual) !== canonico(atoresDeOrigem(banco, op.alvo.video, op.alvo.id))) {
+            avisos.push(avisoForaDaOrigem(op.alvo));
+            break;
+          }
           const novo = op.valor.map((a) => ({ ator: a.ator, regra: a.regra }));
           if (canonico(atual) === canonico(novo)) {
             avisos.push(avisoValor(op));

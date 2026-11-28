@@ -21,6 +21,7 @@ function descreverAlvo(alvo: string): string {
   const m = /^([LE]):(.+)$/.exec(alvo);
   if (m) return `${m[1]} ${m[2]}`;
   if (alvo.startsWith('codigo:')) return `o código ${alvo.slice('codigo:'.length)}`;
+  if (alvo.startsWith('grupo:')) return `a resposta do grupo ${alvo.slice('grupo:'.length)}`;
   return alvo;
 }
 

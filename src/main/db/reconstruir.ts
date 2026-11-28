@@ -1,6 +1,7 @@
 // Reconstrução (contrato 3.3 e seção 4, `reconstruir.conferir`): monta, numa pasta temporária, o banco a partir
 // da origem do projeto, aplica de frente todos os eventos de dados do banco vivo, em ordem, e compara as
-// tabelas de estado linha a linha. Só lê o banco vivo e a pasta do projeto.
+// tabelas de estado linha a linha. Só lê o banco vivo e a pasta do projeto. `grupo_verificar` é copiado do banco
+// vivo com `resposta_atual = NULL` antes dos eventos, e a coluna é comparada depois (contrato 2.3, v1.6).
 import { copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +29,27 @@ const TABELAS: Tabela[] = [
 function mostrar(v: unknown): string {
   const s = JSON.stringify(v) ?? String(v);
   return s.length > 80 ? `${s.slice(0, 77)}...` : s;
+}
+
+/** Copia `grupo_verificar` do banco vivo para o reconstruído, com `resposta_atual = NULL` (contrato 2.3, v1.6). */
+function copiarGrupos(vivo: Banco, novo: Banco): void {
+  const ins = novo.prepare(
+    `INSERT INTO grupo_verificar (id, titulo, explicacao, respostas, resposta_atual) VALUES (?, ?, ?, ?, NULL)
+     ON CONFLICT (id) DO UPDATE SET titulo = excluded.titulo, explicacao = excluded.explicacao, respostas = excluded.respostas, resposta_atual = NULL`,
+  );
+  for (const g of vivo.prepare('SELECT id, titulo, explicacao, respostas FROM grupo_verificar ORDER BY rowid').all() as Linha[])
+    ins.run(g.id as string, g.titulo as string, g.explicacao as string, g.respostas as string | null);
+}
+
+/** `resposta_atual` de cada grupo do banco vivo, contra a que os eventos deram na reconstrução. */
+function compararRespostas(vivo: Banco, novo: Banco, diferencas: string[]): void {
+  const doNovo = new Map((novo.prepare('SELECT id, resposta_atual FROM grupo_verificar').all() as Linha[]).map((l) => [l.id, l.resposta_atual]));
+  for (const l of vivo.prepare('SELECT id, resposta_atual FROM grupo_verificar ORDER BY rowid').all() as Linha[]) {
+    if (diferencas.length >= LIMITE) return;
+    const r = doNovo.get(l.id) ?? null;
+    if (l.resposta_atual !== r)
+      diferencas.push(`grupo_verificar ${String(l.id)}: coluna resposta_atual: no banco ${mostrar(l.resposta_atual)}, na reconstrução ${mostrar(r)}`);
+  }
 }
 
 function comparar(vivo: Banco, novo: Banco, diferencas: string[]): void {
@@ -64,6 +86,7 @@ export function conferirReconstrucao(pastaProjeto: string, banco: Banco): { igua
     try {
       const eventos = banco.prepare("SELECT n, tipo, classe, alvo, antes, depois FROM evento WHERE n > 1 AND classe = 'dados' ORDER BY n").all() as EventoGravado[];
       const falha = novo.transacao((): string | null => {
+        copiarGrupos(banco, novo);
         for (const ev of eventos) {
           try {
             aplicarEvento(novo, ev, 'frente');
@@ -76,6 +99,7 @@ export function conferirReconstrucao(pastaProjeto: string, banco: Banco): { igua
       if (falha) return { igual: false, diferencas: [falha] };
       const diferencas: string[] = [];
       comparar(banco, novo, diferencas);
+      compararRespostas(banco, novo, diferencas);
       return { igual: diferencas.length === 0, diferencas: diferencas.slice(0, LIMITE) };
     } finally {
       novo.fechar();

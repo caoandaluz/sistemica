@@ -1,6 +1,6 @@
 // Consultas de leitura sobre as tabelas de estado (contrato 4: `tabela.obter`, `tabela.linhas`, `comentario.obter`,
-// `livro.obter`, `historico.consultar`). Só leem; nenhuma muda o banco. A tabela inteira sai de poucas consultas em
-// lote (uma por tabela), montadas em memória, para as 4.335 linhas reais saírem de uma vez.
+// `livro.obter`, `historico.consultar`, `revisao.revisadosHoje`). Só leem; nenhuma muda o banco. A tabela inteira sai
+// de poucas consultas em lote (uma por tabela), montadas em memória, para as 4.335 linhas reais saírem de uma vez.
 import type { AplicacaoFicha, Alvo, CodigoInfo, EventoResumo, Ficha, Ironia, LinhaTabela, Posicao, EstadoRevisao, VideoId } from '../../compartilhado/tipos';
 import { localizarCitacao } from '../../origem/texto';
 import type { Banco } from './abrir';
@@ -221,4 +221,23 @@ export function historicoDoAlvo(banco: Banco, alvo: Alvo | undefined, pagina: nu
   const params: (string | number)[] = alvo ? [chave(alvo.video, alvo.id)] : [];
   params.push(EVENTOS_POR_PAGINA, pagina * EVENTOS_POR_PAGINA);
   return (instrucao(banco, sql).all(...params) as EventoResumo[]).map((e) => ({ ...e }));
+}
+
+/**
+ * `revisao.revisadosHoje` (contrato 4, v1.6): comentários distintos cujo último `estado.mudar` de hoje (dia de `agora`
+ * no fuso local; lotes de desfazer, refazer e respostas contam como qualquer outro) levou a um estado revisado
+ * (`confiavel`, `nao_confiavel` ou `analisado`).
+ */
+export function revisadosHoje(banco: Banco, agora: Date): number {
+  const inicio = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate());
+  const fim = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
+  const l = instrucao(
+    banco,
+    `SELECT count(*) AS n FROM evento e WHERE e.n IN (
+       SELECT max(h.n) FROM evento h JOIN lote l ON l.n = h.lote
+       WHERE h.tipo = 'estado.mudar' AND h.classe = 'dados' AND l.criado_em >= ? AND l.criado_em < ?
+       GROUP BY h.alvo)
+     AND json_extract(e.depois, '$') IN ('confiavel', 'nao_confiavel', 'analisado')`,
+  ).get(inicio.toISOString(), fim.toISOString()) as { n: number };
+  return l.n;
 }

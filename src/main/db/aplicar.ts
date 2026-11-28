@@ -54,6 +54,12 @@ export function lerCodigo(banco: Banco, id: string): LinhaCodigo | undefined {
     | undefined;
 }
 
+export type LinhaGrupo = { id: string; titulo: string; explicacao: string; respostas: string | null; resposta_atual: RespostaGrupo };
+
+export function lerGrupo(banco: Banco, id: string): LinhaGrupo | undefined {
+  return instrucao(banco, 'SELECT id, titulo, explicacao, respostas, resposta_atual FROM grupo_verificar WHERE id = ?').get(id) as LinhaGrupo | undefined;
+}
+
 /** Valor de uma coluna simples do comentário; `undefined` se o comentário não tem estado. */
 export function lerColuna(banco: Banco, tipo: string, video: string, id: string): string | undefined {
   const col = COLUNA_SIMPLES[tipo];
@@ -68,6 +74,21 @@ export function lerAtores(banco: Banco, video: string, id: string): Ator[] {
   );
 }
 
+/**
+ * Lista de atores de origem de um comentário (contrato 2.3, v1.6): o `antes` do primeiro evento `atores.mudar` daquele
+ * alvo (índice `evento_alvo`) ou, se nunca houve um, a lista atual. Antes do primeiro `atores.mudar` a lista só pode
+ * ser a da origem.
+ */
+export function atoresDeOrigem(banco: Banco, video: string, id: string): Ator[] {
+  const primeiro = instrucao(banco, "SELECT antes FROM evento WHERE alvo = ? AND tipo = 'atores.mudar' ORDER BY n LIMIT 1").get(`${video}:${id}`) as
+    | { antes: string }
+    | undefined;
+  if (!primeiro) return lerAtores(banco, video, id);
+  const lista = JSON.parse(primeiro.antes) as unknown;
+  if (!Array.isArray(lista)) throw new Error(`atores de origem ilegíveis em ${video}:${id}`);
+  return (lista as Ator[]).map((a) => ({ ator: a.ator, regra: a.regra }));
+}
+
 export const valorAplicacao = (l: ValorAplicacao): ValorAplicacao => ({
   aplicacaoId: l.aplicacaoId, codigo: l.codigo, citacao: l.citacao, fonte: l.fonte, regra: l.regra, trecho_video: l.trecho_video, camada: l.camada,
 });
@@ -80,6 +101,17 @@ export function alvoComentario(alvo: string): { video: string; id: string } {
   if (!m) throw new Error(`alvo de comentário inválido: ${alvo}`);
   return { video: m[1]!, id: m[2]! };
 }
+
+/** `grupo:<id>` → id do grupo de Verificar; recusa outro formato. */
+export function alvoGrupo(alvo: string): string {
+  const m = /^grupo:([a-z0-9][a-z0-9-]{0,63})$/.exec(alvo);
+  if (!m) throw new Error(`alvo de grupo inválido: ${alvo}`);
+  return m[1]!;
+}
+
+/** Resposta de um grupo de Verificar (contrato 3.2, `verificar.responder`). */
+export type RespostaGrupo = 'sim' | 'nao' | null;
+const ehResposta = (v: unknown): v is RespostaGrupo => v === 'sim' || v === 'nao' || v === null;
 
 function alvoCodigo(alvo: string): string {
   if (!alvo.startsWith('codigo:') || alvo.length === 'codigo:'.length) throw new Error(`alvo de código inválido: ${alvo}`);
@@ -213,6 +245,13 @@ export function aplicarEvento(banco: Banco, ev: EventoGravado, sentido: 'frente'
       umaLinha(instrucao(banco, 'UPDATE codigo SET nome = ? WHERE id = ?').run(para, id), ev, 'código');
       return;
     }
+    case 'verificar.responder': {
+      // v1.6: a resposta vigente do grupo vem de eventos (frente = `depois`, inverso = `antes`)
+      const id = alvoGrupo(ev.alvo);
+      if (!ehResposta(para)) throw new Error(`evento ${ev.n}: resposta inválida`);
+      umaLinha(instrucao(banco, 'UPDATE grupo_verificar SET resposta_atual = ? WHERE id = ?').run(para, id), ev, 'grupo');
+      return;
+    }
     default:
       throw new Error(`evento ${ev.n}: tipo de dados desconhecido: ${ev.tipo}`);
   }
@@ -256,6 +295,11 @@ function estadoAtual(banco: Banco, ev: EventoGravado): unknown {
       const l = lerCodigo(banco, alvoCodigo(ev.alvo));
       if (!l) throw new Error(`evento ${ev.n}: código ${ev.alvo} inexistente`);
       return l.nome;
+    }
+    case 'verificar.responder': {
+      const l = lerGrupo(banco, alvoGrupo(ev.alvo));
+      if (!l) throw new Error(`evento ${ev.n}: grupo ${ev.alvo} inexistente`);
+      return l.resposta_atual;
     }
     default:
       throw new Error(`evento ${ev.n}: tipo de dados desconhecido: ${ev.tipo}`);

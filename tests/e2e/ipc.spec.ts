@@ -308,3 +308,65 @@ test('checagens ao abrir e restauração guiada pelo IPC: trava, cadeia quebrada
     await terceira.app.close();
   }
 });
+
+test('Verificar pelo IPC: sem o gancho recusa; com SISTEMICA_CONFERIDAS responde num lote só, desfaz e conta os revisados de hoje', async () => {
+  const pacote = await pacoteFicticio();
+  const responder = (page: Page, grupo: string, resposta: 'sim' | 'nao' | null) =>
+    page.evaluate((x) => window.sistemica.verificar.responder(x), { grupo, resposta });
+
+  // sem o gancho vale RESPOSTAS_CONFERIDAS, vazia: nada conferido, responder recusa
+  const sem = await lancar({ pacote });
+  try {
+    const { page } = sem;
+    expect(await page.evaluate(() => window.sistemica.verificar.grupos())).toEqual({ erro: 'sem-projeto' });
+    await page.evaluate(() => window.sistemica.preferencias.mudar({ chave: 'nome', valor: 'Pesquisador Teste' }));
+    await instalarEAbrir(page);
+    const grupos = await page.evaluate(() => window.sistemica.verificar.grupos());
+    expect(Array.isArray(grupos) && grupos.map((g) => [g.id, g.membros, g.temResposta, g.conferido])).toEqual([
+      ['duvidas', expect.any(Number), false, false], ['r10-h4', 4, true, false], ['r13-h3', 1, true, false], ['divergencias', 3, false, false],
+      ['r17', expect.any(Number), false, false], ['video-r8-r9-r16', expect.any(Number), false, false], ['ironia', expect.any(Number), false, false],
+      ['contrario', expect.any(Number), false, false], ['raros', expect.any(Number), false, false], ['seis-ou-mais', expect.any(Number), false, false],
+      ['coordenada', expect.any(Number), false, false],
+    ]);
+    expect(await responder(page, 'r13-h3', 'nao')).toMatchObject({ recusado: true, motivo: 'Este grupo aguarda a conferência do pesquisador.' });
+    expect(await page.evaluate(() => window.sistemica.historico.consultar({ pagina: 0 }))).toHaveLength(1);
+  } finally {
+    await sem.app.close();
+  }
+
+  // com o gancho (*): responde no modo comum, um passo de desfazer
+  const com = await lancar({ pacote, conferidas: '*' });
+  try {
+    const { page } = com;
+    await page.evaluate(() => window.sistemica.preferencias.mudar({ chave: 'nome', valor: 'Pesquisador Teste' }));
+    await instalarEAbrir(page);
+    const conferidos = await page.evaluate(() => window.sistemica.verificar.grupos());
+    expect(Array.isArray(conferidos) && conferidos.filter((g) => g.conferido).map((g) => g.id)).toEqual(['r10-h4', 'r13-h3']);
+    expect(await page.evaluate(() => window.sistemica.verificar.membros({ grupo: 'r13-h3' }))).toEqual([{ video: 'L', id: 'C0024' }]);
+    expect(await responder(page, 'duvidas', 'sim')).toMatchObject({ recusado: true, motivo: 'Este grupo não tem resposta em bloco.' });
+    expect(await page.evaluate(() => window.sistemica.verificar.responder({ grupo: 'r13-h3', resposta: 'talvez' } as never))).toMatchObject({
+      recusado: true, motivo: 'A ação pedida não está num formato válido.',
+    });
+
+    const r = await responder(page, 'r13-h3', 'nao');
+    expect(r).toEqual({
+      lote: 2, avisos: [], alvos: [{ video: 'L', id: 'C0024' }],
+      pilha: { desfazer: 'Recusar todos (não): Fraude eleitoral (R13-H3)', refazer: null, ultimoLoteEm: expect.any(String) },
+    });
+    const respostaDe = async (g: string) => {
+      const lista = await page.evaluate(() => window.sistemica.verificar.grupos());
+      return Array.isArray(lista) ? lista.find((x) => x.id === g)?.respostaAtual : 'sem-projeto';
+    };
+    expect(await respostaDe('r13-h3')).toBe('nao');
+    expect(await responder(page, 'r13-h3', 'nao')).toMatchObject({ lote: 0, avisos: ['O grupo já estava com a resposta "não".'] });
+    expect(await page.evaluate(() => window.sistemica.desfazer())).toMatchObject({ resumo: 'Desfeito: Recusar todos (não): Fraude eleitoral (R13-H3)' });
+    expect(await respostaDe('r13-h3')).toBeNull();
+
+    expect(await page.evaluate(() => window.sistemica.revisao.revisadosHoje())).toBe(0);
+    expect(await responder(page, 'r10-h4', 'sim')).toMatchObject({ avisos: [], pilha: { desfazer: 'Aprovar todos (sim): Apelidos da regra R10 (H4)' } });
+    expect(await page.evaluate(() => window.sistemica.revisao.revisadosHoje())).toBe(4);
+    expect(await page.evaluate(() => window.sistemica.reconstruir.conferir())).toEqual({ igual: true, diferencas: [] });
+  } finally {
+    await com.app.close();
+  }
+});

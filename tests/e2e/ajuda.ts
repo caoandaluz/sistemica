@@ -37,10 +37,11 @@ export function pacoteFicticio(): Promise<string> {
 /**
  * Lança o app com `SISTEMICA_TESTE=1` e `SISTEMICA_DADOS_APP` (uma pasta nova, ou `dadosApp` para reabrir os mesmos
  * dados); com `pacote`, `SISTEMICA_PACOTE` substitui o diálogo de "Abrir pacote"; com `embutido`,
- * `SISTEMICA_PROJETO_EMBUTIDO` faz essa pasta valer como a `resources/projeto` do instalador "com projeto".
+ * `SISTEMICA_PROJETO_EMBUTIDO` faz essa pasta valer como a `resources/projeto` do instalador "com projeto"; com
+ * `conferidas` (`grupo=sha256,...` ou `*`), `SISTEMICA_CONFERIDAS` substitui `RESPOSTAS_CONFERIDAS`.
  */
 export async function lancar(
-  opcoes: { pacote?: string; dadosApp?: string; embutido?: string } = {},
+  opcoes: { pacote?: string; dadosApp?: string; embutido?: string; conferidas?: string } = {},
 ): Promise<{ app: ElectronApplication; page: Page; dadosApp: string }> {
   const dadosApp = opcoes.dadosApp ?? pastaTemporaria('sistemica-e2e-dados-');
   const env: Record<string, string> = {};
@@ -50,6 +51,7 @@ export async function lancar(
     { SISTEMICA_TESTE: '1', SISTEMICA_DADOS_APP: dadosApp },
     opcoes.pacote ? { SISTEMICA_PACOTE: opcoes.pacote } : {},
     opcoes.embutido ? { SISTEMICA_PROJETO_EMBUTIDO: opcoes.embutido } : {},
+    opcoes.conferidas ? { SISTEMICA_CONFERIDAS: opcoes.conferidas } : {},
   );
   const app = await electron.launch({ args: ['.'], env });
   repassarRegistro(app);
