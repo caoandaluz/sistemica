@@ -4,6 +4,7 @@ import type { Alvo, AplicacaoFicha, CodigoInfo, EstadoRevisao, Ficha, Ironia, Po
 import { EditorCodigos, AVISO_MODO_ADMIN } from '../componentes/EditorCodigos';
 import { Info } from '../componentes/Info';
 import { atualizar, desfazer, lojaApp, refazer } from '../estado/app';
+import { abrirDialogoPonto } from '../estado/salvamentos';
 import { useLoja } from '../estado/loja';
 import { aplicarLote, codigosEditaveis, operacaoDeAtores, operacoesDeCodigos } from './acoes';
 
@@ -244,7 +245,10 @@ export function FaixaCategorias({ ficha, alvo, codigos, admin, somenteLeitura, h
         </button>
         <BotaoDesligado rotulo="Ver no livro de códigos" motivo="Chega numa próxima versão." />
         <span className="faixa-espaco" />
-        <BotaoDesligado rotulo="Criar ponto de salvamento" motivo="Chega numa próxima versão." />
+        <button type="button" className="botao" disabled={somenteLeitura} title={somenteLeitura ? 'Aberto só para leitura.' : 'Marca o estado atual do projeto com um nome'} onClick={abrirDialogoPonto}>
+          Criar ponto de salvamento
+        </button>
+        <Info texto="Marca o estado atual do projeto com um nome. O ponto pode ser restaurado depois, no modo administrador (aba Histórico)." />
       </div>
     </section>
   );

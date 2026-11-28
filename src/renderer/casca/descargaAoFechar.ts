@@ -10,8 +10,8 @@ const ESPERA_LOTES_MS = 2000;
 
 /** Tira o foco do campo em edição (os campos gravam ao sair), espera os lotes e grava as anotações pendentes. */
 export async function descarregarAoFechar(): Promise<void> {
-  const ativo = document.activeElement;
-  if (ativo instanceof HTMLElement && ativo !== document.body) ativo.blur();
+  const ativo = typeof document === 'undefined' ? null : document.activeElement;
+  if (typeof HTMLElement !== 'undefined' && ativo instanceof HTMLElement && ativo !== document.body) ativo.blur();
   await aguardarAcoes(ESPERA_LOTES_MS);
   await anotacoes.descarregar();
 }

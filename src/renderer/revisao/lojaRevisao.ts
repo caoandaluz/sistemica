@@ -1,6 +1,6 @@
 import { chaveAlvo, type Alvo, type GrupoResumo } from '../../compartilhado/tipos';
 import { api } from '../api';
-import { aoAbrirProjeto, aoMudarAlvos } from '../estado/app';
+import { aoAbrirProjeto, aoMudarAlvos, aoRecarregarTudo } from '../estado/app';
 import { definirFila } from '../estado/fila';
 import { ir } from '../estado/navegacao';
 import { vizinhos } from '../ficha/fila';
@@ -160,6 +160,12 @@ export async function carregarRevisadosHoje(): Promise<void> {
 
 // lote, desfazer e refazer mudam estados e respostas: depois de a Revisão ter sido aberta, grupos e contagem acompanham
 aoMudarAlvos(async () => {
+  if (!lojaRevisao.obter().gruposCarregados) return;
+  await Promise.all([carregarGrupos(), carregarRevisadosHoje()]);
+});
+
+// restaurar um ponto ou um backup muda estados e respostas de qualquer comentário: grupos e contagem se relêem inteiros
+aoRecarregarTudo(async () => {
   if (!lojaRevisao.obter().gruposCarregados) return;
   await Promise.all([carregarGrupos(), carregarRevisadosHoje()]);
 });

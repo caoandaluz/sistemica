@@ -5,6 +5,7 @@ import { Versao } from '../componentes/Versao';
 import { Voltar } from '../componentes/Voltar';
 import { lojaApp, mudarPreferencia } from '../estado/app';
 import { useLoja } from '../estado/loja';
+import { escolherPastaDeCopias } from '../estado/salvamentos';
 
 export function Configuracoes() {
   const prefs = useLoja(lojaApp, (s) => s.preferencias);
@@ -71,6 +72,17 @@ export function Configuracoes() {
           <input type="radio" name="tema" checked={prefs.tema === 'escuro'} onChange={() => void mudarPreferencia('tema', 'escuro')} /> Escuro
         </label>
       </fieldset>
+
+      <div className="campo" data-testid="cfg-pasta-copias">
+        <span id="cfg-pasta-rotulo">Pasta de cópias de segurança</span>
+        <button type="button" className="botao" aria-describedby="cfg-pasta-caminho" onClick={() => void escolherPastaDeCopias()}>
+          Escolher…
+        </button>
+        <Info texto="Cada backup do projeto também é copiado para esta pasta (pode ser no Google Drive ou no OneDrive), para o caso de o computador falhar. Os backups no próprio computador continuam sendo feitos." />
+        <span id="cfg-pasta-caminho" className="suave caminho-pasta" data-testid="cfg-pasta-caminho">
+          {prefs.pastaCopias ?? 'Nenhuma pasta escolhida'}
+        </span>
+      </div>
 
       <p className="suave">As demais configurações chegam numa próxima versão.</p>
       <p className="suave">

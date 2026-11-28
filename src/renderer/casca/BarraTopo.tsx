@@ -2,6 +2,7 @@ import { atualizar, desfazer, lojaApp, refazer } from '../estado/app';
 import { useLoja } from '../estado/loja';
 import { ir, lojaNavegacao, type Aba } from '../estado/navegacao';
 import { Info } from '../componentes/Info';
+import { abrirDialogoPonto } from '../estado/salvamentos';
 import { IconeAtualizar, IconeDesfazer, IconeRefazer, IconeSalvar } from '../componentes/Icones';
 
 export const ABAS: { id: Aba; rotulo: string }[] = [
@@ -85,10 +86,17 @@ export function BarraTopo() {
         <button type="button" className="botao-icone" aria-label="Atualizar" title="Atualizar a tabela e a ficha abertas" onClick={atualizar}>
           <IconeAtualizar />
         </button>
-        <button type="button" className="botao-icone" aria-label="Criar ponto de salvamento" title="Criar ponto de salvamento" disabled>
+        <button
+          type="button"
+          className="botao-icone"
+          aria-label="Criar ponto de salvamento"
+          title={somenteLeitura ? 'Aberto só para leitura: não dá para criar ponto de salvamento.' : 'Criar ponto de salvamento'}
+          disabled={somenteLeitura}
+          onClick={abrirDialogoPonto}
+        >
           <IconeSalvar />
         </button>
-        <Info texto="Criar ponto de salvamento: chega numa próxima versão." />
+        <Info texto="Criar ponto de salvamento: marca o estado atual do projeto com um nome. Os pontos aparecem na aba Histórico e podem ser restaurados no modo administrador." />
         {nome && (
           <span className="usuario" title={nome}>
             <span className="usuario-sigla" aria-hidden="true">

@@ -1,13 +1,17 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import type { EstadoEmbutido } from '../../compartilhado/tipos';
+import { ROTULO_MOTIVO_BACKUP } from '../../compartilhado/rotulos';
+import type { BackupInfo, EstadoEmbutido } from '../../compartilhado/tipos';
 import { api, type ProjetoInstalado } from '../api';
 import { Info } from '../componentes/Info';
 import { Credito } from '../componentes/Credito';
-import { abrirProjeto, carregarPreferencias, lojaApp, mudarPreferencia } from '../estado/app';
+import { abrirProjetoDetalhado, carregarPreferencias, lojaApp, mudarPreferencia, restaurarGuiado, type ResultadoAbertura } from '../estado/app';
+import { dataHora, tamanho } from '../historico/formatos';
 import { useLoja } from '../estado/loja';
 
 const AVISO_JA_INSTALADO =
   'O projeto da pesquisa que veio com o instalador já estava instalado neste computador. O projeto que já existia foi mantido, com as mudanças feitas nele.';
+
+type Oferta = { idProjeto: string; backups: BackupInfo[]; soLeitura?: () => Promise<void> };
 
 /** O aviso do projeto embutido (erro ou já instalado) já apareceu nesta sessão, ou "Abrir pacote" deu certo depois. */
 let avisoDoEmbutidoEncerrado = false;
@@ -26,7 +30,18 @@ export function Inicio() {
   const [preparando, setPreparando] = useState<boolean | null>(null);
   /** Aviso que não é erro (o projeto embutido já estava instalado). */
   const [aviso, setAviso] = useState<string | null>(null);
+  /** Restauração guiada (sem modo administrador): os backups que o Início oferece para o projeto que não abriu. */
+  const [oferta, setOferta] = useState<Oferta | null>(null);
+  const [restaurando, setRestaurando] = useState(false);
   const a = api();
+
+  // o projeto que estava aberto deixou de estar (restauração que falhou): a mensagem aparece aqui, uma vez
+  useEffect(() => {
+    const m = lojaApp.obter().mensagemInicio;
+    if (!m) return;
+    setErro(m);
+    lojaApp.definir({ mensagemInicio: null });
+  }, []);
 
   useEffect(() => {
     if (!a) return;
@@ -69,9 +84,26 @@ export function Inicio() {
     return () => void (vivo = false);
   }, [a]);
 
+  /** O Início só mostra o que não abriu: a mensagem e, quando há, os backups para restaurar. */
+  const mostrar = (r: ResultadoAbertura) => {
+    if (r.tipo === 'aberto') return;
+    setErro(r.mensagem);
+    setOferta(r.restauracao ? { ...r.restauracao, ...(r.soLeitura ? { soLeitura: r.soLeitura } : {}) } : null);
+  };
+
   const abrir = async (id: string) => {
     setJaInstalado(null);
-    setErro(await abrirProjeto(id));
+    setErro(null);
+    setOferta(null);
+    mostrar(await abrirProjetoDetalhado(id));
+  };
+
+  const restaurar = async (b: BackupInfo) => {
+    if (!oferta) return;
+    setRestaurando(true);
+    setErro(null);
+    mostrar(await restaurarGuiado(oferta.idProjeto, b.id));
+    setRestaurando(false);
   };
 
   const abrirPacote = async () => {
@@ -168,6 +200,31 @@ export function Inicio() {
               </button>
             )}
           </div>
+        )}
+        {oferta && (
+          <section className="cartao" aria-labelledby="inicio-restaurar-titulo" data-testid="inicio-restaurar">
+            <div className="linha">
+              <h2 id="inicio-restaurar-titulo">Restaurar uma cópia de segurança</h2>
+              <Info texto="Troca o banco do projeto pela cópia escolhida; as mudanças feitas depois dela se perdem. Não precisa do modo administrador. Se o banco atual ainda existir, o programa guarda uma cópia dele antes, e nada é apagado. Escolha a cópia mais recente que esteja boa." />
+            </div>
+            <ul className="lista-backups">
+              {oferta.backups.map((b) => (
+                <li key={b.id} data-testid="inicio-backup" data-backup-id={b.id}>
+                  <span>{dataHora(b.criadoEm)}</span>
+                  <span className="suave">{ROTULO_MOTIVO_BACKUP[b.motivo]}</span>
+                  <span className="suave">{tamanho(b.bytes)}</span>
+                  <button type="button" className="botao" disabled={restaurando} onClick={() => void restaurar(b)}>
+                    Restaurar este
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {oferta.soLeitura && (
+              <button type="button" className="botao" disabled={restaurando} onClick={() => void oferta.soLeitura?.()}>
+                Abrir só para leitura
+              </button>
+            )}
+          </section>
         )}
       </>
     );

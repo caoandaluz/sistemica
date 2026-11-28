@@ -9,7 +9,7 @@ export type RespostaDesfazer = Awaited<ReturnType<ApiSistemica['desfazer']>>;
  */
 export type ApiCasca = Pick<ApiSistemica, 'preferencias' | 'pilha' | 'desfazer' | 'refazer'> & {
   /** `embutido` só existe no preload real (o instalador "com projeto"); sem ele, o Início não espera nada. */
-  projeto: Pick<ApiSistemica['projeto'], 'abrirPacote' | 'listar' | 'abrir'> & Partial<Pick<ApiSistemica['projeto'], 'embutido'>>;
+  projeto: Pick<ApiSistemica['projeto'], 'abrirPacote' | 'listar' | 'abrir'> & Partial<Pick<ApiSistemica['projeto'], 'embutido' | 'restaurarGuiado'>>;
   /** Tabela mestre (Tarefa 7): o principal real traz os três; a tela se vira sem eles. */
   tabela?: Pick<ApiSistemica['tabela'], 'obter'> & Partial<Pick<ApiSistemica['tabela'], 'linhas'>>;
   livro?: ApiSistemica['livro'];
@@ -20,6 +20,9 @@ export type ApiCasca = Pick<ApiSistemica, 'preferencias' | 'pilha' | 'desfazer' 
   verificar?: ApiSistemica['verificar'];
   /** Contagem dos revisados de hoje (cartão da Revisão). */
   revisao?: ApiSistemica['revisao'];
+  /** Pontos de salvamento e backups (Tarefa 8). */
+  ponto?: ApiSistemica['ponto'];
+  backup?: ApiSistemica['backup'];
   /** Descarga ao fechar a janela (só o preload real tem). */
   aoAntesDeFechar?: ApiSistemica['aoAntesDeFechar'];
 };

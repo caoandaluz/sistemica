@@ -1,11 +1,11 @@
-import type { Alvo, PilhaEstado, Preferencias, RespostaAbrirProjeto } from '../../compartilhado/tipos';
+import type { Alvo, BackupInfo, PilhaEstado, Preferencias, RespostaAbrirProjeto, SemProjeto } from '../../compartilhado/tipos';
 import { api, type RespostaDesfazer } from '../api';
 import { reiniciarFila } from './fila';
 import { criarLoja } from './loja';
 import { ir, lojaNavegacao, reiniciarNavegacao, type Destino } from './navegacao';
 
 export type Aviso = { texto: string; acao?: { rotulo: string; destino: Destino } };
-export type ProjetoAberto = { idProjeto: string; somenteLeitura: boolean; videoDisponivel: Record<'L' | 'E', boolean> };
+export type ProjetoAberto = { idProjeto: string; somenteLeitura: boolean; motivo?: string; videoDisponivel: Record<'L' | 'E', boolean> };
 
 const PILHA_VAZIA: PilhaEstado = { desfazer: null, refazer: null, ultimoLoteEm: null };
 
@@ -14,11 +14,14 @@ export const lojaApp = criarLoja<{
   preferencias: Preferencias | null;
   pilha: PilhaEstado;
   aviso: Aviso | null;
+  /** Mensagem que o Início mostra ao aparecer (o projeto que estava aberto deixou de estar); ele a lê uma vez. */
+  mensagemInicio: string | null;
 }>({
   projeto: null,
   preferencias: null,
   pilha: PILHA_VAZIA,
   aviso: null,
+  mensagemInicio: null,
 });
 
 /** Sobe a cada "Atualizar"; a Tabela mestre e a Ficha assinam e recarregam. */
@@ -26,6 +29,35 @@ export const lojaAtualizacao = criarLoja<{ versao: number }>({ versao: 0 });
 
 export function atualizar(): void {
   lojaAtualizacao.definir((s) => ({ versao: s.versao + 1 }));
+}
+
+const ouvintesDeRecarga = new Set<() => void | Promise<void>>();
+
+/** Quem guarda dados que um ponto ou um backup restaurado muda (grupos de Verificar, contagens) se registra aqui. */
+export function aoRecarregarTudo(fn: () => void | Promise<void>): () => void {
+  ouvintesDeRecarga.add(fn);
+  return () => {
+    ouvintesDeRecarga.delete(fn);
+  };
+}
+
+/**
+ * Depois de restaurar um ponto ou um backup quase tudo pode ter mudado, e a lista `alvos` do resultado só traz
+ * comentários: relê a pilha, manda a Tabela mestre (linhas e códigos), a Ficha aberta e o livro de códigos recarregarem
+ * (`atualizar`) e avisa quem guarda grupos de Verificar e contagens.
+ */
+export async function recarregarTudo(): Promise<void> {
+  const a = api();
+  if (a) {
+    try {
+      const lida = await a.pilha.obter();
+      lojaApp.definir({ pilha: 'erro' in lida ? PILHA_VAZIA : lida });
+    } catch {
+      lojaApp.definir({ pilha: PILHA_VAZIA });
+    }
+  }
+  atualizar();
+  await Promise.allSettled([...ouvintesDeRecarga].map((f) => f()));
 }
 
 export async function carregarPreferencias(): Promise<void> {
@@ -45,13 +77,15 @@ export async function mudarPreferencia<K extends keyof Preferencias>(chave: K, v
   }
 }
 
-/** Mensagem do Início para cada erro de `projeto.abrir` (contrato 1.8). A lista de backups da restauração guiada vem na Tarefa 8. */
+const MENSAGEM_DANIFICADO_SEM_COPIA = 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.';
+
+/** Mensagem do Início para cada erro de `projeto.abrir` (contrato 1.8). */
 const MENSAGEM_ERRO_ABERTURA: Record<Extract<RespostaAbrirProjeto, { erro: string }>['erro'], string> = {
   'em-uso': 'O projeto ainda está sendo fechado por outra janela. Tente de novo em alguns segundos.',
   'sem-acesso': 'Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo.',
   'versao-nova': 'Este projeto foi gravado por uma versão mais nova do Sistemica.',
-  'banco-danificado': 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.',
-  'banco-ausente': 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.',
+  'banco-danificado': MENSAGEM_DANIFICADO_SEM_COPIA,
+  'banco-ausente': MENSAGEM_DANIFICADO_SEM_COPIA,
 };
 
 const ouvintesDeAbertura = new Set<() => void>();
@@ -64,22 +98,137 @@ export function aoAbrirProjeto(fn: () => void): () => void {
   };
 }
 
-export async function abrirProjeto(idProjeto: string): Promise<string | null> {
+/** Os backups que a restauração guiada pode oferecer: a cópia `danificado` nunca é oferecida (contrato 3.5). */
+export function backupsRestauraveis(backups: BackupInfo[] | undefined): BackupInfo[] {
+  return (backups ?? []).filter((b) => b.motivo !== 'danificado');
+}
+
+/** O que o Início precisa para oferecer a restauração guiada de um projeto (sem modo administrador). */
+export type Restauracao = { idProjeto: string; backups: BackupInfo[] };
+
+/**
+ * Resultado de abrir (ou restaurar) um projeto pelo Início. `falha` traz a mensagem; com `restauracao`, o Início lista os
+ * backups ("Restaurar este"). `soLeitura` só existe quando o projeto abriu em leitura por cadeia quebrada e ainda não
+ * entrou na casca: abre o projeto assim mesmo.
+ */
+export type ResultadoAbertura =
+  | { tipo: 'aberto' }
+  | { tipo: 'falha'; mensagem: string; restauracao?: Restauracao; soLeitura?: () => Promise<void> };
+
+type AbertoOk = Exclude<RespostaAbrirProjeto, { erro: string }>;
+
+function falhaDeAbertura(idProjeto: string, r: Extract<RespostaAbrirProjeto, { erro: string }>): ResultadoAbertura {
+  if (r.erro === 'banco-danificado' || r.erro === 'banco-ausente') {
+    const backups = backupsRestauraveis(r.backups);
+    if (backups.length > 0) {
+      const o = r.erro === 'banco-ausente' ? 'O banco deste projeto não foi encontrado.' : 'O banco deste projeto está danificado.';
+      return { tipo: 'falha', mensagem: `${o} Escolha uma cópia de segurança para restaurar.`, restauracao: { idProjeto, backups } };
+    }
+  }
+  return { tipo: 'falha', mensagem: MENSAGEM_ERRO_ABERTURA[r.erro] };
+}
+
+/** Entra na casca com um projeto aberto pelo principal. `reiniciar`: abertura nova (as telas recomeçam do zero). */
+async function entrarNoProjeto(idProjeto: string, r: AbertoOk, reiniciar: boolean): Promise<void> {
   const a = api();
-  if (!a) return 'Sem ligação com o programa.';
-  try {
-    const r = await a.projeto.abrir({ idProjeto });
-    if ('erro' in r) return MENSAGEM_ERRO_ABERTURA[r.erro];
-    const lida = await a.pilha.obter();
-    const pilha = 'erro' in lida ? PILHA_VAZIA : lida;
+  const lida = a ? await a.pilha.obter() : PILHA_VAZIA;
+  const pilha = 'erro' in lida ? PILHA_VAZIA : lida;
+  if (reiniciar) {
     reiniciarNavegacao();
     reiniciarFila();
     for (const f of [...ouvintesDeAbertura]) f();
-    lojaApp.definir({ projeto: { idProjeto, somenteLeitura: r.somenteLeitura, videoDisponivel: r.videoDisponivel }, aviso: null, pilha });
-    return null;
-  } catch {
-    return 'Não foi possível abrir o projeto. Tente de novo.';
   }
+  lojaApp.definir({
+    projeto: { idProjeto, somenteLeitura: r.somenteLeitura, ...(r.motivo ? { motivo: r.motivo } : {}), videoDisponivel: r.videoDisponivel },
+    aviso: null,
+    mensagemInicio: null,
+    pilha,
+  });
+}
+
+/**
+ * Abre o projeto pelo Início. Com `oferecerRestauracao`, o projeto que abre em leitura por cadeia quebrada, com
+ * backups, não entra na casca de imediato: o Início lista os backups e oferece "Abrir só para leitura" (contrato 1.8, g).
+ */
+export async function abrirProjetoDetalhado(idProjeto: string, oferecerRestauracao = true): Promise<ResultadoAbertura> {
+  const a = api();
+  if (!a) return { tipo: 'falha', mensagem: 'Sem ligação com o programa.' };
+  try {
+    const r = await a.projeto.abrir({ idProjeto });
+    if ('erro' in r) return falhaDeAbertura(idProjeto, r);
+    const backups = backupsRestauraveis(r.backups);
+    if (oferecerRestauracao && r.somenteLeitura && backups.length > 0) {
+      return {
+        tipo: 'falha',
+        mensagem: `${r.motivo ?? 'O registro de mudanças não confere.'} Você pode restaurar uma cópia de segurança ou abrir só para leitura.`,
+        restauracao: { idProjeto, backups },
+        soLeitura: () => entrarNoProjeto(idProjeto, r, true),
+      };
+    }
+    await entrarNoProjeto(idProjeto, r, true);
+    return { tipo: 'aberto' };
+  } catch {
+    return { tipo: 'falha', mensagem: 'Não foi possível abrir o projeto. Tente de novo.' };
+  }
+}
+
+/** Abre o projeto e entra na casca sempre que ele abre (mesmo em leitura). `null` se abriu; senão, a mensagem. */
+export async function abrirProjeto(idProjeto: string): Promise<string | null> {
+  const r = await abrirProjetoDetalhado(idProjeto, false);
+  return r.tipo === 'aberto' ? null : r.mensagem;
+}
+
+/**
+ * Restauração guiada (sem modo administrador) pelo Início: restaura o backup e reabre pelas checagens. Se o principal
+ * recusar depois de fechar o projeto, ou a reabertura falhar, o programa fica no Início com a mensagem; nunca numa tela
+ * de projeto que já não está aberto.
+ */
+export async function restaurarGuiado(idProjeto: string, idBackup: string): Promise<ResultadoAbertura> {
+  const a = api();
+  if (!a?.projeto.restaurarGuiado) return { tipo: 'falha', mensagem: 'Sem ligação com o programa.' };
+  let r;
+  try {
+    r = await a.projeto.restaurarGuiado({ idProjeto, idBackup });
+  } catch {
+    voltarAoInicio();
+    return { tipo: 'falha', mensagem: 'Não foi possível restaurar o backup. Tente de novo.' };
+  }
+  if ('erro' in r) {
+    voltarAoInicio();
+    if (r.erro === 'recusado') return { tipo: 'falha', mensagem: r.detalhe };
+    return falhaDeAbertura(idProjeto, r);
+  }
+  try {
+    await entrarNoProjeto(idProjeto, r, true);
+  } catch {
+    voltarAoInicio();
+    return { tipo: 'falha', mensagem: 'O backup foi restaurado, mas não foi possível abrir o projeto. Tente de novo.' };
+  }
+  return { tipo: 'aberto' };
+}
+
+export const MENSAGEM_SEM_PROJETO = 'Nenhum projeto aberto. Abra o projeto de novo.';
+
+/**
+ * Depois de `backup.restaurar` o principal reabriu o projeto: a casca fica onde estava, com o que a reabertura disse
+ * (leitura ou escrita, vídeos), e tudo é recarregado. Se a reabertura falhou, o projeto já não está aberto: volta ao Início
+ * com a mensagem. `true` se o projeto segue aberto.
+ */
+export async function retomarAposRestauracao(r: RespostaAbrirProjeto | SemProjeto): Promise<boolean> {
+  const id = lojaApp.obter().projeto?.idProjeto;
+  if ('erro' in r) {
+    voltarAoInicio(r.erro === 'sem-projeto' ? MENSAGEM_SEM_PROJETO : MENSAGEM_ERRO_ABERTURA[r.erro]);
+    return false;
+  }
+  if (!id) return false;
+  await entrarNoProjeto(id, r, false);
+  await recarregarTudo();
+  return true;
+}
+
+/** Sai da casca para o Início; `mensagem` aparece lá (o projeto que estava aberto deixou de estar). */
+export function voltarAoInicio(mensagem: string | null = null): void {
+  lojaApp.definir({ projeto: null, aviso: null, pilha: PILHA_VAZIA, mensagemInicio: mensagem });
 }
 
 export function fecharProjeto(): void {

@@ -11,6 +11,9 @@ body.tema-claro {
   --sobre-acento: #ffffff;
   --foco: #1f5f9e;
   --desligado: #5d6875;
+  --amarelo-fundo: #fff2b8;
+  --amarelo-borda: #b58900;
+  --amarelo-texto: #3d2f00;
 }
 body.tema-escuro {
   --fundo: #12161b;
@@ -23,6 +26,9 @@ body.tema-escuro {
   --sobre-acento: #0e1418;
   --foco: #8bbcf0;
   --desligado: #98a3b0;
+  --amarelo-fundo: #4a3d0c;
+  --amarelo-borda: #c9a227;
+  --amarelo-texto: #fdf1c2;
 }
 
 * { box-sizing: border-box; }
@@ -271,3 +277,25 @@ body.tema-escuro .pill-estado-nao_confiavel { color: #f09a94; }
 .barra-acoes { padding: 0 0 8px; }
 .acao-grupo { display: grid; gap: 6px; border: 1px solid var(--linha); border-radius: 8px; padding: 8px; margin: 0; }
 .acao-grupo legend { font-size: 0.85rem; color: var(--suave); padding: 0 4px; }
+
+/* faixa de só leitura, convite da pasta de cópias, salvamentos */
+.faixa-so-leitura, .faixa-convite {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px;
+  background: var(--amarelo-fundo); color: var(--amarelo-texto); border-bottom: 1px solid var(--amarelo-borda);
+}
+.faixa-convite .botao { padding: 4px 12px; }
+.salvamentos h3 { font-size: 1rem; margin: 1.2em 0 0.4em; }
+.salvamentos .linha { flex-wrap: wrap; }
+.tabela-salvamentos { width: 100%; border-collapse: collapse; margin: 4px 0 12px; }
+.tabela-salvamentos th, .tabela-salvamentos td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--linha); vertical-align: middle; }
+.tabela-salvamentos th { font-weight: 600; color: var(--suave); font-size: 0.85rem; }
+.acoes-linha { display: flex; gap: 6px; justify-content: flex-end; }
+.selo-pequeno { margin-left: 8px; font-size: 0.75rem; padding: 0 8px; color: var(--suave); }
+.so-leitor-de-tela { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.contador { font-size: 0.85rem; }
+.contador-excedido { color: #b3261e; font-weight: 600; }
+body.tema-escuro .contador-excedido { color: #ff8a80; }
+.lista-backups { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 6px; }
+.lista-backups li { display: grid; grid-template-columns: 9.5em 1fr 5em auto; align-items: center; gap: 12px; }
+.cartao > .linha:first-child h2 { margin-top: 0; }
+.caminho-pasta { overflow-wrap: anywhere; }

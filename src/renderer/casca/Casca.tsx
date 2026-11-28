@@ -1,9 +1,14 @@
 import { useEffect } from 'react';
 import { desfazer, refazer } from '../estado/app';
 import { alvoEhCampoDeTexto } from '../estado/atalhos';
+import { Voltar } from '../componentes/Voltar';
 import { useLoja } from '../estado/loja';
 import { lojaNavegacao } from '../estado/navegacao';
+import { ConviteCopias } from '../componentes/ConviteCopias';
+import { DialogoPonto } from '../componentes/DialogoPonto';
+import { FaixaSoLeitura } from '../componentes/FaixaSoLeitura';
 import { Ficha } from '../ficha/Ficha';
+import { Salvamentos } from '../historico/Salvamentos';
 import { Revisao } from '../revisao/Revisao';
 import { TabelaMestre } from '../tabela/TabelaMestre';
 import { Configuracoes } from '../telas/Configuracoes';
@@ -29,6 +34,20 @@ function useAtalhos() {
     document.addEventListener('keydown', aoTeclar);
     return () => document.removeEventListener('keydown', aoTeclar);
   }, []);
+}
+
+/** Aba Histórico: os salvamentos; a linha do tempo completa ainda não existe. */
+function Historico() {
+  return (
+    <section className="tela" aria-labelledby="titulo-historico">
+      <div className="tela-topo">
+        <Voltar />
+      </div>
+      <h1 id="titulo-historico">Histórico</h1>
+      <Salvamentos />
+      <p className="suave">A linha do tempo completa chega numa próxima versão.</p>
+    </section>
+  );
 }
 
 export function Casca() {
@@ -59,7 +78,7 @@ export function Casca() {
         tela = <EmBreve titulo="Importar e exportar" />;
         break;
       case 'historico':
-        tela = <EmBreve titulo="Histórico" />;
+        tela = <Historico />;
         break;
       case 'livro':
         tela = <EmBreve titulo="Livro de códigos" />;
@@ -71,8 +90,11 @@ export function Casca() {
       <ColunaLateral />
       <div className="casca-corpo">
         <BarraTopo />
+        <FaixaSoLeitura />
+        <ConviteCopias />
         <main className="conteudo">{tela}</main>
       </div>
+      <DialogoPonto />
     </div>
   );
 }

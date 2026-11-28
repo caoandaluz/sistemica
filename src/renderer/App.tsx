@@ -4,6 +4,7 @@ import { Versao } from './componentes/Versao';
 import { Casca } from './casca/Casca';
 import { registrarDescargaAoFechar } from './casca/descargaAoFechar';
 import { lojaApp } from './estado/app';
+import { inscreverAvisosDeBackup } from './estado/salvamentos';
 import { useLoja } from './estado/loja';
 import { Inicio } from './telas/Inicio';
 
@@ -43,6 +44,8 @@ function Aplicativo() {
   useAparencia();
   // uma descarga ao fechar para o app inteiro, desde a partida (não só depois de abrir uma ficha)
   useEffect(() => registrarDescargaAoFechar(), []);
+  // avisos do principal sobre backups (espaço no disco, espelho): uma vez por motivo e sessão
+  useEffect(() => inscreverAvisosDeBackup(), []);
   const aberto = useLoja(lojaApp, (s) => s.projeto !== null);
   // o aviso fica na raiz: aparece também no Início (ex.: falha ao gravar o nome na primeira vez)
   return (
