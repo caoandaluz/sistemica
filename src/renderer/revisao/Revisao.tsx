@@ -6,6 +6,7 @@ import { Voltar } from '../componentes/Voltar';
 import { lojaApp, lojaAtualizacao, mostrarAviso } from '../estado/app';
 import { aplicarLote } from '../estado/lotes';
 import { useLoja } from '../estado/loja';
+import { MENSAGEM_SO_LEITURA } from '../estado/salvamentos';
 import { Menu } from '../tabela/BarraFiltros';
 import { descricaoDoLote, operacoesEmSelecao, AVISO_MUITAS_OPERACOES, LIMITE_OPERACOES } from '../tabela/edicao';
 import { carregarTabela, linhaDoAlvo, lojaTabela } from '../tabela/lojaTabela';
@@ -23,6 +24,7 @@ function MudarEstado() {
   const vista = useLoja(lojaRevisao, (s) => s.vista);
   const selecionados = useLoja(lojaRevisao, (s) => s.selecionados);
   const n = useMemo(() => vista.filter((a) => selecionados.has(chaveAlvo(a))).length, [vista, selecionados]);
+  const somenteLeitura = useLoja(lojaApp, (s) => s.projeto?.somenteLeitura ?? false);
 
   const aplicar = async (fechar: () => void) => {
     const alvos = selecionadosVisiveis();
@@ -40,7 +42,7 @@ function MudarEstado() {
   };
 
   return (
-    <Menu rotulo="Mudar estado dos selecionados" testid="menu-mudar-estado">
+    <Menu rotulo="Mudar estado dos selecionados" testid="menu-mudar-estado" desligado={somenteLeitura} {...(somenteLeitura ? { dica: MENSAGEM_SO_LEITURA } : {})}>
       {(fechar) => (
         <>
           <div className="popover-cab">

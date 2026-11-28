@@ -8,7 +8,14 @@ import { FILTRO_VAZIO, lojaTabela, mudarColunas, mudarCongeladas, mudarFiltro, m
 import type { Ordem } from './ordenar';
 
 /** Botão que abre um painel logo abaixo; fecha com Esc ou ao clicar fora. O conteúdo pode pedir `fechar` (depois de aplicar). */
-export function Menu({ rotulo, testid, children }: { rotulo: string; testid: string; children: ReactNode | ((fechar: () => void) => ReactNode) }) {
+export function Menu({ rotulo, testid, desligado = false, dica, children }: {
+  rotulo: string;
+  testid: string;
+  /** Botão desligado (o menu não abre), com `dica` dizendo por quê. */
+  desligado?: boolean;
+  dica?: string;
+  children: ReactNode | ((fechar: () => void) => ReactNode);
+}) {
   const [aberto, setAberto] = useState(false);
   const raiz = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -26,10 +33,10 @@ export function Menu({ rotulo, testid, children }: { rotulo: string; testid: str
   }, [aberto]);
   return (
     <div className="menu" ref={raiz}>
-      <button type="button" className="botao" data-testid={testid} aria-haspopup="dialog" aria-expanded={aberto} onClick={() => setAberto((a) => !a)}>
+      <button type="button" className="botao" data-testid={testid} aria-haspopup="dialog" aria-expanded={aberto} disabled={desligado} title={dica} onClick={() => setAberto((a) => !a)}>
         {rotulo}
       </button>
-      {aberto && (
+      {aberto && !desligado && (
         <div className="popover menu-painel" role="dialog" aria-label={rotulo}>
           {typeof children === 'function' ? children(() => setAberto(false)) : children}
         </div>

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import type { GrupoResumo } from '../../compartilhado/tipos';
 import { Info } from '../componentes/Info';
+import { lojaApp } from '../estado/app';
 import { useLoja } from '../estado/loja';
+import { MENSAGEM_SO_LEITURA } from '../estado/salvamentos';
 import { responderGrupoDetalhado } from '../estado/lotes';
 import { lojaTabela } from '../tabela/lojaTabela';
 import { rotuloResposta } from './Cartoes';
@@ -40,7 +42,10 @@ function RespostaDoGrupo({ grupo }: { grupo: GrupoResumo }) {
   const [confirmando, setConfirmando] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [resultado, setResultado] = useState<Resultado | null>(null);
-  const ligado = grupo.conferido && !ocupado;
+  const somenteLeitura = useLoja(lojaApp, (s) => s.projeto?.somenteLeitura ?? false);
+  const ligado = grupo.conferido && !ocupado && !somenteLeitura;
+  // só leitura: o mesmo motivo das outras telas, na dica dos botões
+  const dica = somenteLeitura ? MENSAGEM_SO_LEITURA : undefined;
 
   const responder = async (resposta: 'sim' | 'nao' | null) => {
     setConfirmando(false);
@@ -64,15 +69,15 @@ function RespostaDoGrupo({ grupo }: { grupo: GrupoResumo }) {
         <Info texto="O que já foi respondido para o grupo todo. Cada resposta vira um passo só de desfazer (Ctrl+Z) e dá para trocar a resposta depois, desde que nenhum comentário do grupo tenha sido mexido à mão desde então. Se algum foi, a troca é recusada e a mensagem lista quais comentários mudaram (até 20)." />
       </div>
       <div className="resposta-botoes">
-        <button type="button" className="botao botao-principal" disabled={!ligado} onClick={() => void responder('sim')}>
+        <button type="button" className="botao botao-principal" disabled={!ligado} title={dica} onClick={() => void responder('sim')}>
           Aprovar todos (sim)
         </button>
         <Info texto="Marca como Confiável os comentários do grupo que ainda não foram revisados e aplica o que o “sim” prevê. Quem já tem estado de revisão não muda." />
-        <button type="button" className="botao" disabled={!ligado} onClick={() => setConfirmando(true)}>
+        <button type="button" className="botao" disabled={!ligado} title={dica} onClick={() => setConfirmando(true)}>
           Recusar todos (não)
         </button>
         <Info texto="Aplica o “não” do grupo: tira os códigos e atores que a regra aplicou a esses comentários. Pede confirmação antes." />
-        <button type="button" className="botao" disabled={!ligado || grupo.respostaAtual === null} onClick={() => void responder(null)}>
+        <button type="button" className="botao" disabled={!ligado || grupo.respostaAtual === null} title={dica} onClick={() => void responder(null)}>
           Limpar resposta
         </button>
         <Info texto="Desfaz o efeito da resposta atual do grupo e deixa o grupo sem resposta." />

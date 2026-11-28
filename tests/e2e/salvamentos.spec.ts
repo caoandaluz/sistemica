@@ -262,7 +262,7 @@ test('só leitura (cadeia quebrada): faixa amarela com o motivo, botões de grav
   db.exec(`UPDATE evento SET hash = '${'a'.repeat(64)}' WHERE n = 1`);
   db.close();
 
-  const segunda = await lancar({ dadosApp });
+  const segunda = await lancar({ dadosApp, conferidas: '*' });
   const { page } = segunda;
   try {
     await expect(page.getByRole('button', { name: /Laje e Eduardo/ }).first()).toBeVisible();
@@ -277,6 +277,18 @@ test('só leitura (cadeia quebrada): faixa amarela com o motivo, botões de grav
     await historico(page).click();
     await expect(page.getByRole('button', { name: 'Fazer backup agora' })).toBeDisabled();
     await expect(page.getByTestId('salvamentos-aviso-restaurar')).toContainText('só para leitura');
+    // Revisão: com o grupo conferido (gancho), as respostas em bloco e "Mudar estado dos selecionados" ficam desligados,
+    // com o mesmo motivo das outras telas
+    await page.getByRole('tab', { name: 'Revisão', exact: true }).click();
+    await page.getByTestId('chip-r10-h4').click();
+    await expect(page.getByTestId('painel-verificar')).toBeVisible();
+    for (const nome of ['Aprovar todos (sim)', 'Recusar todos (não)', 'Limpar resposta']) {
+      const b = page.getByRole('button', { name: nome });
+      await expect(b).toBeDisabled();
+      await expect(b).toHaveAttribute('title', 'O projeto está aberto só para leitura.');
+    }
+    await expect(page.getByTestId('menu-mudar-estado')).toBeDisabled();
+    await expect(page.getByTestId('menu-mudar-estado')).toHaveAttribute('title', 'O projeto está aberto só para leitura.');
   } finally {
     await segunda.app.close();
   }
