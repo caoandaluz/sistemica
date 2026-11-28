@@ -14,7 +14,7 @@ import { gravarLote } from '../../../src/main/db/eventos';
 import { aplicarLote, comporLote, ErroOperacao, ErroPermissao, type Contexto } from '../../../src/main/db/motor';
 import { Pilha } from '../../../src/main/db/pilha';
 import { conferirReconstrucao } from '../../../src/main/db/reconstruir';
-import { loteDaRespostaVigente, membrosDoGrupo, responderGrupo, resumoGrupos } from '../../../src/main/db/verificar';
+import { loteDaRespostaVigente, membrosDoGrupo, mensagemDeConflito, responderGrupo, resumoGrupos } from '../../../src/main/db/verificar';
 import { cadeiaQuebrada, conta, contexto, limparProjetos, novoProjeto, um } from './projeto-teste';
 
 // Pasta temporária própria deste arquivo (projetos e reconstruções): o teste da Etapa 1 que confere que a reconstrução
@@ -431,6 +431,36 @@ describe('responderGrupo', () => {
     expect(nLotes(b)).toBe(antes);
     expect(retrato(b)).toEqual(r);
     expect(resposta(b, 'r13-h3')).toBe('nao');
+  });
+
+  test('conflito em dois membros: a recusa lista os dois (vídeo e id, sem texto) e nada grava', () => {
+    const { banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    responderGrupo(b, 'r10-h4', 'nao', contexto(), conf);
+    // o pesquisador devolve à mão os atores de dois membros
+    aplicarLote(b, { descricao: 'à mão', operacoes: [
+      { tipo: 'atores.mudar', alvo: L('C0018'), valor: [{ ator: 'Outro ator', regra: 'MANUAL' }] },
+      { tipo: 'atores.mudar', alvo: E('C0017'), valor: [{ ator: 'Outro ator', regra: 'MANUAL' }] },
+    ] }, contexto());
+    const antes = nLotes(b);
+    const r = retrato(b);
+    let msg = '';
+    try {
+      responderGrupo(b, 'r10-h4', 'sim', contexto(), conf);
+    } catch (e) {
+      msg = (e as Error).message;
+    }
+    expect(msg).toBe('Eduardo C0017, Laje C0018 mudaram depois da resposta atual; a resposta do grupo não foi trocada.');
+    expect(nLotes(b)).toBe(antes);
+    expect(retrato(b)).toEqual(r);
+    expect(resposta(b, 'r10-h4')).toBe('nao');
+  });
+
+  test('a lista de conflitos para em 20, com "e mais N"', () => {
+    expect(mensagemDeConflito(['Laje C0001'])).toBe('Laje C0001 mudou depois da resposta atual; a resposta do grupo não foi trocada.');
+    const muitos = Array.from({ length: 23 }, (_, i) => `Laje C${String(i + 1).padStart(4, '0')}`);
+    const m = mensagemDeConflito(muitos);
+    expect(m).toBe(`${muitos.slice(0, 20).join(', ')} e mais 3 mudaram depois da resposta atual; a resposta do grupo não foi trocada.`);
   });
 
   test('desfazer a resposta volta tudo, inclusive resposta_atual', () => {

@@ -157,6 +157,20 @@ function operacoesDaResposta(banco: Banco, lote: number, grupo: string, resposta
   return eventos.slice(i + 1).filter((e) => e.classe === 'dados');
 }
 
+/** No máximo tantos comentários citados na recusa por conflito; o resto vira "e mais N". */
+const MAX_CONFLITOS_CITADOS = 20;
+
+/**
+ * Recusa de `verificar.responder` quando comentários do grupo mudaram depois da resposta vigente: todos os comentários
+ * em conflito (rótulo do vídeo e id, nunca texto), até 20, e "e mais N" para o resto.
+ */
+export function mensagemDeConflito(rotulos: string[]): string {
+  const citados = rotulos.slice(0, MAX_CONFLITOS_CITADOS).join(', ');
+  const resto = rotulos.length - MAX_CONFLITOS_CITADOS;
+  const lista = resto > 0 ? `${citados} e mais ${resto}` : citados;
+  return `${lista} ${rotulos.length === 1 ? 'mudou' : 'mudaram'} depois da resposta atual; a resposta do grupo não foi trocada.`;
+}
+
 function descricaoDaResposta(titulo: string, resposta: RespostaGrupo): string {
   if (resposta === 'sim') return `Aprovar todos (sim): ${titulo}`;
   if (resposta === 'nao') return `Recusar todos (não): ${titulo}`;
@@ -197,13 +211,19 @@ export function responderGrupo(
     soNaoRevisados: new Set(doSim),
     antes: (emitir) => {
       // (a) inversos das operações da resposta vigente, em ordem inversa, cada alvo conferido antes (contrato 3.3)
+      // todos os comentários em conflito vão na recusa (vídeo e id, sem texto); a transação desfaz o que já foi emitido
       const lote = loteDaRespostaVigente(banco, grupo);
       const vigentes = lote === null ? [] : operacoesDaResposta(banco, lote, grupo, g.resposta_atual);
+      const conflitos: string[] = [];
       for (const ev of vigentes.reverse()) {
-        if (!conferirAlvo(banco, ev, 'depois'))
-          throw new ErroOperacao(`${descreverAlvo(ev.alvo)} mudou depois da resposta atual; a resposta do grupo não foi trocada.`);
+        if (!conferirAlvo(banco, ev, 'depois')) {
+          const d = descreverAlvo(ev.alvo);
+          if (!conflitos.includes(d)) conflitos.push(d);
+          continue;
+        }
         emitir(ev.tipo, ev.alvo, JSON.parse(ev.depois) as unknown, JSON.parse(ev.antes) as unknown);
       }
+      if (conflitos.length > 0) throw new ErroOperacao(mensagemDeConflito(conflitos));
       // (b) um só verificar.responder; (c) as operações vêm depois, pelo compositor
       emitir('verificar.responder', alvoDoGrupo(grupo), g.resposta_atual, resposta);
     },

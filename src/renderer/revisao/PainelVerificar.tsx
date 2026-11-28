@@ -61,7 +61,7 @@ function RespostaDoGrupo({ grupo }: { grupo: GrupoResumo }) {
         <span>
           Resposta atual: <strong data-testid="resposta-atual">{rotuloResposta(grupo.respostaAtual)}</strong>
         </span>
-        <Info texto="O que já foi respondido para o grupo todo. Cada resposta vira um passo só de desfazer (Ctrl+Z) e dá para trocar a resposta depois, desde que nenhum comentário do grupo tenha sido mexido à mão desde então." />
+        <Info texto="O que já foi respondido para o grupo todo. Cada resposta vira um passo só de desfazer (Ctrl+Z) e dá para trocar a resposta depois, desde que nenhum comentário do grupo tenha sido mexido à mão desde então. Se algum foi, a troca é recusada e a mensagem lista quais comentários mudaram (até 20)." />
       </div>
       <div className="resposta-botoes">
         <button type="button" className="botao botao-principal" disabled={!ligado} onClick={() => void responder('sim')}>
