@@ -179,8 +179,14 @@ test('mudar o estado de dois selecionados: a linha fica até Atualizar (E2) e a 
     await page.getByRole('tab', { name: 'Tabela mestre', exact: true }).click();
     await expect(page.getByTestId('grade')).toBeVisible();
     expect((await linhasDe(page, alvos)).map((l) => l.estado)).toEqual(['confiavel', 'confiavel']);
+    // e a linha na grade (a grade é virtualizada: filtra pelo ID antes, e então a linha está na tela)
+    await page.getByTestId('menu-condicao').click();
+    await page.getByLabel('Coluna da condição').selectOption({ label: 'ID' });
+    await page.getByLabel('Texto da condição').fill(alvos[0]!.id);
+    await page.getByRole('button', { name: 'Adicionar', exact: true }).click();
+    await page.keyboard.press('Escape');
     const visivel = page.locator(`[data-testid=linha][data-id="${alvos[0]!.id}"][data-video="${alvos[0]!.video}"] [data-coluna=estado]`);
-    if (await visivel.count()) await expect(visivel).toHaveText('Confiável');
+    await expect(visivel).toHaveText('Confiável');
     expect(await n(app, 'tabela.obter')).toBe(carregadas);
 
     // de volta à Revisão, a vista continua como estava; "Atualizar" tira as duas
@@ -207,6 +213,276 @@ test('captura da tela de Revisão (para o relatório)', async () => {
       mkdirSync(dirname(destino), { recursive: true });
       await page.screenshot({ path: destino });
     }
+  } finally {
+    await app.close();
+  }
+});
+
+// ---- Revisão rápida e fila da Ficha (Tarefa 7) ----
+
+const NOME_VIDEO = { L: 'Laje', E: 'Eduardo' } as const;
+const janela = (page: Page) => page.getByTestId('revisao-rapida');
+const tituloDe = (a: Alvo) => `Revisão rápida · ${NOME_VIDEO[a.video]} ${a.id}`;
+const AVISO_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos.';
+
+/** Alvos das primeiras `k` linhas da lista, na ordem mostrada (a lista é virtualizada, mas as primeiras estão na tela). */
+async function primeirasLinhas(page: Page, k: number): Promise<Alvo[]> {
+  const els = page.getByTestId('linha-revisao');
+  await expect.poll(() => els.count()).toBeGreaterThanOrEqual(k);
+  const alvos: Alvo[] = [];
+  for (let i = 0; i < k; i++) alvos.push({ video: (await els.nth(i).getAttribute('data-video')) as 'L' | 'E', id: (await els.nth(i).getAttribute('data-id'))! });
+  return alvos;
+}
+const linhaDaLista = (page: Page, a: Alvo) => page.locator(`[data-testid=linha-revisao][data-id="${a.id}"][data-video="${a.video}"]`);
+type FichaLida = { linha: LinhaTabela; anotacoes: { texto: string }[]; aplicacoes: { codigo: string; camada: string }[] };
+const fichaDe = (page: Page, a: Alvo) => page.evaluate((x) => window.sistemica.comentario.obter(x), a) as Promise<FichaLida>;
+const pilhaDe = (page: Page) => page.evaluate(() => window.sistemica.pilha.obter()) as Promise<{ desfazer: string | null; refazer: string | null }>;
+const codigosLiterais = (f: FichaLida) => f.aplicacoes.filter((x) => x.camada === 'literal' && x.codigo !== 'SEM').map((x) => x.codigo).sort();
+const todasAsLinhas = (page: Page) => page.evaluate(() => window.sistemica.tabela.obter()) as Promise<LinhaTabela[]>;
+const comCodigoEditavel = (ls: LinhaTabela[]) => ls.find((l) => l.grupos.length > 0 && l.codigos.some((c) => c.camada === 'literal' && c.codigo !== 'SEM'))!;
+
+test('Revisar abre a janela; Salvar e próximo grava as três mudanças num lote, abre o seguinte, e um Ctrl+Z desfaz tudo', async () => {
+  const { app, page } = await abrir();
+  try {
+    const [a, b] = await primeirasLinhas(page, 2);
+    const antes = await fichaDe(page, a!);
+    const pilhaAntes = await pilhaDe(page);
+
+    await linhaDaLista(page, a!).getByRole('button', { name: /^Revisar/ }).click();
+    await expect(janela(page)).toBeVisible();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(a!));
+    await expect(page.getByTestId('rapida-texto')).toContainText(antes.linha.texto.slice(0, 12));
+    await expect(page.getByTestId('rapida-grupos')).not.toBeEmpty();
+    await expect(page.getByTestId('rapida-contagem')).toHaveText(/^1 de \d+/);
+
+    const novaPosicao = antes.linha.posicao === 'C' ? 'alinhado' : 'contrário';
+    const novoEstado = antes.linha.estado === 'confiavel' ? 'Analisado' : 'Confiável';
+    await janela(page).getByRole('radio', { name: novaPosicao, exact: true }).check();
+    await janela(page).getByRole('radio', { name: novoEstado, exact: true }).check();
+    await janela(page).getByLabel('Comentário da revisão (opcional)').fill('Conferido na revisão rápida');
+    expect(await n(app, 'lote.aplicar')).toBe(0); // nada grava antes do Salvar
+
+    await janela(page).getByRole('button', { name: 'Salvar e próximo' }).click();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(b!));
+    expect(await n(app, 'lote.aplicar')).toBe(1); // um lote só
+    // o seguinte abre limpo
+    await expect(janela(page).getByLabel('Comentário da revisão (opcional)')).toHaveValue('');
+    await expect(page.getByTestId('rapida-contagem')).toHaveText(/^2 de \d+/);
+
+    const depois = await fichaDe(page, a!);
+    expect(depois.linha.posicao).toBe(novaPosicao === 'alinhado' ? 'A' : 'C');
+    expect(depois.linha.estado).toBe(novoEstado === 'Analisado' ? 'analisado' : 'confiavel');
+    expect(depois.anotacoes.map((x) => x.texto)).toContain('Conferido na revisão rápida');
+    expect((await pilhaDe(page)).desfazer).toBe(`Revisão rápida de ${a!.video} ${a!.id}`);
+
+    // um Ctrl+Z desfaz posição, estado e anotação juntos
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await pilhaDe(page)).desfazer).toBe(pilhaAntes.desfazer);
+    expect(await n(app, 'desfazer')).toBe(1);
+    const volta = await fichaDe(page, a!);
+    expect(volta.linha).toEqual(antes.linha);
+    expect(volta.anotacoes).toEqual(antes.anotacoes);
+    expect((await pilhaDe(page)).refazer).toBe(`Revisão rápida de ${a!.video} ${a!.id}`);
+  } finally {
+    await app.close();
+  }
+});
+
+test('teclado: Enter salva e avança, Enter no campo de comentário quebra a linha, Esc fecha sem gravar, Pular avança', async () => {
+  const { app, page } = await abrir();
+  try {
+    await so(page).uncheck();
+    const [a, b, c] = await primeirasLinhas(page, 3);
+    await linhaDaLista(page, a!).getByRole('button', { name: /^Revisar/ }).click();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(a!));
+
+    // Enter no campo de comentário é quebra de linha: não grava nem avança
+    const campo = janela(page).getByLabel('Comentário da revisão (opcional)');
+    await campo.fill('linha 1');
+    await campo.press('Enter');
+    await campo.pressSequentially('linha 2');
+    await expect(campo).toHaveValue('linha 1\nlinha 2');
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(a!));
+    expect(await n(app, 'lote.aplicar')).toBe(0);
+
+    // Esc fecha sem gravar nada
+    await page.keyboard.press('Escape');
+    await expect(janela(page)).toHaveCount(0);
+    expect(await n(app, 'lote.aplicar')).toBe(0);
+    expect((await fichaDe(page, a!)).anotacoes).toEqual([]);
+
+    // reabre: Enter (com o foco numa opção) grava e avança
+    await linhaDaLista(page, a!).getByRole('button', { name: /^Revisar/ }).click();
+    await expect(campo).toHaveValue('');
+    await janela(page).getByRole('radio', { name: 'Analisar', exact: true }).check();
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(b!));
+    expect(await n(app, 'lote.aplicar')).toBe(1);
+    expect((await fichaDe(page, a!)).linha.estado).toBe('analisar');
+
+    // Ctrl+Enter no campo de comentário também salva e avança
+    await campo.fill('ok');
+    await campo.press('Control+Enter');
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(c!));
+    expect((await fichaDe(page, b!)).anotacoes.map((x) => x.texto)).toEqual(['ok']);
+
+    // Salvar e próximo sem mudança só avança, e Pular também: nenhum lote novo
+    const lotes = await n(app, 'lote.aplicar');
+    await janela(page).getByRole('button', { name: 'Salvar e próximo' }).click();
+    await expect(page.getByTestId('rapida-contagem')).toHaveText(/^4 de /);
+    await janela(page).getByRole('button', { name: 'Pular' }).click();
+    await expect(page.getByTestId('rapida-contagem')).toHaveText(/^5 de /);
+    expect(await n(app, 'lote.aplicar')).toBe(lotes);
+  } finally {
+    await app.close();
+  }
+});
+
+test('no fim da lista, Pular e Salvar e próximo fecham a janela com o aviso "Fim da lista"', async () => {
+  const { app, page } = await abrir();
+  try {
+    await page.getByTestId('chip-r13-h3').click();
+    await expect.poll(() => total(page)).toBe(1);
+    const [a] = await primeirasLinhas(page, 1);
+    await linhaDaLista(page, a!).getByRole('button', { name: /^Revisar/ }).click();
+    await expect(page.getByTestId('rapida-contagem')).toHaveText('1 de 1');
+    await janela(page).getByRole('button', { name: 'Pular' }).click();
+    await expect(janela(page)).toHaveCount(0);
+    await expect(page.getByRole('status')).toContainText('Fim da lista');
+
+    await linhaDaLista(page, a!).getByRole('button', { name: /^Revisar/ }).click();
+    await janela(page).getByRole('radio', { name: 'Confiável', exact: true }).check();
+    await janela(page).getByRole('button', { name: 'Salvar e próximo' }).click();
+    await expect(janela(page)).toHaveCount(0);
+    await expect(page.getByRole('status')).toContainText('Fim da lista');
+    expect((await fichaDe(page, a!)).linha.estado).toBe('confiavel');
+  } finally {
+    await app.close();
+  }
+});
+
+test('sem o modo administrador: etiquetas sem "x", sem "+ código" e o aviso no lugar; posição, estado e comentário ainda gravam', async () => {
+  const { app, page } = await abrir();
+  try {
+    const l = comCodigoEditavel(await todasAsLinhas(page));
+    expect(l).toBeDefined();
+    const alvo: Alvo = { video: l.video, id: l.id };
+    const antes = await fichaDe(page, alvo);
+    await so(page).uncheck();
+
+    await linhaDaLista(page, alvo).getByRole('button', { name: /^Revisar/ }).scrollIntoViewIfNeeded();
+    await linhaDaLista(page, alvo).getByRole('button', { name: /^Revisar/ }).click();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(alvo));
+    await expect(page.getByTestId('rapida-tag').first()).toBeVisible();
+    await expect(janela(page).getByRole('button', { name: /Remover código/ })).toHaveCount(0);
+    await expect(janela(page).getByRole('button', { name: '+ código' })).toHaveCount(0);
+    await expect(page.getByTestId('rapida-aviso-admin')).toHaveText(AVISO_ADMIN);
+
+    await janela(page).getByRole('radio', { name: antes.linha.estado === 'analisado' ? 'Confiável' : 'Analisado', exact: true }).check();
+    await janela(page).getByLabel('Comentário da revisão (opcional)').fill('só estado e comentário');
+    await janela(page).getByRole('button', { name: 'Salvar e próximo' }).click();
+    await expect.poll(() => n(app, 'lote.aplicar')).toBe(1);
+    const depois = await fichaDe(page, alvo);
+    expect(depois.aplicacoes).toEqual(antes.aplicacoes); // códigos intocados
+    expect(depois.anotacoes.map((x) => x.texto)).toContain('só estado e comentário');
+  } finally {
+    await app.close();
+  }
+});
+
+test('com o modo administrador: tirar e acrescentar código na janela é parte do mesmo lote, e um Ctrl+Z volta tudo', async () => {
+  const { app, page } = await abrir();
+  try {
+    const l = comCodigoEditavel(await todasAsLinhas(page));
+    const alvo: Alvo = { video: l.video, id: l.id };
+    const antes = await fichaDe(page, alvo);
+
+    await page.getByRole('button', { name: 'Configurações' }).click();
+    await page.getByLabel('Modo administrador').check();
+    await page.getByRole('tab', { name: 'Revisão', exact: true }).click();
+    await so(page).uncheck();
+    await linhaDaLista(page, alvo).getByRole('button', { name: /^Revisar/ }).click();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(alvo));
+    await expect(page.getByTestId('rapida-aviso-admin')).toHaveCount(0);
+
+    const tags = page.getByTestId('rapida-tag');
+    await expect(tags.first()).toBeVisible(); // a ficha da janela já chegou
+    const nTags = await tags.count();
+    await tags.first().getByRole('button', { name: /Remover código/ }).click();
+    await expect(tags).toHaveCount(nTags - 1);
+    // acrescenta um código que a ficha não tem, pelo editor
+    await janela(page).getByRole('button', { name: '+ código' }).click();
+    const editor = page.getByTestId('rapida-editor');
+    await editor.locator('label.editor-item:not(:has(input:checked)) input').first().check();
+    await editor.getByRole('button', { name: 'Aplicar' }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(tags).toHaveCount(nTags);
+    expect(await n(app, 'lote.aplicar')).toBe(0);
+
+    await janela(page).getByRole('button', { name: 'Salvar e próximo' }).click();
+    await expect.poll(() => n(app, 'lote.aplicar')).toBe(1);
+    expect(codigosLiterais(await fichaDe(page, alvo))).not.toEqual(codigosLiterais(antes));
+
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => n(app, 'desfazer')).toBe(1);
+    await expect.poll(async () => codigosLiterais(await fichaDe(page, alvo))).toEqual(codigosLiterais(antes));
+  } finally {
+    await app.close();
+  }
+});
+
+test('a Ficha aberta pela Revisão (pela lista ou pela janela) anda na ordem da Revisão, não na da Tabela mestre', async () => {
+  const { app, page } = await abrir();
+  try {
+    const todas = await todasAsLinhas(page);
+    const chave = (a: Alvo) => `${a.video}:${a.id}`;
+    const ordemTabela = todas.map((l) => chave(l));
+    const linhas = await primeirasLinhas(page, 6);
+    // um par vizinho na Revisão que não é vizinho na Tabela mestre: o "Próximo" só acerta se seguir a Revisão
+    const k = linhas.findIndex((l, i) => i + 1 < linhas.length && ordemTabela[ordemTabela.indexOf(chave(l)) + 1] !== chave(linhas[i + 1]!));
+    expect(k).toBeGreaterThanOrEqual(0);
+    const [de, para] = [linhas[k]!, linhas[k + 1]!];
+    const rotulo = (a: Alvo) => `${NOME_VIDEO[a.video]} · ${a.id}`;
+
+    // pela lista: "Ficha completa"
+    await linhaDaLista(page, de).getByRole('button', { name: /^Abrir a ficha completa/ }).click();
+    await expect(page.getByTestId('ficha-id')).toHaveText(rotulo(de));
+    await page.getByRole('button', { name: /Próximo da fila/ }).click();
+    await expect(page.getByTestId('ficha-id')).toHaveText(rotulo(para));
+    await page.getByRole('button', { name: /Anterior/ }).click();
+    await expect(page.getByTestId('ficha-id')).toHaveText(rotulo(de));
+
+    // pela janela da revisão rápida: "Abrir ficha completa"
+    await page.getByRole('tab', { name: 'Revisão', exact: true }).click();
+    await linhaDaLista(page, de).getByRole('button', { name: /^Revisar/ }).click();
+    await janela(page).getByRole('button', { name: 'Abrir ficha completa' }).click();
+    await expect(janela(page)).toHaveCount(0);
+    await expect(page.getByTestId('ficha-id')).toHaveText(rotulo(de));
+    await page.getByRole('button', { name: /Próximo da fila/ }).click();
+    await expect(page.getByTestId('ficha-id')).toHaveText(rotulo(para));
+
+    // pela Tabela mestre a fila volta a ser a da Tabela
+    await page.getByRole('tab', { name: 'Tabela mestre', exact: true }).click();
+    await expect(page.getByTestId('grade')).toBeVisible();
+    await page.getByRole('button', { name: /^Abrir a ficha de/ }).first().click();
+    await expect(page.getByTestId('ficha')).toHaveAttribute('data-alvo', ordemTabela[0]!);
+    await page.getByRole('button', { name: /Próximo da fila/ }).click();
+    await expect(page.getByTestId('ficha')).toHaveAttribute('data-alvo', ordemTabela[1]!);
+  } finally {
+    await app.close();
+  }
+});
+
+test('com um grupo aberto, a lista ainda mostra pelo menos 8 linhas', async () => {
+  const { app, page } = await abrir('*');
+  try {
+    await so(page).uncheck();
+    await page.getByTestId('chip-r10-h4').click();
+    await expect(page.getByTestId('painel-verificar')).toBeVisible();
+    const caixa = (await page.getByTestId('revisao-lista').boundingBox())!;
+    expect(Math.floor((caixa.height - 32) / 48)).toBeGreaterThanOrEqual(8);
+    // o painel continua ali: dá para responder ao grupo
+    await expect(page.getByRole('button', { name: 'Aprovar todos (sim)' })).toBeVisible();
   } finally {
     await app.close();
   }

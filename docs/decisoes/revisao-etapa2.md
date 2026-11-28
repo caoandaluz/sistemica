@@ -72,3 +72,20 @@ O disco da medida (`D:`) é um HD externo por USB, e o tempo é quase todo de fs
 ### Medidas com os dados reais (Step 4 e Step 5)
 
 `tests/paridade/verificar.test.ts` sobre uma cópia de `Pesquisa Rafa\app\projeto-teste`: membros 472, 24, 47, 73, 216, 222, 128, 159, 391, 118, 147 (contrato 1.3). `r10-h4`: 27 operações no "não" (18 códigos R10-H4 em 15 comentários e 9 listas de atores; 24 comentários). `r13-h3`: 47 operações (47 códigos). Responder "não" a `r13-h3` leva ~220 ms no disco `D:` (HD externo), e o de `r10-h4` ~180 ms; a reconstrução depois de "não" e `null`, 1,4 s. O relatório rodou com o projeto instalado e deu os mesmos hashes da origem de teste (planilha em `C:\Users\alexa\Desktop\Pesquisa Rafa\app\conferencia-respostas.xlsx`, fora do repositório).
+
+## Tarefa 7: revisão rápida e fila da Ficha
+
+### Decisões da implementação
+
+| Decisão | Custo se estiver errada |
+|---|---|
+| **"Comentário da revisão" vira `anotacao.criar`** (decisão do pesquisador): o texto escrito na janela entra no mesmo lote de "Salvar e próximo" como uma anotação do comentário, e aparece na ficha completa; só espaços não vira anotação, e o texto vai sem as bordas em branco | nenhum: um campo próprio exigiria coluna nova, e a anotação já tem desfazer e histórico |
+| **Ordem das operações do lote**: códigos tirados, códigos acrescentados, posição, estado, anotação; só o que mudou em relação à ficha aberta na janela. Descrição na pilha: `Revisão rápida de <L\|E> <id>` | só a ordem dos eventos no histórico |
+| **Enter** em qualquer lugar da janela que não seja botão, lista ou campo de procura = "Salvar e próximo"; **no campo de comentário, Enter fica sendo quebra de linha** e **Ctrl+Enter** salva e avança. **Esc** fecha sem gravar (o "i" aberto e o editor de códigos fecham primeiro) | quem esperasse que Enter no comentário salvasse precisa de Ctrl+Enter; o comentário de uma linha só é o caso comum, e perder o texto por um Enter sem querer é pior |
+| **Posição e estado são botões de rádio** em forma de pílula (setas trocam; Enter fica livre para salvar). Sem nenhum estado marcado = "Não revisado", e nada muda se o pesquisador não escolher | nenhum |
+| **Pular, Esc, "Abrir ficha completa" e o "x" da janela não gravam**: o que foi escrito se perde. Salvar e próximo sem mudança só avança, sem aviso de "nada para mudar". Se o lote falhar (trava, recusa), a janela fica como está, com o rascunho | quem abrir a ficha completa no meio de um rascunho perde o comentário escrito |
+| **Sem modo administrador** (ou projeto só para leitura): etiquetas de código sem "x", sem "+ código", e o aviso `Ligue o modo administrador em Configurações para editar códigos.` no lugar (a mesma frase do principal, `MENSAGEM_ADMIN`; a cópia da interface é `AVISO_MODO_ADMIN`, em `EditorCodigos`). Posição, estado e comentário continuam valendo. Os temas R17 aparecem como etiquetas tracejadas, nunca editáveis | nenhum |
+| **O próximo é o da vista da Revisão** (`lojaRevisao.vista`, fixa até "Atualizar"), mesmo que o comentário já esteja revisado; no fim, a janela fecha com o aviso "Fim da lista" | nenhum |
+| **Fila da Ficha** (`estado/fila.ts`): quem abre a Ficha define a fila (a Tabela mestre com a vista dela, a Revisão com a vista dela), guardada como cópia. Se a Ficha é aberta de outro jeito (aviso de desfazer, por exemplo) ou o comentário não está na fila, vale a vista atual da Tabela mestre, como antes. A fila recomeça vazia a cada projeto aberto | a fila não acompanha filtros mudados depois de a Ficha abrir (é o que se quer: a ordem de quando abriu) |
+| **Revisão compacta**: a busca e o filtro "Só pendentes" passam para a linha do título; cartões e painel do grupo ficam mais baixos; a lista tem sempre o lugar de 8 linhas (`min-height`), e se o bloco de cima ainda não couber (janela baixa, resposta com muitos avisos) ele rola por dentro | em janela muito baixa o bloco de cima rola |
+| **Estado da Revisão recomeça a cada projeto aberto** (`reiniciarRevisao` via `aoAbrirProjeto`): grupo, busca, seleção, "Só pendentes" e a janela aberta | nenhum |

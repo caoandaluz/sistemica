@@ -1,6 +1,9 @@
 import { chaveAlvo, type Alvo, type GrupoResumo } from '../../compartilhado/tipos';
 import { api } from '../api';
-import { aoMudarAlvos } from '../estado/app';
+import { aoAbrirProjeto, aoMudarAlvos } from '../estado/app';
+import { definirFila } from '../estado/fila';
+import { ir } from '../estado/navegacao';
+import { vizinhos } from '../ficha/fila';
 import { criarLoja } from '../estado/loja';
 import { lojaTabela } from '../tabela/lojaTabela';
 import { linhasDaRevisao } from './filtroRevisao';
@@ -19,6 +22,8 @@ export type EstadoTelaRevisao = {
   grupos: GrupoResumo[];
   gruposCarregados: boolean;
   revisadosHoje: number | null;
+  /** Comentário aberto na janela "Revisão rápida" (`null`: janela fechada). */
+  rapida: Alvo | null;
 };
 
 function inicial(): EstadoTelaRevisao {
@@ -33,6 +38,7 @@ function inicial(): EstadoTelaRevisao {
     grupos: [],
     gruposCarregados: false,
     revisadosHoje: null,
+    rapida: null,
   };
 }
 
@@ -40,6 +46,28 @@ export const lojaRevisao = criarLoja<EstadoTelaRevisao>(inicial());
 
 export function reiniciarRevisao(): void {
   lojaRevisao.definir(inicial());
+}
+
+// abrir um projeto começa do zero: grupo, busca, seleção e janela de um projeto anterior não passam para o seguinte
+aoAbrirProjeto(reiniciarRevisao);
+
+export function abrirRapida(alvo: Alvo): void {
+  lojaRevisao.definir({ rapida: { video: alvo.video, id: alvo.id } });
+}
+
+export function fecharRapida(): void {
+  lojaRevisao.definir({ rapida: null });
+}
+
+/** O comentário que vem depois deste na ordem mostrada (`null` no fim da lista). */
+export function proximoDaVista(alvo: Alvo): Alvo | null {
+  return vizinhos(lojaRevisao.obter().vista, alvo).proximo;
+}
+
+/** Abre a Ficha com a ordem da Revisão como fila: "Próximo da fila" e "Anterior" andam pela vista daqui. */
+export function abrirFichaPelaRevisao(alvo: Alvo): void {
+  definirFila('revisao', lojaRevisao.obter().vista);
+  ir({ aba: 'ficha', alvo: { video: alvo.video, id: alvo.id } });
 }
 
 /**

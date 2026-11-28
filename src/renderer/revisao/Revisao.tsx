@@ -11,6 +11,7 @@ import { descricaoDoLote, operacoesEmSelecao, AVISO_MUITAS_OPERACOES, LIMITE_OPE
 import { carregarTabela, linhaDoAlvo, lojaTabela } from '../tabela/lojaTabela';
 import { Cartoes } from './Cartoes';
 import { ListaRevisao } from './ListaRevisao';
+import { RevisaoRapida } from './RevisaoRapida';
 import { FaixaGrupos, PainelVerificar } from './PainelVerificar';
 import { carregarGrupos, carregarRevisadosHoje, lojaRevisao, mudarBusca, mudarSoPendentes, refazerVista, selecionadosVisiveis } from './lojaRevisao';
 import './revisao.css';
@@ -111,16 +112,9 @@ export function Revisao() {
 
   return (
     <section className="tela-revisao" aria-labelledby="titulo-revisao">
-      <div className="tabela-topo">
+      <div className="tabela-topo revisao-cab-tela">
         <Voltar />
         <h1 id="titulo-revisao">Revisão</h1>
-      </div>
-      <div className="revisao-topo">
-        <Cartoes />
-        <FaixaGrupos />
-        <PainelVerificar />
-      </div>
-      <div className="revisao-ferramentas">
         <input
           type="search"
           className="revisao-busca"
@@ -137,6 +131,11 @@ export function Revisao() {
         <MudarEstado />
         <ContadorSelecao />
       </div>
+      <div className="revisao-topo">
+        <Cartoes />
+        <FaixaGrupos />
+        <PainelVerificar />
+      </div>
       {!carregado && <p className="suave revisao-aviso">Carregando a lista…</p>}
       {falhou && (
         <p className="revisao-aviso" role="alert">
@@ -151,6 +150,7 @@ export function Revisao() {
       <div className="revisao-corpo-lista">
         <ListaRevisao />
       </div>
+      <RevisaoRapida />
     </section>
   );
 }

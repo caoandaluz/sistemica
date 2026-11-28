@@ -3,6 +3,7 @@ import { ROTULO_ESTADO, ROTULO_POSICAO } from '../../compartilhado/rotulos';
 import type { Alvo, ColunaId, EstadoRevisao, Posicao } from '../../compartilhado/tipos';
 import { Voltar } from '../componentes/Voltar';
 import { lojaApp, lojaAtualizacao } from '../estado/app';
+import { definirFila } from '../estado/fila';
 import { useLoja } from '../estado/loja';
 import { ir } from '../estado/navegacao';
 import { AcoesSelecionados } from './AcoesSelecionados';
@@ -72,6 +73,11 @@ export function TabelaMestre() {
     [achados, posicaoAchado, idsDaGrade],
   );
 
+  // a Ficha anda pela ordem que a Tabela tem na hora em que a Ficha é aberta
+  const abrirFicha = useCallback((alvo: Alvo) => {
+    definirFila('tabela', lojaTabela.obter().vista);
+    ir({ aba: 'ficha', alvo });
+  }, []);
   const fecharFunil = useCallback(() => setFunil(null), []);
   const fecharDetalhe = useCallback(() => setDetalhe(null), []);
   const aoVisiveis = useCallback((primeira: number, ultima: number) => setJanela((j) => (j.primeira === primeira && j.ultima === ultima ? j : { primeira, ultima })), []);
@@ -158,7 +164,7 @@ export function TabelaMestre() {
           aoMudarAtiva={setAtiva}
           aoAbrirFunil={(coluna, ancora) => setFunil((f) => (f?.coluna === coluna ? null : { coluna, ancora }))}
           aoVerDetalhes={setDetalhe}
-          aoAbrirFicha={(alvo) => ir({ aba: 'ficha', alvo })}
+          aoAbrirFicha={abrirFicha}
           editando={editando}
           aoEditar={abrirEdicao}
           aoConfirmarTexto={confirmarTexto}
@@ -198,7 +204,7 @@ export function TabelaMestre() {
           aoAplicar={aplicarCodigos}
           aoAbrirFicha={() => {
             fecharEdicao(false);
-            ir({ aba: 'ficha', alvo: editando.alvo });
+            abrirFicha(editando.alvo);
           }}
           aoFechar={fecharEdicao}
         />

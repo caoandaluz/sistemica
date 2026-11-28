@@ -4,6 +4,7 @@ import { chaveAlvo, type Alvo, type CodigoInfo, type Ficha as FichaDados, type S
 import { Info } from '../componentes/Info';
 import { Voltar } from '../componentes/Voltar';
 import { lojaApp, lojaAtualizacao } from '../estado/app';
+import { lojaFila } from '../estado/fila';
 import { useLoja } from '../estado/loja';
 import { ir, lojaNavegacao } from '../estado/navegacao';
 import { lojaTabela, substituirLinhas } from '../tabela/lojaTabela';
@@ -37,7 +38,9 @@ export function Ficha() {
   const versao = useLoja(lojaAtualizacao, (s) => s.versao);
   const admin = useLoja(lojaApp, (s) => s.preferencias?.modoAdministrador ?? false);
   const somenteLeitura = useLoja(lojaApp, (s) => s.projeto?.somenteLeitura ?? false);
-  const vista = useLoja(lojaTabela, (s) => s.vista);
+  const vistaTabela = useLoja(lojaTabela, (s) => s.vista);
+  const fila = useLoja(lojaFila, (s) => s.alvos);
+  const origemFila = useLoja(lojaFila, (s) => s.origem);
   const [carga, setCarga] = useState<Carga | null>(null);
   const [livro, setLivro] = useState<CodigoInfo[]>([]);
   const [historicoAberto, setHistoricoAberto] = useState(false);
@@ -170,7 +173,10 @@ export function Ficha() {
   const { ficha } = carga;
   const { linha } = ficha;
   const segsDoVideo = segmentos?.video === linha.video ? segmentos.segs : null;
-  const { anterior, proximo } = vizinhos(vista, alvo);
+  // a fila é a de quem abriu a Ficha (Tabela mestre ou Revisão); aberta de outro jeito, vale a ordem da Tabela mestre
+  const naFila = fila.some((a) => a.video === alvo.video && a.id === alvo.id);
+  const daRevisao = naFila && origemFila === 'revisao';
+  const { anterior, proximo } = vizinhos(naFila ? fila : vistaTabela, alvo);
   const irPara = async (a: Alvo) => {
     await anotacoes.descarregar(); // a anotação em digitação é gravada antes de trocar de comentário
     ir({ aba: 'ficha', alvo: a });
@@ -189,7 +195,13 @@ export function Ficha() {
           {linha.autor} · {dataBr(linha.data)} · {linha.curtidas} {linha.curtidas === 1 ? 'curtida' : 'curtidas'}
         </span>
         <span className="faixa-espaco" />
-        <Info texto="A fila é a ordem em que a Tabela mestre está agora, com os filtros que estavam ligados. Se este comentário não está na fila, os botões ficam desligados." />
+        <Info
+          texto={
+            daRevisao
+              ? 'A fila é a ordem da lista da Revisão de onde você abriu esta ficha, como ela estava naquele momento. Se este comentário não está na fila, os botões ficam desligados.'
+              : 'A fila é a ordem em que a Tabela mestre estava ao abrir esta ficha, com os filtros que estavam ligados. Se este comentário não está na fila, os botões ficam desligados.'
+          }
+        />
         <button type="button" className="botao" disabled={!anterior} onClick={() => anterior && void irPara(anterior)}>
           ‹ Anterior
         </button>

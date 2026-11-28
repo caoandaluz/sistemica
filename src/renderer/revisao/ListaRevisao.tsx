@@ -2,12 +2,11 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { memo, useMemo, useRef } from 'react';
 import { COR_VIDEO, ROTULO_VIDEO } from '../../compartilhado/rotulos';
 import { chaveAlvo, type Alvo, type CodigoInfo, type LinhaTabela } from '../../compartilhado/tipos';
-import { ir } from '../estado/navegacao';
 import { useLoja } from '../estado/loja';
 import { nomeDoCodigo } from '../tabela/colunas';
 import { linhaDoAlvo, lojaTabela } from '../tabela/lojaTabela';
 import { ehRevisado } from './filtroRevisao';
-import { alternarSelecaoDaVista, lojaRevisao, marcarLinha } from './lojaRevisao';
+import { abrirFichaPelaRevisao, abrirRapida, alternarSelecaoDaVista, lojaRevisao, marcarLinha } from './lojaRevisao';
 
 export const ALTURA_LINHA_REVISAO = 48;
 const ALTURA_CABECALHO = 32;
@@ -65,10 +64,10 @@ const LinhaRevisao = memo(function LinhaRevisao({ linha: l, i, topo, selecionada
         )}
       </div>
       <div role="gridcell" className="revisao-cel revisao-acoes">
-        <button type="button" className="botao" disabled title="Chega com a revisão rápida">
+        <button type="button" className="botao" aria-label={`Revisar ${l.id}`} onClick={() => abrirRapida(alvo)}>
           Revisar
         </button>
-        <button type="button" className="botao" aria-label={`Abrir a ficha completa de ${l.id}`} onClick={() => ir({ aba: 'ficha', alvo })}>
+        <button type="button" className="botao" aria-label={`Abrir a ficha completa de ${l.id}`} onClick={() => abrirFichaPelaRevisao(alvo)}>
           Ficha completa
         </button>
       </div>

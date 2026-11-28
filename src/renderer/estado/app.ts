@@ -1,5 +1,6 @@
 import type { Alvo, PilhaEstado, Preferencias, RespostaAbrirProjeto } from '../../compartilhado/tipos';
 import { api, type RespostaDesfazer } from '../api';
+import { reiniciarFila } from './fila';
 import { criarLoja } from './loja';
 import { ir, lojaNavegacao, reiniciarNavegacao, type Destino } from './navegacao';
 
@@ -53,6 +54,16 @@ const MENSAGEM_ERRO_ABERTURA: Record<Extract<RespostaAbrirProjeto, { erro: strin
   'banco-ausente': 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.',
 };
 
+const ouvintesDeAbertura = new Set<() => void>();
+
+/** Quem guarda estado de tela (a Revisão) se registra aqui para recomeçar do zero cada vez que um projeto é aberto. */
+export function aoAbrirProjeto(fn: () => void): () => void {
+  ouvintesDeAbertura.add(fn);
+  return () => {
+    ouvintesDeAbertura.delete(fn);
+  };
+}
+
 export async function abrirProjeto(idProjeto: string): Promise<string | null> {
   const a = api();
   if (!a) return 'Sem ligação com o programa.';
@@ -62,6 +73,8 @@ export async function abrirProjeto(idProjeto: string): Promise<string | null> {
     const lida = await a.pilha.obter();
     const pilha = 'erro' in lida ? PILHA_VAZIA : lida;
     reiniciarNavegacao();
+    reiniciarFila();
+    for (const f of [...ouvintesDeAbertura]) f();
     lojaApp.definir({ projeto: { idProjeto, somenteLeitura: r.somenteLeitura, videoDisponivel: r.videoDisponivel }, aviso: null, pilha });
     return null;
   } catch {
