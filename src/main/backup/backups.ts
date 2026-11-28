@@ -40,13 +40,15 @@ export const MENSAGENS_BACKUP = {
   conferencia: 'O backup não foi feito: a cópia não passou na conferência e foi descartada. O trabalho continua.',
   disco: 'O backup não foi feito: não foi possível gravar a cópia no disco. O trabalho continua.',
   emUso: 'O banco do projeto está em uso por outro programa. Feche-o e tente de novo.',
+  semAcesso: 'Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo.',
+  exportarDanificado: 'Esta cópia guarda um banco danificado e não pode ser exportada.',
   espelho: 'O backup foi feito, mas não foi possível copiá-lo para a pasta de cópias de segurança. Confira se a pasta ainda existe.',
   naoEncontrado: 'Backup não encontrado.',
   danificado: 'A cópia de um banco danificado não pode ser restaurada.',
   shaDiferente: 'O backup escolhido não confere (SHA-256 diferente do registrado) e não foi restaurado. Nada foi mudado.',
 } as const;
 
-export type CodigoErroBackup = 'espaco' | 'conferencia' | 'disco' | 'invalido';
+export type CodigoErroBackup = 'espaco' | 'conferencia' | 'disco' | 'invalido' | 'sem-acesso';
 
 /** Falha de backup ou restauração; `message` é uma das `MENSAGENS_BACKUP`. */
 export class ErroBackup extends Error {
@@ -258,10 +260,39 @@ function comoErroBackup(e: unknown): ErroBackup {
   return new ErroBackup('disco', MENSAGENS_BACKUP.disco);
 }
 
-/** Banco em uso por outro processo (SQLITE_BUSY, SQLITE_LOCKED). */
-const emUso = (e: unknown) => erroDoSqlite(e) && [5, 6].includes(Number((e as { errcode?: unknown }).errcode) & 0xff);
-/** Banco que não abre ou não se lê (corrompido, não é banco, diário quente que só leitura não desfaz). */
-const naoAbre = (e: unknown) => erroDoSqlite(e) && !emUso(e) && (Number((e as { errcode?: unknown }).errcode) & 0xff) !== 13;
+/**
+ * Por que o banco do projeto fechado não abriu ou não se leu (contrato 1.8, d). Só `danificado` leva à cópia crua:
+ * SQLITE_CORRUPT, SQLITE_NOTADB e SQLITE_READONLY_ROLLBACK (diário quente que a conexão só de leitura não desfaz).
+ * SQLITE_BUSY e SQLITE_LOCKED são `em-uso`; SQLITE_CANTOPEN, SQLITE_IOERR, SQLITE_PERM, EACCES, EPERM e EBUSY são
+ * `sem-acesso` (antivírus ou permissão): a restauração é recusada sem cópia nenhuma. Disco cheio e o resto: `outro`.
+ */
+export function classificarFalhaDoBanco(e: unknown): 'danificado' | 'em-uso' | 'sem-acesso' | 'outro' {
+  const x = e as { code?: unknown; errcode?: unknown } | null;
+  if (erroDoSqlite(e)) {
+    const errcode = Number(x?.errcode);
+    const primario = errcode & 0xff;
+    if (primario === 11 || primario === 26 || errcode === 776) return 'danificado';
+    if (primario === 5 || primario === 6) return 'em-uso';
+    if (primario === 3 || primario === 10 || primario === 14) return 'sem-acesso';
+    return 'outro';
+  }
+  if (x?.code === 'EACCES' || x?.code === 'EPERM' || x?.code === 'EBUSY') return 'sem-acesso';
+  return 'outro';
+}
+
+/** A falha do banco fechado como recusa; `null` quando ele está danificado (aí vale a cópia crua). */
+function recusaDoBanco(e: unknown): ErroBackup | null {
+  switch (classificarFalhaDoBanco(e)) {
+    case 'danificado':
+      return null;
+    case 'em-uso':
+      return new ErroBackup('disco', MENSAGENS_BACKUP.emUso);
+    case 'sem-acesso':
+      return new ErroBackup('sem-acesso', MENSAGENS_BACKUP.semAcesso);
+    default:
+      return comoErroBackup(e);
+  }
+}
 
 /** `page_count × page_size`: o tamanho do banco que a cópia vai ocupar, no máximo. */
 function tamanhoDoBanco(banco: Banco): number {
@@ -391,8 +422,11 @@ export function rotacionar(infos: readonly BackupInfo[], agora: Date): string[] 
   return candidatos.filter((i) => !manter.has(i.id)).map((i) => i.id);
 }
 
-/** Aplica a rotação numa pasta de backups (só depois de um backup novo conferido). Falha ao apagar não falha o backup. */
-function apagarRotacionados(pasta: string, agora: Date): void {
+/**
+ * Aplica a rotação numa pasta de backups (só depois de um backup novo conferido). `novo` nunca sai, mesmo que o
+ * relógio tenha voltado e a data dele pareça antiga. Falha ao apagar não falha o backup.
+ */
+function apagarRotacionados(pasta: string, agora: Date, novo: string): void {
   let registros: Registro[];
   try {
     registros = registrosDaPasta(pasta);
@@ -401,7 +435,7 @@ function apagarRotacionados(pasta: string, agora: Date): void {
     return;
   }
   for (const id of rotacionar(registros.map(paraInfo), agora)) {
-    if (!ID_BACKUP.test(id) || protegidoPeloNome(id)) continue;
+    if (id === novo || !ID_BACKUP.test(id) || protegidoPeloNome(id)) continue;
     tentar('rotação', () => {
       removerComTentativas(join(pasta, `${id}.sqlite`));
       removerComTentativas(join(pasta, `${id}.json`));
@@ -428,7 +462,7 @@ function espelhar(pastaBackups: string, r: Registro, pastaCopias: string, destin
     registrarErro('espelho', e);
     return MENSAGENS_BACKUP.espelho;
   }
-  apagarRotacionados(destino, agora);
+  apagarRotacionados(destino, agora, r.id);
   return undefined;
 }
 
@@ -475,7 +509,7 @@ export async function criarBackup(
     registrarErro(`backup ${motivo}`, e === erro ? erro : e);
     throw erro;
   }
-  apagarRotacionados(pastaBackups, agora);
+  apagarRotacionados(pastaBackups, agora, registro.id);
   const avisoEspelho = pastaEspelho && opcoes.pastaCopias ? espelhar(pastaBackups, registro, opcoes.pastaCopias, pastaEspelho, agora) : undefined;
   return avisoEspelho ? { info: paraInfo(registro), avisoEspelho } : { info: paraInfo(registro) };
 }
@@ -496,23 +530,53 @@ function recriarRegistro(pastaBackups: string, id: string, partes: PartesId): vo
 }
 
 /**
- * Ao abrir para escrita: apaga `backups/*.parcial` e `projeto.sqlite.restaurando` que sobraram de uma queda e recria
- * o `.json` de um `.sqlite` órfão que passe na conferência (a cópia `danificado` nunca é tratada como órfã). Uma
- * restauração morta entre pôr o diário de lado e o rename final tem o diário devolvido ao banco de antes.
+ * Antes de qualquer conexão abrir `projeto.sqlite` (abrir o projeto, restaurar): resolve a sobra de uma restauração
+ * morta no meio. Com o `.restaurando` e o diário posto de lado, o rename final não aconteceu e o diário é do banco
+ * que está no lugar: ele volta para o lado do banco (que o SQLite desfaz ao abrir) e o `.restaurando` sai. Só o
+ * diário posto de lado: o rename aconteceu, e ele é do banco antigo; sai sem ser aplicado. Só o `.restaurando`: sai.
+ * Em `leitura` nada se grava: com sobra pendente, devolve `false` (a abertura recusa com `sem-acesso` em vez de ler
+ * páginas pela metade). Também devolve `false` quando não dá para resolver (arquivo preso, ou um diário no lugar e
+ * outro posto de lado ao mesmo tempo).
  */
-export function limparSobras(pastaProjeto: string): void {
+export function recuperarRestauracaoInterrompida(pastaProjeto: string, modo: 'escrita' | 'leitura'): boolean {
   const banco = join(pastaProjeto, ARQUIVO_BANCO);
   const restaurando = `${banco}.restaurando`;
   const diario = `${banco}-journal`;
   const diarioAParte = `${diario}.restaurando`;
-  if (existsSync(diarioAParte)) {
-    // com o .restaurando ainda ali, o rename final não aconteceu: o diário é do banco que está no lugar
-    if (existsSync(restaurando)) {
-      if (!existsSync(diario)) renomearComTentativas(diarioAParte, diario);
-      else console.error('[backup] diário posto de lado e diário no lugar ao mesmo tempo; os dois ficam');
-    } else removerComTentativas(diarioAParte);
+  const temRestaurando = existsSync(restaurando);
+  const temDiarioAParte = existsSync(diarioAParte);
+  if (!temRestaurando && !temDiarioAParte) return true;
+  if (modo === 'leitura') return false;
+  try {
+    if (temDiarioAParte) {
+      if (temRestaurando) {
+        if (existsSync(diario)) {
+          console.error('[backup] restauração interrompida com um diário no lugar e outro posto de lado; o banco não é aberto');
+          return false;
+        }
+        renomearComTentativas(diarioAParte, diario);
+        sincronizarPasta(pastaProjeto);
+      } else removerComTentativas(diarioAParte);
+    }
+    removerComTentativas(restaurando);
+    return true;
+  } catch (e) {
+    registrarErro('restauração interrompida', e);
+    return false;
   }
-  removerComTentativas(restaurando);
+}
+
+/**
+ * Ao abrir para escrita, com o banco já aberto: apaga `backups/*.parcial` e o `projeto.sqlite.restaurando` que
+ * sobraram de uma queda e recria o `.json` de um `.sqlite` órfão que passe na conferência (a cópia `danificado` nunca
+ * é tratada como órfã). O diário posto de lado por uma restauração interrompida é resolvido antes de abrir o banco
+ * (`recuperarRestauracaoInterrompida`); se ainda estiver ali, nem ele nem o `.restaurando` são tocados, porque o
+ * diário nunca pode voltar para o lado de um banco aberto.
+ */
+export function limparSobras(pastaProjeto: string): void {
+  const banco = join(pastaProjeto, ARQUIVO_BANCO);
+  if (existsSync(`${banco}-journal.restaurando`)) console.error('[backup] diário posto de lado com o banco aberto; fica para a próxima abertura');
+  else removerComTentativas(`${banco}.restaurando`);
   const pastaBackups = join(pastaProjeto, PASTA_BACKUPS);
   for (const n of lerNomes(pastaBackups)) if (n.endsWith('.parcial')) tentar('sobras', () => removerComTentativas(join(pastaBackups, n)));
   const nomes = new Set(lerNomes(pastaBackups));
@@ -539,8 +603,9 @@ async function copiaPorConexao(arquivoBanco: string, pastaBackups: string, agora
   try {
     banco = abrirBanco(arquivoBanco, { somenteLeitura: true });
   } catch (e) {
-    if (naoAbre(e)) return null;
-    throw emUso(e) ? new ErroBackup('disco', MENSAGENS_BACKUP.emUso) : comoErroBackup(e);
+    const recusa = recusaDoBanco(e);
+    if (recusa) throw recusa;
+    return null;
   }
   try {
     let evento: number;
@@ -549,8 +614,9 @@ async function copiaPorConexao(arquivoBanco: string, pastaBackups: string, agora
       evento = ultimoEvento(banco);
       tamanho = tamanhoDoBanco(banco);
     } catch (e) {
-      if (naoAbre(e)) return null;
-      throw emUso(e) ? new ErroBackup('disco', MENSAGENS_BACKUP.emUso) : comoErroBackup(e);
+      const recusa = recusaDoBanco(e);
+      if (recusa) throw recusa;
+      return null;
     }
     conferirEspaco(pastaBackups, tamanho, espacoLivre);
     const id = idLivre([pastaBackups], `${carimbo(agora)}-e${evento}-${motivo}`);
@@ -559,8 +625,9 @@ async function copiaPorConexao(arquivoBanco: string, pastaBackups: string, agora
     try {
       r = await backupPara(banco, arquivo, { conferir: conferirCopia, renomear: renomearComTentativas });
     } catch (e) {
-      if (naoAbre(e)) return null;
-      throw comoErroBackup(e);
+      const recusa = recusaDoBanco(e);
+      if (recusa) throw recusa;
+      return null;
     }
     if (!r.integro) return null;
     const registro: Registro = { formato: 1, id, criadoEm: agora.toISOString(), evento, motivo, bytes: statSync(arquivo).size, sha256: r.sha256, protegido: true };
@@ -672,7 +739,8 @@ function guardarDiarioSemBanco(pastaBackups: string, diario: string, agora: Date
  * faz o `antes-restauracao` (ou a cópia `danificado`; pulado sem `projeto.sqlite`), copia o backup para
  * `projeto.sqlite.restaurando` com fsync e confere de novo o SHA-256, põe de lado o diário do banco antigo, renomeia
  * por cima de `projeto.sqlite` e acrescenta a linha em `diario/restauracoes.log`. Reabrir e zerar a pilha ficam com
- * quem chama. Uma queda em qualquer ponto deixa o banco de antes ou o restaurado, nunca misturado (ver `limparSobras`).
+ * quem chama. Uma queda em qualquer ponto deixa o banco de antes ou o restaurado, nunca misturado (ver
+ * `recuperarRestauracaoInterrompida`, que quem abre o projeto chama antes de abrir o banco).
  */
 export async function restaurarBackup(
   pastaProjeto: string,
@@ -683,6 +751,8 @@ export async function restaurarBackup(
   const agora = opcoes.agora ?? new Date();
   const pastaBackups = join(pastaProjeto, PASTA_BACKUPS);
   const escolhido = conferirEscolhido(pastaBackups, id);
+  // a cópia antes-restauracao abre o banco: uma restauração anterior morta no meio se resolve antes
+  if (!recuperarRestauracaoInterrompida(pastaProjeto, 'escrita')) throw new ErroBackup('sem-acesso', MENSAGENS_BACKUP.semAcesso);
   const arquivoBanco = join(pastaProjeto, ARQUIVO_BANCO);
   const diario = `${arquivoBanco}-journal`;
 
@@ -733,6 +803,8 @@ export async function restaurarBackup(
 export function exportarBackup(pastaProjeto: string, id: string, destino: string): void {
   const pastaBackups = join(pastaProjeto, PASTA_BACKUPS);
   const r = resolver(pastaBackups, id);
+  // a cópia danificado só vale com o diário ao lado: exportada sozinha, enganaria
+  if (r.motivo === 'danificado') throw new ErroBackup('invalido', MENSAGENS_BACKUP.exportarDanificado);
   try {
     copyFileSync(join(pastaBackups, `${r.id}.sqlite`), destino);
   } catch (e) {

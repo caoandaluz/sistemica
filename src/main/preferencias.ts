@@ -136,7 +136,8 @@ export function mudarPreferencia(arquivo: string, chave: keyof Preferencias, val
 
 /** Grava a pasta de cópias de segurança escolhida no diálogo do principal (`backup.escolherPasta`). */
 export function gravarPastaCopias(arquivo: string, pasta: string): Preferencias {
-  const p = { ...lerPreferencias(arquivo), pastaCopias: pasta };
+  // valida antes de gravar: caminho inválido sobe sem tocar o arquivo
+  const p = PreferenciasZ.parse({ ...lerPreferencias(arquivo), pastaCopias: pasta });
   gravarPreferencias(arquivo, p);
-  return PreferenciasZ.parse(p);
+  return p;
 }

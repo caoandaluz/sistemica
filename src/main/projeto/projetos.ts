@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { Preferencias, VideoId } from '../../compartilhado/tipos';
 import { Manifesto } from '../../origem/manifesto';
+import { recuperarRestauracaoInterrompida } from '../backup/backups';
 import { abrirBanco, type Banco } from '../db/abrir';
 import { Pilha } from '../db/pilha';
 import { limparRegistro, registrarMidia } from '../midia-registro';
@@ -92,12 +93,18 @@ function tamanhoConfere(arquivo: string, bytes: number): boolean {
 export function abrirProjeto(
   raiz: string,
   idProjeto: string,
-): ProjetoAberto | { erro: 'banco-ausente' | 'manifesto-invalido'; detalhe: string } {
+): ProjetoAberto | { erro: 'banco-ausente' | 'manifesto-invalido' | 'sem-acesso'; detalhe: string } {
   if (!ID_PROJETO.test(idProjeto)) throw new Error('idProjeto fora do formato.');
   const pasta = resolve(raiz, idProjeto);
   const lido = lerManifesto(pasta);
   if ('erro' in lido) return { erro: 'manifesto-invalido', detalhe: lido.erro };
   if (lido.manifesto.idProjeto !== idProjeto) return { erro: 'manifesto-invalido', detalhe: 'O manifesto é de outro projeto.' };
+  // uma restauração de backup morta no meio se resolve antes de qualquer conexão abrir o banco (contrato 3.1): o
+  // diário posto de lado só pode voltar para um banco fechado. Esta abertura é sempre para escrita; a abertura só
+  // para leitura (Tarefa 3) chama com 'leitura' e recusa com sem-acesso se houver sobra pendente.
+  if (!recuperarRestauracaoInterrompida(pasta, 'escrita')) {
+    return { erro: 'sem-acesso', detalhe: 'A restauração de backup interrompida não pôde ser concluída.' };
+  }
   const arquivoBanco = join(pasta, 'projeto.sqlite');
   if (!existsSync(arquivoBanco)) return { erro: 'banco-ausente', detalhe: 'O projeto não tem banco (projeto.sqlite).' };
 

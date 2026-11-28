@@ -13,7 +13,9 @@ import type {
   BackupInfo, MotivoBackup, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto,
 } from '../compartilhado/tipos';
 import { AgendaBackup } from './backup/agenda';
-import { conferirBackup, criarBackup, ErroBackup, exportarBackup, ID_BACKUP, limparSobras, listarBackups, restaurarBackup, ultimoEvento } from './backup/backups';
+import {
+  conferirBackup, criarBackup, ErroBackup, exportarBackup, ID_BACKUP, limparSobras, listarBackups, MENSAGENS_BACKUP, restaurarBackup, ultimoEvento,
+} from './backup/backups';
 import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela } from './db/consultas';
 import { aplicarLote, ErroOperacao, ErroPermissao, type Contexto } from './db/motor';
 import { conferirReconstrucao } from './db/reconstruir';
@@ -112,8 +114,11 @@ function comPrazo(p: Promise<unknown>, ms: number): Promise<void> {
 }
 
 export type Canais = {
-  /** Fecha o projeto aberto (ao fechar a janela ou sair): para a agenda de backups, espera o backup em andamento (até 10 s) e fecha o banco. */
-  fecharProjetoAtual(): Promise<void>;
+  /**
+   * Fecha o projeto aberto: para a agenda de backups, espera o backup em andamento e fecha o banco. Sem `prazoMs`, a
+   * espera não tem limite (abrir outro projeto, restaurar); ao sair, o principal passa `PRAZO_BACKUP_MS`.
+   */
+  fecharProjetoAtual(prazoMs?: number): Promise<void>;
   /** Descarga ao fechar: manda `app.antesDeFechar` e espera `app.prontoParaFechar` por até 3 s. */
   descarregar(janela: BrowserWindow): Promise<void>;
 };
@@ -198,14 +203,17 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     void ag.fazerAgora('abertura');
   }
 
-  const fecharProjetoAtual = async (): Promise<void> => {
+  const fecharProjetoAtual = async (prazoMs?: number): Promise<void> => {
     const p = atual;
     atual = null;
     const ag = agenda;
     agenda = null;
     if (!p) return;
-    // o backup em andamento termina antes de o banco fechar (no máximo 10 s; depois disso, fecha do mesmo jeito)
-    await comPrazo(Promise.all([ag ? ag.parar() : undefined, filaBackup]), PRAZO_BACKUP_MS);
+    // o backup em andamento termina antes de o banco fechar; só a saída do programa tem prazo (10 s), depois do qual
+    // fecha do mesmo jeito
+    const espera = Promise.all([ag ? ag.parar() : undefined, filaBackup]);
+    if (prazoMs === undefined) await espera;
+    else await comPrazo(espera, prazoMs);
     try {
       fecharProjeto(p);
     } catch (e) {
@@ -225,6 +233,8 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     }
     if ('erro' in r) {
       console.error(`[projeto.abrir] ${r.erro}: ${r.detalhe}`);
+      // restauração interrompida que não deu para concluir antes de abrir: tentar de novo, nunca "danificado"
+      if (r.erro === 'sem-acesso') return { erro: 'sem-acesso' };
       return { erro: 'banco-danificado', backups: [] };
     }
     r.pilha.zerar();
@@ -404,8 +414,10 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       registrar('backup.restaurar', e);
       return recusa(MENSAGEM_GENERICA);
     }
-    // para a agenda e espera o backup em andamento, fecha o projeto, restaura e reabre (pilha zerada)
+    // para a agenda e espera o backup em andamento sem prazo (a restauração nunca cruza com um backup), fecha o
+    // projeto, restaura e reabre (pilha zerada)
     await fecharProjetoAtual();
+    await filaBackup;
     let falha: string | null = null;
     try {
       await restaurarBackup(p.pasta, id, autor);
@@ -424,6 +436,8 @@ export function registrarCanais(o: OpcoesIpc): Canais {
   dados('backup.exportar', IdBackupZ, async (p, { id }): Promise<{ ok: true } | { erro: string }> => {
     const info = listarBackups(p.pasta).find((b) => b.id === id);
     if (!info) return { erro: 'Backup não encontrado.' };
+    // a cópia danificado só vale com o diário ao lado: não se exporta (recusa antes de abrir o diálogo)
+    if (info.motivo === 'danificado') return { erro: MENSAGENS_BACKUP.exportarDanificado };
     const j = o.janela();
     const opcoes = { title: 'Exportar backup', defaultPath: `${info.id}.sqlite`, filters: [{ name: 'Banco do Sistemica', extensions: ['sqlite'] }] };
     const r = j ? await dialog.showSaveDialog(j, opcoes) : await dialog.showSaveDialog(opcoes);

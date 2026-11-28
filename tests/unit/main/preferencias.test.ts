@@ -143,5 +143,9 @@ test('pastaCopias nunca é aceita por mudarPreferencia; só gravarPastaCopias (o
   const pasta = 'D:\\Cópias de segurança';
   expect(gravarPastaCopias(arq, pasta)).toEqual({ ...PADRAO, nome: 'Rafael', pastaCopias: pasta });
   expect(lerPreferencias(arq).pastaCopias).toBe(pasta);
+  // valida antes de gravar: caminho vazio é recusado e o arquivo fica como estava, sem provisório
+  const gravado = readFileSync(arq, 'utf8');
   expect(() => gravarPastaCopias(arq, '')).toThrow();
+  expect(readFileSync(arq, 'utf8')).toBe(gravado);
+  expect(readdirSync(join(arq, '..'))).toEqual(['preferencias.json']);
 });

@@ -1,19 +1,20 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { BackupInfo, MotivoBackup } from '../../../src/compartilhado/tipos';
 import {
-  comTentativas, conferirCopia, criarBackup, ErroBackup, exportarBackup, limparSobras, listarBackups, restaurarBackup, rotacionar,
-  usarTrabalhadorBackup,
+  classificarFalhaDoBanco, comTentativas, conferirCopia, copiarBancoFechado, criarBackup, ErroBackup, exportarBackup, limparSobras, listarBackups,
+  recuperarRestauracaoInterrompida, restaurarBackup, rotacionar, usarTrabalhadorBackup,
 } from '../../../src/main/backup/backups';
 import { abrirBanco, type Banco } from '../../../src/main/db/abrir';
 import { aplicarLote } from '../../../src/main/db/motor';
+import { abrirProjeto, fecharProjeto } from '../../../src/main/projeto/projetos';
 import { contexto, limparProjetos, novoProjeto, um } from './projeto-teste';
 
 // Backups (contrato 3.5, v1.6): cópia conferida antes de ganhar nome, `.json` ao lado, espelho, rotação, sobras de
@@ -63,6 +64,30 @@ function lerArquivo(arq: string): { integro: string; evento: number } {
   } finally {
     db.close();
   }
+}
+
+/**
+ * Diário quente de verdade: com cache pequeno, uma transação grande grava páginas no banco antes do COMMIT; a cópia
+ * do par (banco e diário) no meio dela é o que fica no disco quando o processo morre ali.
+ */
+function plantarDiarioQuente(pasta: string): { diario: Buffer; banco: Buffer } {
+  const arq = join(pasta, 'projeto.sqlite');
+  const db = new DatabaseSync(arq);
+  const foto = join(pasta, '..', 'foto.sqlite');
+  try {
+    db.exec('PRAGMA journal_mode=DELETE; PRAGMA cache_size=2');
+    db.exec('BEGIN');
+    db.exec("UPDATE comentario SET texto = texto || ' (mudado no meio)'");
+    db.exec("UPDATE aplicacao SET citacao = citacao || ' (mudado no meio)'");
+    copyFileSync(arq, foto);
+    copyFileSync(`${arq}-journal`, `${foto}-journal`);
+    db.exec('ROLLBACK');
+  } finally {
+    db.close();
+  }
+  copyFileSync(foto, arq);
+  copyFileSync(`${foto}-journal`, `${arq}-journal`);
+  return { diario: readFileSync(`${arq}-journal`), banco: readFileSync(arq) };
 }
 
 /** Backup falso (cópia de um arquivo existente) com `.json`, para a rotação sem fazer dezenas de VACUUM. */
@@ -327,6 +352,42 @@ describe('criarBackup e listarBackups', () => {
     expect(() => exportarBackup(pasta, '20990101-000000-e1-manual', destino)).toThrow(ErroBackup);
     expect(() => exportarBackup(pasta, '../projeto', destino)).toThrow(ErroBackup);
   });
+
+  test('exportarBackup recusa a cópia danificado (ela só vale com o diário ao lado)', async () => {
+    const { pasta, banco } = novoProjeto();
+    banco.fechar();
+    const danificado = await copiarBancoFechado(pasta, 'danificado');
+    expect(danificado).toMatchObject({ motivo: 'danificado', evento: 0, protegido: true });
+    const destino = join(novaPasta('exportado-danificado'), 'copia.sqlite');
+    mkdirSync(dirname(destino), { recursive: true });
+    let e: unknown;
+    try {
+      exportarBackup(pasta, danificado.id, destino);
+    } catch (x) {
+      e = x;
+    }
+    expect(e).toBeInstanceOf(ErroBackup);
+    expect(e).toMatchObject({ codigo: 'invalido', message: 'Esta cópia guarda um banco danificado e não pode ser exportada.' });
+    expect(existsSync(destino)).toBe(false);
+  });
+
+  test('a rotação nunca apaga o backup que acabou de ser criado, mesmo com o relógio voltado', async () => {
+    const { pasta, banco } = novoProjeto();
+    const primeiro = await criarBackup(banco, pasta, 'abertura', { agora: new Date(2026, 10, 25, 23, 0) });
+    const modelo = join(pastaBackups(pasta), `${primeiro.info.id}.sqlite`);
+    for (let i = 0; i < 25; i++) {
+      const d = new Date(2026, 10, 25, 22, 59 - i);
+      semear(pastaBackups(pasta), modelo, `${carimbo(d)}-e1-periodico`, d);
+    }
+    // o relógio voltou: o novo parece o mais antigo do dia, fora dos 20 mais recentes
+    const agora = new Date(2026, 10, 25, 8, 0);
+    const pelaData = rotacionar([...listarBackups(pasta), { id: `${carimbo(agora)}-e1-manual`, criadoEm: agora.toISOString(), evento: 1, motivo: 'manual', bytes: 1, protegido: false }], agora);
+    expect(pelaData).toContain(`${carimbo(agora)}-e1-manual`);
+    const { info } = await criarBackup(banco, pasta, 'manual', { agora });
+    expect(info.id).toBe(`${carimbo(agora)}-e1-manual`);
+    expect(existsSync(join(pastaBackups(pasta), `${info.id}.sqlite`))).toBe(true);
+    expect(listarBackups(pasta).map((b) => b.id)).toContain(info.id);
+  });
 });
 
 describe('restaurarBackup (projeto fechado)', () => {
@@ -395,30 +456,6 @@ describe('restaurarBackup (projeto fechado)', () => {
     await expect(restaurarBackup(pasta, '20990101-000000-e1-manual', 'x')).rejects.toMatchObject({ codigo: 'invalido' });
     await expect(restaurarBackup(pasta, '../../projeto', 'x')).rejects.toMatchObject({ codigo: 'invalido' });
   });
-
-  /**
-   * Diário quente de verdade: com cache pequeno, uma transação grande grava páginas no banco antes do COMMIT; a cópia
-   * do par (banco e diário) no meio dela é o que fica no disco quando o processo morre ali.
-   */
-  function plantarDiarioQuente(pasta: string): { diario: Buffer; banco: Buffer } {
-    const arq = join(pasta, 'projeto.sqlite');
-    const db = new DatabaseSync(arq);
-    const foto = join(pasta, '..', 'foto.sqlite');
-    try {
-      db.exec('PRAGMA journal_mode=DELETE; PRAGMA cache_size=2');
-      db.exec('BEGIN');
-      db.exec("UPDATE comentario SET texto = texto || ' (mudado no meio)'");
-      db.exec("UPDATE aplicacao SET citacao = citacao || ' (mudado no meio)'");
-      copyFileSync(arq, foto);
-      copyFileSync(`${arq}-journal`, `${foto}-journal`);
-      db.exec('ROLLBACK');
-    } finally {
-      db.close();
-    }
-    copyFileSync(foto, arq);
-    copyFileSync(`${foto}-journal`, `${arq}-journal`);
-    return { diario: readFileSync(`${arq}-journal`), banco: readFileSync(arq) };
-  }
 
   test('com um projeto.sqlite-journal quente plantado: cópia danificado com o diário junto, e o restaurado abre igual ao backup', async () => {
     const { pasta, banco } = novoProjeto();
@@ -492,6 +529,42 @@ describe('restaurarBackup (projeto fechado)', () => {
     expect(nomes(pastaBackups(pasta))).toEqual(antesDosBackups);
     expect(lerArquivo(join(pasta, 'projeto.sqlite'))).toEqual({ integro: 'ok', evento: info.evento });
     expect(linhasDoRegistro(pasta)[0]!.split('\t').slice(1)).toEqual(['Pesquisador Teste', info.id, '']);
+  });
+
+  test('cópia crua só para banco danificado (CORRUPT, NOTADB, diário quente); sem acesso recusa a restauração sem cópia', () => {
+    const sqlite = (errcode: number) => Object.assign(new Error('x'), { code: 'ERR_SQLITE_ERROR', errcode });
+    const disco = (code: string) => Object.assign(new Error('x'), { code });
+    expect([11, 267, 779, 26, 776].map((c) => classificarFalhaDoBanco(sqlite(c)))).toEqual(Array(5).fill('danificado'));
+    expect([5, 6, 517].map((c) => classificarFalhaDoBanco(sqlite(c)))).toEqual(Array(3).fill('em-uso'));
+    // CANTOPEN, IOERR (e um IOERR estendido), PERM, e os erros de disco do Windows
+    expect([14, 10, 266, 3].map((c) => classificarFalhaDoBanco(sqlite(c)))).toEqual(Array(4).fill('sem-acesso'));
+    expect(['EACCES', 'EPERM', 'EBUSY'].map((c) => classificarFalhaDoBanco(disco(c)))).toEqual(Array(3).fill('sem-acesso'));
+    // outro SQLITE_READONLY que não é o do diário quente, disco cheio e erro sem código não viram cópia crua
+    expect([8, 1032, 13].map((c) => classificarFalhaDoBanco(sqlite(c)))).toEqual(Array(3).fill('outro'));
+    expect(classificarFalhaDoBanco(new Error('x'))).toBe('outro');
+  });
+
+  test('banco que não se consegue abrir (SQLITE_CANTOPEN): restauração recusada com sem-acesso, nenhuma cópia, nada mudado', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    banco.fechar();
+    // uma pasta no lugar do arquivo: o SQLite não abre (o mesmo caminho de um arquivo preso por permissão)
+    rmSync(join(pasta, 'projeto.sqlite'));
+    mkdirSync(join(pasta, 'projeto.sqlite'));
+    const antesDosBackups = nomes(pastaBackups(pasta));
+    const antesDoProjeto = nomes(pasta);
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(restaurarBackup(pasta, info.id, 'Pesquisador Teste')).rejects.toMatchObject({
+        name: 'ErroBackup', codigo: 'sem-acesso', message: 'Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo.',
+      });
+      await expect(copiarBancoFechado(pasta, 'antes-restauracao')).rejects.toMatchObject({ codigo: 'sem-acesso' });
+    } finally {
+      erro.mockRestore();
+    }
+    expect(nomes(pastaBackups(pasta))).toEqual(antesDosBackups);
+    expect(nomes(pasta)).toEqual(antesDoProjeto);
+    expect(statSync(join(pasta, 'projeto.sqlite')).isDirectory()).toBe(true);
   });
 });
 
@@ -569,7 +642,7 @@ describe('sobras e morte no meio', () => {
     }
   });
 
-  test('morte entre pôr o diário de lado e o rename final: limparSobras devolve o diário ao banco de antes', async () => {
+  test('diário posto de lado: resolvido só antes de abrir o banco; em leitura, recusa sem mexer; limparSobras não o toca', async () => {
     const { pasta, banco } = novoProjeto();
     const { info } = await criarBackup(banco, pasta, 'manual');
     banco.fechar();
@@ -577,14 +650,29 @@ describe('sobras e morte no meio', () => {
     const diario = Buffer.from('d9d505f920a163d7', 'hex');
     copyFileSync(join(pastaBackups(pasta), `${info.id}.sqlite`), join(pasta, 'projeto.sqlite.restaurando'));
     writeFileSync(join(pasta, 'projeto.sqlite-journal.restaurando'), diario);
-    limparSobras(pasta);
+    const cena = nomes(pasta);
+    // limparSobras roda com o banco aberto: o diário nunca volta para o lado dele, e o .restaurando fica junto
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      limparSobras(pasta);
+    } finally {
+      erro.mockRestore();
+    }
+    expect(nomes(pasta)).toEqual(cena);
+    // abertura só para leitura: sobra pendente, recusa (sem-acesso) sem gravar nada
+    expect(recuperarRestauracaoInterrompida(pasta, 'leitura')).toBe(false);
+    expect(nomes(pasta)).toEqual(cena);
+    // para escrita, antes de abrir: o diário volta para o banco de antes e o .restaurando sai
+    expect(recuperarRestauracaoInterrompida(pasta, 'escrita')).toBe(true);
     expect(nomes(pasta).filter((n) => n.includes('restaurando'))).toEqual([]);
     expect(readFileSync(join(pasta, 'projeto.sqlite-journal')).equals(diario)).toBe(true);
     // depois do rename final, o diário posto de lado é do banco antigo: só é apagado
     rmSync(join(pasta, 'projeto.sqlite-journal'));
     writeFileSync(join(pasta, 'projeto.sqlite-journal.restaurando'), diario);
-    limparSobras(pasta);
+    expect(recuperarRestauracaoInterrompida(pasta, 'escrita')).toBe(true);
     expect(nomes(pasta).filter((n) => n.includes('journal') || n.includes('restaurando'))).toEqual([]);
+    // nada pendente: segue nos dois modos
+    expect(recuperarRestauracaoInterrompida(pasta, 'leitura')).toBe(true);
   });
 
   test('.sqlite órfão sem .json ganha o .json; danificado órfão e cópia que não passa na conferência ficam como estão', async () => {
@@ -632,5 +720,85 @@ describe('novas tentativas em EPERM e EBUSY', () => {
     let n = 0;
     expect(() => comTentativas(() => { n++; throw erro('ENOENT'); })).toThrow('ENOENT');
     expect(n).toBe(1);
+  });
+});
+
+describe('restauração interrompida resolvida antes de abrir o banco (o mesmo abrirProjeto do IPC)', () => {
+  /** O projeto em `<raiz>/<idProjeto>`, como o instalado, para abrir por abrirProjeto. */
+  function instalado(pasta: string): { raiz: string; idProjeto: string; dir: string } {
+    const { idProjeto } = JSON.parse(readFileSync(join(pasta, 'manifesto.json'), 'utf8')) as { idProjeto: string };
+    const raiz = novaPasta('raiz');
+    cpSync(pasta, join(raiz, idProjeto), { recursive: true });
+    return { raiz, idProjeto, dir: join(raiz, idProjeto) };
+  }
+
+  function abrirOuFalhar(raiz: string, idProjeto: string) {
+    const p = abrirProjeto(raiz, idProjeto);
+    if ('erro' in p) throw new Error(`esperava abrir: ${p.erro}`);
+    return p;
+  }
+
+  test('morta entre pôr o diário quente de lado e o rename final: abre o banco de antes, com a transação desfeita', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    mudarEstado(banco, 'C0010', 'confiavel');
+    const eventoDeAntes = ultimo(banco);
+    banco.fechar();
+    const { raiz, idProjeto, dir } = instalado(pasta);
+    // a cena da queda: o banco antigo com páginas da transação interrompida, o diário quente dele posto de lado e o
+    // backup já copiado para o .restaurando
+    plantarDiarioQuente(dir);
+    copyFileSync(join(dir, 'backups', `${info.id}.sqlite`), join(dir, 'projeto.sqlite.restaurando'));
+    renameSync(join(dir, 'projeto.sqlite-journal'), join(dir, 'projeto.sqlite-journal.restaurando'));
+
+    const p = abrirOuFalhar(raiz, idProjeto);
+    try {
+      expect(p.banco.pragma('quick_check')).toBe('ok');
+      expect(ultimo(p.banco)).toBe(eventoDeAntes);
+      expect(um<{ estado: string }>(p.banco, "SELECT estado FROM comentario_estado WHERE video = 'L' AND id = 'C0010'").estado).toBe('confiavel');
+      expect(um<{ n: number }>(p.banco, "SELECT count(*) AS n FROM comentario WHERE texto LIKE '%(mudado no meio)'").n).toBe(0);
+      expect(um<{ n: number }>(p.banco, "SELECT count(*) AS n FROM aplicacao WHERE citacao LIKE '%(mudado no meio)'").n).toBe(0);
+    } finally {
+      fecharProjeto(p);
+    }
+    expect(nomes(dir).filter((n) => n.includes('restaurando') || n.endsWith('-journal'))).toEqual([]);
+  });
+
+  test('morta depois do rename final: o diário posto de lado é do banco antigo e sai sem ser aplicado; abre o restaurado', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    mudarEstado(banco, 'C0011', 'confiavel');
+    banco.fechar();
+    const { raiz, idProjeto, dir } = instalado(pasta);
+    plantarDiarioQuente(dir);
+    renameSync(join(dir, 'projeto.sqlite-journal'), join(dir, 'projeto.sqlite-journal.restaurando'));
+    copyFileSync(join(dir, 'backups', `${info.id}.sqlite`), join(dir, 'projeto.sqlite'));
+
+    const p = abrirOuFalhar(raiz, idProjeto);
+    try {
+      expect(p.banco.pragma('quick_check')).toBe('ok');
+      expect(ultimo(p.banco)).toBe(info.evento);
+    } finally {
+      fecharProjeto(p);
+    }
+    expect(nomes(dir).filter((n) => n.includes('restaurando') || n.endsWith('-journal'))).toEqual([]);
+  });
+
+  test('diário no lugar e outro posto de lado ao mesmo tempo: não abre (sem-acesso), sem mexer em nada', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    banco.fechar();
+    const { raiz, idProjeto, dir } = instalado(pasta);
+    plantarDiarioQuente(dir);
+    copyFileSync(join(dir, 'projeto.sqlite-journal'), join(dir, 'projeto.sqlite-journal.restaurando'));
+    copyFileSync(join(dir, 'backups', `${info.id}.sqlite`), join(dir, 'projeto.sqlite.restaurando'));
+    const cena = nomes(dir);
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      expect(abrirProjeto(raiz, idProjeto)).toMatchObject({ erro: 'sem-acesso' });
+    } finally {
+      erro.mockRestore();
+    }
+    expect(nomes(dir)).toEqual(cena);
   });
 });

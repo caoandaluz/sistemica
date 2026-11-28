@@ -7,7 +7,7 @@ import { criadorEmTrabalhador } from './db/criar-em-trabalhador';
 import trabalhadorCriarBanco from './db/criar-trabalhador?modulePath';
 import { limparSobrasDeReconstrucao } from './db/reconstruir';
 import { executarFumaca, ID_VIDEO_FUMACA, lerOpcoesFumaca, prepararFumaca } from './fumaca';
-import { chamadas, registrarCanais, remetenteValido, type Canais } from './ipc';
+import { chamadas, PRAZO_BACKUP_MS, registrarCanais, remetenteValido, type Canais } from './ipc';
 import { fluxosAbertos, registrarMidia } from './midia-registro';
 import { prepararEmbutido } from './projeto/embutido';
 import { instalarPacote } from './projeto/pacote';
@@ -85,10 +85,10 @@ function descarregarAoFechar(w: BrowserWindow, canais: Canais): void {
     e.preventDefault();
     if (descarregando) return;
     descarregando = true;
-    // fechar o projeto espera o backup em andamento (até 10 s)
+    // fechar a janela é o começo da saída: espera o backup em andamento por no máximo 10 s, como o will-quit
     void canais
       .descarregar(w)
-      .then(() => canais.fecharProjetoAtual())
+      .then(() => canais.fecharProjetoAtual(PRAZO_BACKUP_MS))
       .finally(() => {
         liberada = true;
         if (!w.isDestroyed()) w.close();
@@ -161,7 +161,7 @@ if (!app.requestSingleInstanceLock()) {
       e.preventDefault();
       if (saindo) return;
       saindo = true;
-      void canais.fecharProjetoAtual().finally(() => {
+      void canais.fecharProjetoAtual(PRAZO_BACKUP_MS).finally(() => {
         saidaLiberada = true;
         app.quit();
       });
