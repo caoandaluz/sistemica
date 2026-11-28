@@ -351,7 +351,7 @@ Ids novos, ao compor um lote:
 Operação cujo alvo já está no estado final é pulada e volta em `avisos`. Se todas as operações forem puladas, nenhum lote é gravado (`lote: 0`).
 
 ### 3.3 Desfazer e refazer (B8)
-- Pilha de até 40 lotes desfazíveis por sessão (desde a abertura do projeto). Importação e aplicação de esquema são um passo só.
+- Pilha de até 40 lotes desfazíveis por sessão (desde a abertura do projeto). Importação e aplicação de esquema são um passo só. Gravações seguidas da mesma anotação (a criação ou uma edição e as edições de `anotacao.editar` que vêm logo depois, do mesmo autor, a menos de 2 min uma da outra e sem outro lote no meio) contam como um passo só: desfazer e refazer compensam esses lotes juntos, do último ao primeiro, numa transação só, e conflito em qualquer um recusa tudo.
 - Uma ação nova esvazia a pilha de refazer.
 - Ao aplicar cada evento inverso, o programa confere que o estado atual do alvo é igual ao `depois` do evento; se algum não for, o lote inteiro é recusado, com mensagem.
 - Refazer grava um lote que inverte o lote de desfazer: os eventos do lote original, na ordem original, com `desfaz_lote` = número do lote de desfazer. Descrição "Refazer: …". Mesma conferência de conflito: o estado atual de cada alvo tem de ser igual ao `depois` do evento do lote de desfazer; senão, o lote inteiro é recusado.

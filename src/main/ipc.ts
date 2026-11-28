@@ -512,7 +512,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       return { recusado: true, motivo: 'A ação pedida não está num formato válido.', pilha: p.pilha.estado(p.banco) };
     }
     const r = aplicarLote(p.banco, lida.data, ctx);
-    p.pilha.registrar(r.lote, lida.data.descricao);
+    p.pilha.registrar(r.lote, lida.data.descricao, p.banco);
     return { ...r, pilha: p.pilha.estado(p.banco) };
   });
   for (const nome of ['desfazer', 'refazer'] as const) {
@@ -545,7 +545,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     }
     if (r.lote > 0) {
       const d = p.banco.prepare('SELECT descricao FROM lote WHERE n = ?').get(r.lote) as { descricao: string };
-      p.pilha.registrar(r.lote, d.descricao);
+      p.pilha.registrar(r.lote, d.descricao, p.banco);
     }
     return { ...r, pilha: p.pilha.estado(p.banco) };
   });

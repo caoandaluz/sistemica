@@ -18,8 +18,22 @@ const ativas = (b: Banco, id: string) =>
 /** Aplica e registra na pilha, como fará o canal lote.aplicar. */
 function acao(b: Banco, p: Pilha, ctx: Contexto, descricao: string, operacoes: Operacao[]): number {
   const r = aplicarLote(b, { descricao, operacoes }, ctx);
-  p.registrar(r.lote, descricao);
+  p.registrar(r.lote, descricao, b);
   return r.lote;
+}
+
+const nota = (b: Banco, id: number) => um<{ texto: string; ativa: number } | undefined>(b, 'SELECT texto, ativa FROM anotacao WHERE id = ?', id);
+const editar = (b: Banco, p: Pilha, ctx: Contexto, id: number, texto: string) =>
+  acao(b, p, ctx, 'Editar anotação', [{ tipo: 'anotacao.editar', alvo: L('C0001'), anotacaoId: id, texto }]);
+/** Relógio que anda os segundos pedidos a cada chamada (o padrão é um segundo). */
+function relogioComPassos(...passos: number[]): () => string {
+  let t = Date.UTC(2026, 10, 26, 13, 0, 0);
+  let i = 0;
+  return () => {
+    const s = new Date(t).toISOString();
+    t += (passos[i++] ?? 1) * 1000;
+    return s;
+  };
 }
 
 describe('Pilha', () => {
@@ -203,5 +217,128 @@ describe('Pilha', () => {
     if ('recusado' in r) throw new Error(r.motivo);
     expect(r.resumo).toBe('Desfeito: A');
     expect(p.estado(b).desfazer).toBeNull();
+  });
+});
+
+describe('Pilha: gravações seguidas de uma anotação num passo só', () => {
+  test('criar + três gravações + Ctrl+Z volta ao estado de antes da criação; Ctrl+Y refaz tudo', () => {
+    const { banco: b } = novoProjeto();
+    const ctx = contexto();
+    const p = new Pilha();
+    acao(b, p, ctx, 'Marcar', [{ tipo: 'estado.mudar', alvo: L('C0002'), valor: 'confiavel' }]);
+    const criar = acao(b, p, ctx, 'Anotar', [{ tipo: 'anotacao.criar', alvo: L('C0001'), texto: 'n' }]);
+    const eds = [editar(b, p, ctx, 1, 'no'), editar(b, p, ctx, 1, 'not'), editar(b, p, ctx, 1, 'nota')];
+    expect(nota(b, 1)).toEqual({ texto: 'nota', ativa: 1 });
+    expect(p.estado(b).desfazer).toBe('Anotar');
+
+    const lotesAntes = conta(b, 'SELECT count(*) n FROM lote');
+    const d = p.desfazer(b, ctx);
+    if ('recusado' in d) throw new Error(d.motivo);
+    expect(d.resumo).toBe('Desfeito: Anotar');
+    expect(d.alvos).toEqual([L('C0001')]);
+    expect(nota(b, 1)).toEqual({ texto: 'n', ativa: 0 });
+    // um lote de compensação por lote da entrada, do último ao primeiro
+    expect(conta(b, 'SELECT count(*) n FROM lote')).toBe(lotesAntes + 4);
+    const desfeitos = (b.prepare('SELECT desfaz_lote FROM lote WHERE n > ? ORDER BY n').all(lotesAntes) as { desfaz_lote: number }[]).map((l) => l.desfaz_lote);
+    expect(desfeitos).toEqual([...eds].reverse().concat(criar));
+    expect(d.lote).toBe(lotesAntes + 4);
+    // o passo de antes continua na pilha, separado
+    expect(p.estado(b)).toMatchObject({ desfazer: 'Marcar', refazer: 'Anotar' });
+
+    const r = p.refazer(b, ctx);
+    if ('recusado' in r) throw new Error(r.motivo);
+    expect(r.resumo).toBe('Refeito: Anotar');
+    expect(nota(b, 1)).toEqual({ texto: 'nota', ativa: 1 });
+    expect(p.estado(b)).toMatchObject({ desfazer: 'Anotar', refazer: null });
+    // e o refeito se desfaz de novo num passo só
+    const d2 = p.desfazer(b, ctx);
+    if ('recusado' in d2) throw new Error(d2.motivo);
+    expect(nota(b, 1)).toEqual({ texto: 'n', ativa: 0 });
+    expect(estado(b, 'C0002')).toBe('confiavel');
+    expect(p.estado(b).desfazer).toBe('Marcar');
+    expect(cadeiaQuebrada(b)).toBeNull();
+  });
+
+  test('editar uma anotação existente em três gravações + Ctrl+Z volta ao texto de antes da primeira gravação', () => {
+    const { banco: b } = novoProjeto();
+    const ctx = contexto();
+    const p = new Pilha();
+    // anotação de outra sessão: fora da pilha
+    aplicarLote(b, { descricao: 'Anotar', operacoes: [{ tipo: 'anotacao.criar', alvo: L('C0001'), texto: 'antiga' }] }, ctx);
+    editar(b, p, ctx, 1, 'antiga, e');
+    editar(b, p, ctx, 1, 'antiga, e mais');
+    editar(b, p, ctx, 1, 'antiga, e mais um pouco');
+    expect(p.estado(b).desfazer).toBe('Editar anotação');
+    const d = p.desfazer(b, ctx);
+    if ('recusado' in d) throw new Error(d.motivo);
+    expect(nota(b, 1)).toEqual({ texto: 'antiga', ativa: 1 });
+    expect(p.estado(b)).toMatchObject({ desfazer: null, refazer: 'Editar anotação' });
+    expect(cadeiaQuebrada(b)).toBeNull();
+  });
+
+  test('um lote de outro tipo no meio separa as entradas', () => {
+    const { banco: b } = novoProjeto();
+    const ctx = contexto();
+    const p = new Pilha();
+    acao(b, p, ctx, 'Anotar', [{ tipo: 'anotacao.criar', alvo: L('C0001'), texto: 'a' }]);
+    editar(b, p, ctx, 1, 'ab');
+    acao(b, p, ctx, 'Marcar', [{ tipo: 'estado.mudar', alvo: L('C0001'), valor: 'confiavel' }]);
+    editar(b, p, ctx, 1, 'abc');
+    editar(b, p, ctx, 1, 'abcd');
+    expect(p.estado(b).desfazer).toBe('Editar anotação');
+    p.desfazer(b, ctx);
+    expect(nota(b, 1)).toEqual({ texto: 'ab', ativa: 1 });
+    expect(p.estado(b).desfazer).toBe('Marcar');
+    p.desfazer(b, ctx);
+    expect(estado(b, 'C0001')).toBe('nao_revisado');
+    expect(nota(b, 1)).toEqual({ texto: 'ab', ativa: 1 });
+    p.desfazer(b, ctx);
+    expect(nota(b, 1)).toEqual({ texto: 'a', ativa: 0 }); // a criação e a primeira gravação saíram juntas
+    expect(p.estado(b).desfazer).toBeNull();
+  });
+
+  test('outra anotação, outro autor, mais de 2 min ou um lote fora da pilha no meio também separam', () => {
+    const { banco: b } = novoProjeto();
+    const p = new Pilha();
+    // passos do relógio: criar(1), editar 1 (1), editar 2 (120 s depois), resto 1 s
+    const ctx = { ...contexto(), agora: relogioComPassos(1, 1, 120) };
+    acao(b, p, ctx, 'Anotar', [{ tipo: 'anotacao.criar', alvo: L('C0001'), texto: 'a' }]); // 13:00:00
+    acao(b, p, ctx, 'Anotar', [{ tipo: 'anotacao.criar', alvo: L('C0001'), texto: 'x' }]); // 13:00:01, anotação 2
+    editar(b, p, ctx, 2, 'xy'); // 13:00:02: junta com a criação da 2
+    editar(b, p, ctx, 2, 'xyz'); // 13:02:02: 120 s depois, separa
+    // um lote fora da pilha (ponto de salvamento) entre duas gravações separa
+    b.transacao(() =>
+      gravarLote(b, { autor: ctx.autor, criadoEm: ctx.agora(), descricao: 'Ponto', desfazivel: false, desfazLote: null }, [
+        { classe: 'registro', tipo: 'ponto.criar', alvo: 'ponto:1', antes: 'null', depois: '{}' },
+      ]),
+    );
+    editar(b, p, ctx, 2, 'xyzw');
+    editar(b, p, { ...ctx, autor: 'Outra Pessoa' }, 2, 'xyzwv'); // outro autor, separa
+    editar(b, p, ctx, 1, 'ab'); // outra anotação, separa
+    const passos: string[] = [];
+    for (;;) {
+      const d = p.desfazer(b, ctx);
+      if ('recusado' in d) break;
+      const a = nota(b, 1)!;
+      const x = nota(b, 2)!;
+      passos.push(`${a.texto}/${a.ativa}|${x.texto}/${x.ativa}`);
+    }
+    expect(passos).toEqual(['a/1|xyzwv/1', 'a/1|xyzw/1', 'a/1|xyz/1', 'a/1|xy/1', 'a/1|x/0', 'a/0|x/0']);
+  });
+
+  test('conflito em qualquer lote da entrada recusa o passo inteiro, sem gravar nada', () => {
+    const { banco: b } = novoProjeto();
+    const ctx = contexto();
+    const p = new Pilha();
+    acao(b, p, ctx, 'Anotar', [{ tipo: 'anotacao.criar', alvo: L('C0001'), texto: 'a' }]);
+    editar(b, p, ctx, 1, 'ab');
+    editar(b, p, ctx, 1, 'abc');
+    // por fora da pilha, a anotação muda de novo
+    aplicarLote(b, { descricao: 'B', operacoes: [{ tipo: 'anotacao.editar', alvo: L('C0001'), anotacaoId: 1, texto: 'outro' }] }, ctx);
+    const evs = conta(b, 'SELECT count(*) n FROM evento');
+    expect(p.desfazer(b, ctx)).toEqual({ recusado: true, motivo: 'Não foi possível desfazer "Anotar": L C0001 mudou depois desta ação.' });
+    expect(conta(b, 'SELECT count(*) n FROM evento')).toBe(evs);
+    expect(nota(b, 1)).toEqual({ texto: 'outro', ativa: 1 });
+    expect(p.estado(b).desfazer).toBe('Anotar');
   });
 });
