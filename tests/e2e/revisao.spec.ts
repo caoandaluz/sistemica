@@ -615,6 +615,8 @@ test('com um grupo aberto, a lista ainda mostra pelo menos 8 linhas', async () =
     await page.getByTestId('chip-r10-h4').click();
     await expect(page.getByTestId('painel-verificar')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Aprovar todos (sim)' })).toBeVisible(); // dá para responder ao grupo
+    // sem altura para tudo, a tela inteira rola: a lista inteira fica à vista depois de rolar até ela
+    await page.getByTestId('revisao-lista').scrollIntoViewIfNeeded();
     const r10 = await borda();
     expect(Math.floor((r10.caixa.height - 32) / 48)).toBeGreaterThanOrEqual(8);
     expect(r10.dentro).toBe(true);
@@ -624,6 +626,7 @@ test('com um grupo aberto, a lista ainda mostra pelo menos 8 linhas', async () =
     await page.getByTestId(`chip-${grande.id}`).click();
     await expect(page.getByTestId('painel-verificar')).toBeVisible();
     await expect.poll(() => total(page)).toBe(grande.membros);
+    await page.getByTestId('revisao-lista').scrollIntoViewIfNeeded();
     const aVista = await page.evaluate(() => {
       const lista = document.querySelector('[data-testid=revisao-lista]')!.getBoundingClientRect();
       const topo = lista.top + 32; // o cabeçalho da lista
@@ -635,6 +638,42 @@ test('com um grupo aberto, a lista ainda mostra pelo menos 8 linhas', async () =
     });
     expect(aVista).toBeGreaterThanOrEqual(8);
     expect((await borda()).dentro).toBe(true);
+  } finally {
+    await app.close();
+  }
+});
+
+test('janela baixa: o bloco de cima nunca é cortado; no mínimo do programa (1100 x 700) os grupos e as respostas ficam ao alcance e a lista mantém 8 linhas', async () => {
+  const { app, page } = await abrir('*');
+  try {
+    await so(page).uncheck();
+    // na janela padrão, com o convite da pasta de cópias aberto, os botões de grupo estão à vista sem rolar nada
+    await expect(page.getByRole('button', { name: 'Agora não' })).toBeVisible();
+    const naPadrao = await page.getByTestId('chip-r10-h4').evaluate((chip) => {
+      const r = chip.getBoundingClientRect();
+      const tela = document.querySelector('.tela-revisao')!;
+      const noCentro = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { rolou: tela.scrollTop, dentro: r.bottom <= window.innerHeight, coberto: !chip.contains(noCentro) };
+    });
+    expect(naPadrao).toEqual({ rolou: 0, dentro: true, coberto: false });
+    const topoCortado = () => page.evaluate(() => {
+      const t = document.querySelector('.revisao-topo')!;
+      return t.scrollHeight - t.clientHeight;
+    });
+    expect(await topoCortado()).toBeLessThanOrEqual(1);
+
+    // o tamanho mínimo da janela (seguranca.ts): o chip e a resposta em bloco se clicam, e a lista tem 8 linhas
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1100, 700));
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeLessThan(700);
+    await page.getByTestId('chip-r10-h4').click();
+    await expect(page.getByTestId('chip-r10-h4')).toHaveAttribute('aria-pressed', 'true');
+    expect(await topoCortado()).toBeLessThanOrEqual(1);
+    await page.getByRole('button', { name: 'Aprovar todos (sim)' }).click();
+    await expect(page.getByTestId('resposta-atual')).toHaveText('sim');
+    await page.getByTestId('revisao-lista').scrollIntoViewIfNeeded();
+    const caixa = (await page.getByTestId('revisao-lista').boundingBox())!;
+    expect(Math.floor((caixa.height - 32) / 48)).toBeGreaterThanOrEqual(8);
+    expect(caixa.y + caixa.height).toBeLessThanOrEqual((await page.evaluate(() => window.innerHeight)) + 1);
   } finally {
     await app.close();
   }
