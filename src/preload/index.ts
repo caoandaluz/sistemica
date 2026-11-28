@@ -35,6 +35,7 @@ const api: ApiSistemica = {
     embutido: chamar('projeto.embutido'),
     listar: chamar('projeto.listar'),
     abrir: chamar('projeto.abrir'),
+    restaurarGuiado: chamar('projeto.restaurarGuiado'),
     mostrarPasta: chamar('projeto.mostrarPasta'),
   },
   tabela: { obter: chamar('tabela.obter'), linhas: chamar('tabela.linhas') },

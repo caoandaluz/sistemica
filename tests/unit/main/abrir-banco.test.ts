@@ -150,3 +150,27 @@ test('backup não sobrescreve um existente', async () => {
   await expect(backupPara(b, tmp('backups/b1.sqlite'))).rejects.toThrow();
   b.fechar();
 });
+
+test('busy_timeout vale já no journal_mode: outro processo com BEGIN EXCLUSIVE por 1,5 s não faz a abertura falhar', async () => {
+  const { spawn } = await import('node:child_process');
+  const b = novo();
+  const caminho = tmp("João D'Ávila/Área de Trabalho – teste/projeto.sqlite");
+  b.fechar();
+  const script =
+    "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync(process.argv[1]);db.exec('BEGIN EXCLUSIVE');" +
+    "process.stdout.write('ok');setTimeout(()=>{db.exec('COMMIT');db.close();},1500);";
+  const filho = spawn(process.execPath, ['-e', script, caminho], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await new Promise<void>((res, rej) => {
+      filho.stdout!.once('data', () => res());
+      filho.once('exit', () => rej(new Error('o filho saiu antes de travar')));
+    });
+    const t0 = Date.now();
+    const c = abrirBanco(caminho);
+    expect(Date.now() - t0).toBeGreaterThan(500);
+    expect(c.pragma('journal_mode')).toBe('delete');
+    c.fechar();
+  } finally {
+    filho.kill();
+  }
+});

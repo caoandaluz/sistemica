@@ -3,14 +3,17 @@
 // registro do console. Os canais de dados exigem projeto aberto; os que gravam (lote, desfazer, refazer) exigem
 // também o nome de quem usa e um projeto que não esteja só em leitura. O modo administrador é conferido no motor.
 // Etapa 2 (contrato 3.5): o projeto aberto para escrita tem a agenda de backups (abertura e periódico); fechar,
-// restaurar e sair esperam o backup em andamento.
+// restaurar e sair esperam o backup em andamento. Abrir passa pelas checagens do contrato 1.8 (em `abrirProjeto`); o
+// projeto aberto para escrita renova a trava a cada 30 s; a restauração guiada (`projeto.restaurarGuiado`) só vale
+// para o projeto cuja última abertura nesta sessão deu banco danificado, ausente ou cadeia quebrada.
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { AlvoZ, EntradaLoteZ } from '../compartilhado/operacoes';
+import { ROTULO_VIDEO } from '../compartilhado/rotulos';
 import type {
-  BackupInfo, MotivoBackup, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto,
+  BackupInfo, MotivoBackup, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto, VideoId,
 } from '../compartilhado/tipos';
 import { AgendaBackup } from './backup/agenda';
 import {
@@ -22,7 +25,10 @@ import { conferirReconstrucao } from './db/reconstruir';
 import { ErroPreferencia, gravarPastaCopias, gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
 import type { PreparoEmbutido } from './projeto/embutido';
 import { instalarPacote } from './projeto/pacote';
-import { abrirProjeto, fecharProjeto, listarProjetos, type ProjetoAberto } from './projeto/projetos';
+import { classificarErroAbertura } from './projeto/checagens';
+import { pastaEmNuvem } from './projeto/nuvem';
+import { abrirProjeto, fecharProjeto, listarProjetos, type ErroAbertura, type ProjetoAberto } from './projeto/projetos';
+import { adquirirTrava, RENOVAR_TRAVA_MS } from './projeto/trava';
 import { provaBanco } from './prova';
 
 export type OpcoesIpc = {
@@ -47,6 +53,11 @@ export const MENSAGEM_GENERICA = 'Não foi possível concluir a ação.';
 export const MENSAGEM_SEM_NOME = 'Informe seu nome em Configurações.';
 export const MENSAGEM_ADMIN_RESTAURAR = 'Ligue o modo administrador em Configurações para restaurar um backup.';
 const MENSAGEM_SO_LEITURA_BACKUP = 'Este projeto está aberto só para leitura: nada é gravado na pasta dele.';
+export const MENSAGEM_GUIADA_RECUSADA =
+  'A restauração guiada só vale para um projeto que acabou de abrir com o banco danificado, ausente ou com o registro de mudanças que não confere.';
+export const MENSAGEM_GUIADA_NUVEM = 'O projeto está numa pasta sincronizada com a nuvem: o programa não grava nada nela, nem a restauração.';
+const mensagemVideoDesligado = (v: VideoId) =>
+  `O vídeo ${ROTULO_VIDEO[v]} não confere com o manifesto e foi desligado nesta sessão. O resto do projeto continua normal.`;
 const SEM_PROJETO: SemProjeto = { erro: 'sem-projeto' };
 const PRAZO_DESCARGA_MS = 3000;
 /** Fechar o projeto (e sair) espera o backup em andamento por no máximo isto. */
@@ -98,6 +109,7 @@ const TranscricaoZ = z.object({ video: z.enum(['L', 'E']) }).strict();
 const HistoricoZ = z.object({ alvo: AlvoZ.optional(), pagina: z.number().int().min(0).max(1_000_000) }).strict();
 // ids de backup só pela regex do contrato (3.5) e depois resolvidos contra listarBackups, nunca concatenados crus
 const IdBackupZ = z.object({ id: z.string().max(120).regex(ID_BACKUP) }).strict();
+const RestaurarGuiadoZ = z.object({ idProjeto: z.string().regex(/^[a-z0-9-]{8,64}$/), idBackup: z.string().max(120).regex(ID_BACKUP) }).strict();
 
 /** Resolve com a promessa ou depois de `ms`, o que vier primeiro (nunca rejeita). */
 function comPrazo(p: Promise<unknown>, ms: number): Promise<void> {
@@ -121,6 +133,8 @@ export type Canais = {
   fecharProjetoAtual(prazoMs?: number): Promise<void>;
   /** Descarga ao fechar: manda `app.antesDeFechar` e espera `app.prontoParaFechar` por até 3 s. */
   descarregar(janela: BrowserWindow): Promise<void>;
+  /** Renova a trava do projeto aberto para escrita (ao voltar de suspensão; o relógio de 30 s faz o mesmo). */
+  renovarTrava(): void;
 };
 
 export function registrarCanais(o: OpcoesIpc): Canais {
@@ -132,6 +146,9 @@ export function registrarCanais(o: OpcoesIpc): Canais {
   let eventoDoUltimoBackup = -1;
   // `backup.aviso`: uma vez por mensagem nesta sessão do projeto (desde a abertura)
   const avisosDados = new Set<string>();
+  // projetos cuja última abertura nesta sessão deu banco danificado, ausente ou cadeia quebrada (restauração guiada)
+  const restauraveis = new Set<string>();
+  let relogioTrava: ReturnType<typeof setInterval> | null = null;
 
   const avisar = (msg: string) => {
     if (avisosDados.has(msg)) return;
@@ -203,9 +220,41 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     void ag.fazerAgora('abertura');
   }
 
+  /** Renova a trava do projeto aberto; falha (disco) ou trava tomada por outro só vão para o registro. */
+  function renovarTrava(): void {
+    const p = atual;
+    if (!p?.trava) return;
+    try {
+      if (!p.trava.renovar()) console.error('[trava] a trava da pasta não é mais deste programa; não foi renovada');
+    } catch (e) {
+      registrar('trava', e);
+    }
+  }
+
+  function pararTrava(): void {
+    if (relogioTrava) clearInterval(relogioTrava);
+    relogioTrava = null;
+  }
+
+  function iniciarTrava(p: ProjetoAberto): void {
+    pararTrava();
+    if (!p.trava) return;
+    relogioTrava = setInterval(renovarTrava, RENOVAR_TRAVA_MS);
+    relogioTrava.unref?.();
+  }
+
+  /** Vídeo desligado pela conferência em segundo plano (contrato 1.8, i): avisa, se o projeto ainda é o aberto. */
+  function acompanharVideos(p: ProjetoAberto): void {
+    void p.conferenciaVideos.then((desligados) => {
+      if (atual !== p) return;
+      for (const v of desligados) avisar(mensagemVideoDesligado(v));
+    });
+  }
+
   const fecharProjetoAtual = async (prazoMs?: number): Promise<void> => {
     const p = atual;
     atual = null;
+    pararTrava();
     const ag = agenda;
     agenda = null;
     if (!p) return;
@@ -221,32 +270,79 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     }
   };
 
-  /** Abre o projeto (fechando antes o que estiver aberto), zera a pilha e liga os backups. */
+  /** Backups da pasta do projeto, ou lista vazia se não se leem. */
+  function backupsDe(idProjeto: string): BackupInfo[] {
+    try {
+      return listarBackups(resolve(o.raiz, idProjeto));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Abre o projeto pelas checagens do contrato 1.8 (fechando antes o que estiver aberto), zera a pilha, liga a trava e
+   * os backups (só para escrita) e acompanha a conferência dos vídeos. Guarda se o projeto pode ter a restauração
+   * guiada. Exceção inesperada é classificada como os erros do banco (nunca vira "danificado" sem ser).
+   */
   async function abrirEPreparar(idProjeto: string): Promise<RespostaAbrirProjeto> {
     await fecharProjetoAtual(); // um projeto aberto por vez: o banco anterior fecha antes
-    let r: ReturnType<typeof abrirProjeto>;
+    let r: ProjetoAberto | ErroAbertura;
     try {
       r = abrirProjeto(o.raiz, idProjeto);
     } catch (e) {
       registrar('projeto.abrir', e);
-      return { erro: 'banco-danificado', backups: [] };
+      const tipo = classificarErroAbertura(e);
+      r = tipo === 'banco-danificado' ? { erro: tipo, backups: backupsDe(idProjeto) } : { erro: tipo };
     }
     if ('erro' in r) {
-      console.error(`[projeto.abrir] ${r.erro}: ${r.detalhe}`);
-      // restauração interrompida que não deu para concluir antes de abrir: tentar de novo, nunca "danificado"
-      if (r.erro === 'sem-acesso') return { erro: 'sem-acesso' };
-      return { erro: 'banco-danificado', backups: [] };
+      console.error(`[projeto.abrir] ${r.erro}${r.detalhe ? `: ${r.detalhe}` : ''}`);
+      if (r.erro === 'banco-danificado' || r.erro === 'banco-ausente') {
+        restauraveis.add(idProjeto);
+        return { erro: r.erro, backups: r.backups };
+      }
+      restauraveis.delete(idProjeto);
+      return { erro: r.erro };
     }
+    if (r.backups) restauraveis.add(idProjeto);
+    else restauraveis.delete(idProjeto);
     r.pilha.zerar();
     atual = r;
     try {
+      // as preferências ficam fora da pasta do projeto: a data de abertura vale também em só leitura
       const prefs = lerPreferencias(o.arquivoPreferencias);
       gravarPreferencias(o.arquivoPreferencias, { ...prefs, ultimoProjeto: idProjeto, abertoEm: { ...prefs.abertoEm, [idProjeto]: new Date().toISOString() } });
     } catch (e) {
       registrar('projeto.abrir', e); // a data de abertura não impede abrir
     }
     iniciarBackups(r);
-    return { somenteLeitura: r.somenteLeitura, ...(r.motivo ? { motivo: r.motivo } : {}), videoDisponivel: { ...r.videoDisponivel } };
+    iniciarTrava(r);
+    acompanharVideos(r);
+    return {
+      somenteLeitura: r.somenteLeitura,
+      ...(r.motivo ? { motivo: r.motivo } : {}),
+      videoDisponivel: { ...r.videoDisponivel },
+      ...(r.backups ? { backups: r.backups } : {}),
+    };
+  }
+
+  /**
+   * Restaura com a trava da pasta (o projeto está fechado): ninguém abre a pasta no meio. Recusa com o motivo da trava
+   * se outro processo ou computador está com ela.
+   */
+  async function comTrava<T>(pasta: string, fn: () => Promise<T>): Promise<T | { recusa: string }> {
+    let trava: ReturnType<typeof adquirirTrava>;
+    try {
+      trava = adquirirTrava(pasta);
+    } catch (e) {
+      registrar('trava', e);
+      return { recusa: MENSAGENS_BACKUP.semAcesso };
+    }
+    if (!trava.ok) return { recusa: trava.motivo };
+    try {
+      return await fn();
+    } finally {
+      trava.soltar();
+    }
   }
 
   function canal<E>(nome: string, esquema: z.ZodType<E>, fn: (entrada: E) => unknown): void {
@@ -338,6 +434,45 @@ export function registrarCanais(o: OpcoesIpc): Canais {
   );
   canal('projeto.listar', Nada, () => listarProjetos(o.raiz, lerPreferencias(o.arquivoPreferencias)));
   canal('projeto.abrir', IdProjetoZ, ({ idProjeto }) => emSerie(() => abrirEPreparar(idProjeto)));
+  canal('projeto.restaurarGuiado', RestaurarGuiadoZ, ({ idProjeto, idBackup }) => emSerie(() => restaurarGuiado(idProjeto, idBackup)));
+
+  /**
+   * Restauração guiada (contrato 4, v1.6): sem modo administrador, só para o projeto cuja última abertura nesta sessão
+   * deu banco danificado, ausente ou cadeia quebrada. Recusa antes de fechar o que já se sabe que não vai dar (backup
+   * desconhecido, danificado ou com SHA-256 diferente; pasta em nuvem); fecha o projeto aberto (em leitura), restaura
+   * com a trava da pasta e reabre pela sequência de checagens.
+   */
+  async function restaurarGuiado(idProjeto: string, idBackup: string): Promise<RespostaAbrirProjeto | { erro: 'recusado'; detalhe: string }> {
+    const recusado = (detalhe: string) => ({ erro: 'recusado' as const, detalhe });
+    if (!restauraveis.has(idProjeto)) return recusado(MENSAGEM_GUIADA_RECUSADA);
+    const pasta = resolve(o.raiz, idProjeto);
+    if (pastaEmNuvem(pasta)) return recusado(MENSAGEM_GUIADA_NUVEM);
+    try {
+      await conferirBackup(pasta, idBackup);
+    } catch (e) {
+      if (e instanceof ErroBackup) return recusado(e.message);
+      registrar('projeto.restaurarGuiado', e);
+      return recusado(MENSAGEM_GENERICA);
+    }
+    let autor = '';
+    try {
+      autor = lerPreferencias(o.arquivoPreferencias).nome.trim(); // sem nome, a linha do registro fica com o campo vazio
+    } catch (e) {
+      registrar('projeto.restaurarGuiado', e);
+    }
+    await fecharProjetoAtual();
+    await filaBackup;
+    let r: { antes: BackupInfo | null } | { recusa: string };
+    try {
+      r = await comTrava(pasta, () => restaurarBackup(pasta, idBackup, autor));
+    } catch (e) {
+      if (e instanceof ErroBackup) return recusado(e.message);
+      registrar('projeto.restaurarGuiado', e);
+      return recusado(MENSAGEM_GENERICA);
+    }
+    if ('recusa' in r) return recusado(r.recusa);
+    return abrirEPreparar(idProjeto);
+  }
   dados('projeto.mostrarPasta', Nada, async (p) => {
     const falha = await shell.openPath(p.pasta);
     if (falha) console.error('[projeto.mostrarPasta] o sistema não abriu a pasta');
@@ -420,7 +555,8 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     await filaBackup;
     let falha: string | null = null;
     try {
-      await restaurarBackup(p.pasta, id, autor);
+      const r = await comTrava(p.pasta, () => restaurarBackup(p.pasta, id, autor));
+      if ('recusa' in r) falha = r.recusa;
     } catch (e) {
       if (e instanceof ErroBackup) falha = e.message;
       else {
@@ -428,7 +564,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
         falha = MENSAGEM_GENERICA;
       }
     }
-    // até a Tarefa 3, reabre por abrirProjeto (sem a sequência de checagens)
+    // reabre pela sequência de checagens (contrato 3.5, passo 5), com a pilha zerada
     const aberto = await abrirEPreparar(p.idProjeto);
     if (falha === null || 'erro' in aberto || !atual) return aberto;
     return recusa(falha, atual);
@@ -466,6 +602,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
 
   return {
     fecharProjetoAtual,
+    renovarTrava,
     descarregar(janela) {
       return new Promise<void>((pronto) => {
         const fim = () => {

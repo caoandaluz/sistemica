@@ -1,4 +1,4 @@
-import type { Alvo, PilhaEstado, Preferencias } from '../../compartilhado/tipos';
+import type { Alvo, PilhaEstado, Preferencias, RespostaAbrirProjeto } from '../../compartilhado/tipos';
 import { api, type RespostaDesfazer } from '../api';
 import { criarLoja } from './loja';
 import { ir, lojaNavegacao, reiniciarNavegacao, type Destino } from './navegacao';
@@ -44,12 +44,21 @@ export async function mudarPreferencia<K extends keyof Preferencias>(chave: K, v
   }
 }
 
+/** Mensagem do Início para cada erro de `projeto.abrir` (contrato 1.8). A lista de backups da restauração guiada vem na Tarefa 8. */
+const MENSAGEM_ERRO_ABERTURA: Record<Extract<RespostaAbrirProjeto, { erro: string }>['erro'], string> = {
+  'em-uso': 'O projeto ainda está sendo fechado por outra janela. Tente de novo em alguns segundos.',
+  'sem-acesso': 'Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo.',
+  'versao-nova': 'Este projeto foi gravado por uma versão mais nova do Sistemica.',
+  'banco-danificado': 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.',
+  'banco-ausente': 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.',
+};
+
 export async function abrirProjeto(idProjeto: string): Promise<string | null> {
   const a = api();
   if (!a) return 'Sem ligação com o programa.';
   try {
     const r = await a.projeto.abrir({ idProjeto });
-    if ('erro' in r) return 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.';
+    if ('erro' in r) return MENSAGEM_ERRO_ABERTURA[r.erro];
     const lida = await a.pilha.obter();
     const pilha = 'erro' in lida ? PILHA_VAZIA : lida;
     reiniciarNavegacao();

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, protocol, session } from 'electron';
+import { app, BrowserWindow, powerMonitor, protocol, session } from 'electron';
 import { join, resolve } from 'node:path';
 import { usarTrabalhadorBackup } from './backup/backups';
 import trabalhadorBackup from './backup/trabalhador-backup?modulePath';
@@ -153,6 +153,8 @@ if (!app.requestSingleInstanceLock()) {
       pacoteDeTeste: TESTE && process.env.SISTEMICA_PACOTE ? resolve(process.env.SISTEMICA_PACOTE) : undefined,
       contarChamadas: TESTE,
     });
+    // a trava da pasta (contrato 1.7) é renovada também ao voltar de suspensão: o relógio de 30 s parou junto
+    powerMonitor.on('resume', () => canais.renovarTrava());
     // sair espera o backup em andamento terminar (fecharProjetoAtual espera no máximo 10 s) e só então deixa sair
     let saidaLiberada = false;
     let saindo = false;

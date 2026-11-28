@@ -46,8 +46,13 @@ describe('instalarPacote', { timeout: 60_000 }, () => {
 
     expect(readdirSync(raiz)).toEqual([idFicticio]);
     expect(arvore(join(raiz, idFicticio))).toEqual(
-      ['manifesto.json', 'midia', 'midia/video-E.mp4', 'midia/video-L.mp4', 'origem', ...ORIGEM.map((n) => `origem/${n}`), 'projeto.sqlite'].sort(),
+      ['instalacao.json', 'manifesto.json', 'midia', 'midia/video-E.mp4', 'midia/video-L.mp4', 'origem', ...ORIGEM.map((n) => `origem/${n}`), 'projeto.sqlite'].sort(),
     );
+    // contrato 1.6 (v1.6): tamanho e data dos vídeos instalados
+    const video = (v: string) => statSync(join(raiz, idFicticio, 'midia', `video-${v}.mp4`));
+    expect(JSON.parse(readFileSync(join(raiz, idFicticio, 'instalacao.json'), 'utf8'))).toEqual({
+      formato: 1, videos: { L: { bytes: video('L').size, mtimeMs: video('L').mtimeMs }, E: { bytes: video('E').size, mtimeMs: video('E').mtimeMs } },
+    });
     for (const n of ORIGEM)
       expect(sha(readFileSync(join(raiz, idFicticio, 'origem', n)))).toBe(sha(readFileSync(join(projetoFicticio(), 'origem', n))));
     expect(readFileSync(join(raiz, idFicticio, 'manifesto.json'))).toEqual(readFileSync(join(projetoFicticio(), 'manifesto.json')));

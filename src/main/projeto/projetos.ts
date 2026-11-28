@@ -1,13 +1,22 @@
-// Projetos instalados: listar, abrir e fechar (contrato 1). Na Etapa 1, abrir confere só o manifesto, o banco e os
-// vídeos (presença e tamanho do manifesto); trava de pasta, SHA-256 da origem e pasta em nuvem ficam para a Etapa 2.
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+// Projetos instalados: listar, abrir e fechar (contrato 1). Abrir passa pelas checagens da seção 1.8 (v1.6), nesta
+// ordem, e a primeira que decide encerra: (a) manifesto, (b) pasta em nuvem, (c) trava, (d) banco ausente ou que não
+// abre, (e) user_version, (f) quick_check, (g) cadeia de hash, (h) SHA-256 da origem, (i) vídeos. O resultado é abrir
+// para escrita (com a trava), abrir só para leitura (sem gravar nada na pasta) ou um erro, com os backups quando cabe a
+// restauração guiada.
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { Preferencias, VideoId } from '../../compartilhado/tipos';
+import type { BackupInfo, Preferencias, VideoId } from '../../compartilhado/tipos';
 import { Manifesto } from '../../origem/manifesto';
-import { recuperarRestauracaoInterrompida } from '../backup/backups';
-import { abrirBanco, type Banco } from '../db/abrir';
+import { listarBackups, recuperarRestauracaoInterrompida } from '../backup/backups';
+import { abrirBanco, ESPERA_OCUPADO_MS, type Banco } from '../db/abrir';
 import { Pilha } from '../db/pilha';
-import { limparRegistro, registrarMidia } from '../midia-registro';
+import { limparRegistro, registrarMidia, removerMidia } from '../midia-registro';
+import {
+  classificarErroAbertura, conferirCadeia, conferirOrigem, conferirVideoEmSegundoPlano, conferirVideos, gravarVideoInstalado, MENSAGEM_CADEIA,
+  MENSAGEM_NUVEM, MENSAGEM_ORIGEM, MENSAGEM_SEM_ACESSO, MENSAGEM_VERSAO_NOVA, videoInstalado,
+} from './checagens';
+import { pastaEmNuvem } from './nuvem';
+import { adquirirTrava, avaliarTrava, MENSAGEM_EM_USO, MENSAGEM_OUTRA_MAQUINA } from './trava';
 
 export type ProjetoAberto = {
   idProjeto: string;
@@ -15,9 +24,21 @@ export type ProjetoAberto = {
   banco: Banco;
   somenteLeitura: boolean;
   motivo?: string;
+  /** Muda quando a conferência em segundo plano desliga um vídeo. */
   videoDisponivel: Record<VideoId, boolean>;
   pilha: Pilha;
+  /** A trava da pasta (só aberto para escrita); renovada a cada 30 s por quem abriu, solta ao fechar. */
+  trava: { renovar(agora?: Date): boolean; soltar(): void } | null;
+  /** Só leitura por cadeia de hash quebrada: os backups para a restauração guiada. */
+  backups?: BackupInfo[];
+  /** Conferência do SHA-256 dos vídeos em segundo plano (contrato 1.8, i): resolve com os vídeos desligados. */
+  conferenciaVideos: Promise<VideoId[]>;
 };
+
+/** Por que o projeto não abriu; `detalhe` só vai para o registro do console, nunca para a interface. */
+export type ErroAbertura =
+  | { erro: 'banco-danificado' | 'banco-ausente'; backups: BackupInfo[]; detalhe?: string }
+  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova'; detalhe?: string };
 
 export type ProjetoListado = { idProjeto: string; titulo: string; ultimaAbertura: string | null };
 
@@ -76,53 +97,208 @@ export function listarProjetos(raiz: string, prefs: Preferencias): ProjetoListad
   return lista.map(({ criadoEm: _, ...p }) => p);
 }
 
-function tamanhoConfere(arquivo: string, bytes: number): boolean {
+const fechamentos = new WeakMap<ProjetoAberto, AbortController>();
+/**
+ * `busy_timeout` durante as checagens do banco: outro processo no meio de uma transação vira `em-uso` em menos de 6 s
+ * (no Windows a espera real passa ~1,5× do pedido: 3 s viram ~4,8 s, e os 5 s do contrato, ~7,7 s). Depois das
+ * checagens, a conexão volta para os 5 s do contrato 2.
+ */
+const ESPERA_ABERTURA_MS = 3000;
+const caminhoDoVideo = (pasta: string, v: VideoId) => join(pasta, 'midia', `video-${v}.mp4`);
+
+/** Backups da pasta, ou lista vazia se `backups/` não se lê (contrato 1.8, a). */
+function backupsDaPasta(pasta: string): BackupInfo[] {
   try {
-    const info = statSync(arquivo);
-    return info.isFile() && info.size === bytes;
+    return listarBackups(pasta);
+  } catch (e) {
+    console.error(`[projeto.abrir] backups ilegíveis (${codigoDe(e)})`);
+    return [];
+  }
+}
+
+/** Só o código do erro (nunca a mensagem, que pode citar caminho ou conteúdo). */
+function codigoDe(e: unknown): string {
+  const x = e as { code?: unknown; errcode?: unknown } | null;
+  return `${typeof x?.code === 'string' ? x.code : 'sem código'}${typeof x?.errcode === 'number' ? `/${x.errcode}` : ''}`;
+}
+
+function fecharSemErro(b: Banco | null): void {
+  try {
+    b?.fechar();
   } catch {
-    return false;
+    /* o erro que importa é o da abertura */
   }
 }
 
 /**
- * Abre o projeto `<raiz>/<idProjeto>` com a conexão de escrita, registra os vídeos presentes (ids `L` e `E`) e cria a
- * pilha de desfazer da sessão. Vídeo ausente ou com tamanho diferente do manifesto: `videoDisponivel` false, o
- * projeto abre do mesmo jeito. Recusa (exceção) `idProjeto` fora do formato, sem tocar o disco.
+ * Abre o projeto `<raiz>/<idProjeto>` pelas checagens do contrato 1.8. Para escrita: conexão de escrita, trava
+ * gravada, `instalacao.json` criado se faltar. Só leitura (nuvem, trava viva de outra máquina, cadeia quebrada, origem
+ * que não confere): conexão só de leitura e nada gravado na pasta. Uma restauração de backup interrompida se resolve
+ * depois das checagens de nuvem e trava e antes de qualquer conexão abrir o banco; em só leitura ela não pode ser
+ * resolvida e a abertura recusa com `sem-acesso`. Os vídeos que precisam do SHA-256 ficam disponíveis enquanto ele é
+ * conferido em segundo plano (`conferenciaVideos`). Recusa (exceção) `idProjeto` fora do formato, sem tocar o disco.
  */
-export function abrirProjeto(
-  raiz: string,
-  idProjeto: string,
-): ProjetoAberto | { erro: 'banco-ausente' | 'manifesto-invalido' | 'sem-acesso'; detalhe: string } {
+export function abrirProjeto(raiz: string, idProjeto: string): ProjetoAberto | ErroAbertura {
   if (!ID_PROJETO.test(idProjeto)) throw new Error('idProjeto fora do formato.');
   const pasta = resolve(raiz, idProjeto);
-  const lido = lerManifesto(pasta);
-  if ('erro' in lido) return { erro: 'manifesto-invalido', detalhe: lido.erro };
-  if (lido.manifesto.idProjeto !== idProjeto) return { erro: 'manifesto-invalido', detalhe: 'O manifesto é de outro projeto.' };
-  // uma restauração de backup morta no meio se resolve antes de qualquer conexão abrir o banco (contrato 3.1): o
-  // diário posto de lado só pode voltar para um banco fechado. Esta abertura é sempre para escrita; a abertura só
-  // para leitura (Tarefa 3) chama com 'leitura' e recusa com sem-acesso se houver sobra pendente.
-  if (!recuperarRestauracaoInterrompida(pasta, 'escrita')) {
-    return { erro: 'sem-acesso', detalhe: 'A restauração de backup interrompida não pôde ser concluída.' };
-  }
-  const arquivoBanco = join(pasta, 'projeto.sqlite');
-  if (!existsSync(arquivoBanco)) return { erro: 'banco-ausente', detalhe: 'O projeto não tem banco (projeto.sqlite).' };
 
-  const banco = abrirBanco(arquivoBanco);
-  limparRegistro(); // um projeto aberto por vez
-  const videoDisponivel: Record<VideoId, boolean> = { L: false, E: false };
-  for (const v of VIDEOS) {
-    const arquivo = join(pasta, 'midia', `video-${v}.mp4`);
-    videoDisponivel[v] = tamanhoConfere(arquivo, lido.manifesto.midia[v].bytes);
-    if (videoDisponivel[v]) registrarMidia(v, arquivo);
+  // (a) manifesto
+  const lido = lerManifesto(pasta);
+  if ('erro' in lido) return { erro: 'banco-danificado', backups: backupsDaPasta(pasta), detalhe: lido.erro };
+  if (lido.manifesto.idProjeto !== idProjeto) return { erro: 'banco-danificado', backups: backupsDaPasta(pasta), detalhe: 'O manifesto é de outro projeto.' };
+  const m = lido.manifesto;
+
+  // (b) nuvem e (c) trava decidem só leitura (ou em-uso) antes de qualquer gravação
+  let motivo: string | undefined = pastaEmNuvem(pasta) ? MENSAGEM_NUVEM : undefined;
+  if (!motivo) {
+    let situacao: ReturnType<typeof avaliarTrava>;
+    try {
+      situacao = avaliarTrava(pasta);
+    } catch (e) {
+      return { erro: 'sem-acesso', detalhe: `trava não se lê (${codigoDe(e)})` };
+    }
+    if (situacao === 'em-uso') return { erro: 'em-uso', detalhe: 'trava viva de outro processo desta máquina' };
+    if (situacao === 'outra-maquina') motivo = MENSAGEM_OUTRA_MAQUINA;
   }
-  return { idProjeto, pasta, banco, somenteLeitura: false, videoDisponivel, pilha: new Pilha() };
+  const leitura = motivo !== undefined;
+
+  // sobra de uma restauração morta no meio: antes de qualquer conexão abrir o banco (o diário posto de lado só pode
+  // voltar para um banco fechado); só leitura não grava, então recusa
+  if (!recuperarRestauracaoInterrompida(pasta, leitura ? 'leitura' : 'escrita')) {
+    return { erro: 'sem-acesso', detalhe: 'restauração de backup interrompida que não pôde ser concluída' };
+  }
+
+  // (d) a (h)
+  const arquivoBanco = join(pasta, 'projeto.sqlite');
+  if (!existsSync(arquivoBanco)) return { erro: 'banco-ausente', backups: backupsDaPasta(pasta), detalhe: 'sem projeto.sqlite' };
+  let banco: Banco | null = null;
+  let backupsCadeia: BackupInfo[] | undefined;
+  try {
+    banco = abrirBanco(arquivoBanco, { somenteLeitura: leitura, esperaMs: ESPERA_ABERTURA_MS });
+    // (e)
+    if (Number(banco.pragma('user_version')) > 1) {
+      fecharSemErro(banco);
+      return { erro: 'versao-nova', detalhe: MENSAGEM_VERSAO_NOVA };
+    }
+    // (f)
+    const qc = banco.prepare('PRAGMA quick_check').all() as { quick_check?: unknown }[];
+    if (qc.length !== 1 || qc[0]?.quick_check !== 'ok') {
+      fecharSemErro(banco);
+      return { erro: 'banco-danificado', backups: backupsDaPasta(pasta), detalhe: 'quick_check diferente de ok' };
+    }
+    // (g) e (h), só quando nada decidiu ainda (a primeira que decide encerra)
+    if (!motivo) {
+      const cadeia = conferirCadeia(banco);
+      if (!cadeia.ok) {
+        console.error(`[projeto.abrir] cadeia de hash quebrada no evento ${cadeia.evento}`);
+        motivo = MENSAGEM_CADEIA;
+        backupsCadeia = backupsDaPasta(pasta);
+      }
+    }
+    if (!motivo) {
+      const divergentes = conferirOrigem(pasta, m);
+      if (divergentes.length > 0) {
+        console.error(`[projeto.abrir] origem que não confere com o manifesto: ${divergentes.join(', ')}`);
+        motivo = MENSAGEM_ORIGEM;
+      }
+    }
+    // só leitura decidida depois de abrir para escrita: a conexão passa a ser só de leitura
+    if (motivo && !leitura) {
+      fecharSemErro(banco);
+      banco = null;
+      banco = abrirBanco(arquivoBanco, { somenteLeitura: true, esperaMs: ESPERA_ABERTURA_MS });
+    }
+    banco.exec(`PRAGMA busy_timeout=${ESPERA_OCUPADO_MS}`);
+  } catch (e) {
+    fecharSemErro(banco);
+    const tipo = classificarErroAbertura(e);
+    const detalhe = `banco não abre (${codigoDe(e)})`;
+    return tipo === 'banco-danificado' ? { erro: tipo, backups: backupsDaPasta(pasta), detalhe } : { erro: tipo, detalhe };
+  }
+
+  // a trava, só para escrita e só com tudo decidido: só leitura nunca grava a trava
+  let trava: ProjetoAberto['trava'] = null;
+  if (!motivo) {
+    try {
+      const t = adquirirTrava(pasta);
+      if (t.ok) trava = t;
+      else if (t.situacao === 'em-uso') {
+        fecharSemErro(banco);
+        return { erro: 'em-uso', detalhe: MENSAGEM_EM_USO };
+      } else {
+        // outra máquina gravou a trava no meio da abertura
+        motivo = t.motivo;
+        fecharSemErro(banco);
+        banco = abrirBanco(arquivoBanco, { somenteLeitura: true });
+      }
+    } catch (e) {
+      fecharSemErro(banco);
+      return { erro: 'sem-acesso', detalhe: `${MENSAGEM_SEM_ACESSO} (trava: ${codigoDe(e)})` };
+    }
+  }
+  const somenteLeitura = motivo !== undefined;
+
+  // (i) vídeos
+  let videos: ReturnType<typeof conferirVideos>;
+  try {
+    videos = conferirVideos(pasta, m, { escrever: !somenteLeitura });
+  } catch (e) {
+    console.error(`[projeto.abrir] instalacao.json não foi gravado (${codigoDe(e)})`);
+    videos = conferirVideos(pasta, m, { escrever: false });
+  }
+  limparRegistro(); // um projeto aberto por vez
+  for (const v of VIDEOS) if (videos.disponivel[v]) registrarMidia(v, caminhoDoVideo(pasta, v));
+
+  const fechamento = new AbortController();
+  const p: ProjetoAberto = {
+    idProjeto, pasta, banco, somenteLeitura, ...(motivo ? { motivo } : {}), videoDisponivel: videos.disponivel, pilha: new Pilha(), trava,
+    ...(backupsCadeia ? { backups: backupsCadeia } : {}), conferenciaVideos: Promise.resolve([]),
+  };
+  fechamentos.set(p, fechamento);
+  if (videos.conferirDepois.length > 0) p.conferenciaVideos = conferirEmSegundoPlano(p, m, videos.conferirDepois, fechamento.signal);
+  return p;
 }
 
+/**
+ * SHA-256 dos vídeos `lista` contra o manifesto, sem segurar o processo principal. Confere: em escrita, grava o tamanho
+ * e a data atuais em `instalacao.json` (se o arquivo não mudou durante a leitura). Não confere: o vídeo é desligado e
+ * sai do registro de mídia. Projeto fechado no meio: nada muda. Resolve com os vídeos desligados; nunca rejeita.
+ */
+async function conferirEmSegundoPlano(p: ProjetoAberto, m: Manifesto, lista: VideoId[], sinal: AbortSignal): Promise<VideoId[]> {
+  const desligados = new Set<VideoId>();
+  await Promise.all(
+    lista.map(async (v) => {
+      try {
+        const antes = videoInstalado(p.pasta, v);
+        const confere = await conferirVideoEmSegundoPlano(p.pasta, m, v, sinal);
+        if (sinal.aborted) return;
+        if (confere) {
+          const depois = videoInstalado(p.pasta, v);
+          const igual = !!antes && !!depois && antes.bytes === depois.bytes && antes.mtimeMs === depois.mtimeMs;
+          if (igual && depois && !p.somenteLeitura) gravarVideoInstalado(p.pasta, v, depois);
+          return;
+        }
+        console.error(`[projeto.abrir] vídeo ${v} não confere com o manifesto (SHA-256); desligado`);
+        p.videoDisponivel[v] = false;
+        removerMidia(v, caminhoDoVideo(p.pasta, v));
+        desligados.add(v);
+      } catch (e) {
+        console.error(`[projeto.abrir] conferência do vídeo ${v} falhou (${codigoDe(e)})`);
+      }
+    }),
+  );
+  return VIDEOS.filter((v) => desligados.has(v));
+}
+
+/** Fecha o banco, solta a trava, interrompe a conferência dos vídeos e limpa a pilha e o registro de mídia. */
 export function fecharProjeto(p: ProjetoAberto): void {
+  const f = fechamentos.get(p);
+  if (f?.signal.aborted) return; // já fechado
+  f?.abort();
   try {
     p.banco.fechar();
   } finally {
+    p.trava?.soltar();
     p.pilha.zerar();
     limparRegistro();
   }

@@ -16,14 +16,26 @@ export interface Banco {
 }
 
 const NOME_PRAGMA = /^[a-z_]{1,40}$/;
+/** `busy_timeout` da conexão (contrato 2). */
+export const ESPERA_OCUPADO_MS = 5000;
 const bancos = new WeakMap<Banco, DatabaseSync>();
 
-export function abrirBanco(caminho: string, opcoes: { somenteLeitura?: boolean } = {}): Banco {
+/**
+ * Abre o banco com os pragmas do contrato 2. `esperaMs` troca o `busy_timeout` (padrão 5000): a abertura do projeto
+ * usa uma espera menor enquanto confere o banco, porque no Windows a espera real do SQLite passa ~1,5× do pedido, e
+ * volta para 5000 depois (`PRAGMA busy_timeout`).
+ */
+export function abrirBanco(caminho: string, opcoes: { somenteLeitura?: boolean; esperaMs?: number } = {}): Banco {
   const leitura = opcoes.somenteLeitura === true;
   if (leitura && !existsSync(caminho)) throw new Error(`banco inexistente: ${caminho}`);
   if (!leitura) mkdirSync(dirname(caminho), { recursive: true });
   const db = new DatabaseSync(caminho, { readOnly: leitura, enableForeignKeyConstraints: true, allowExtension: false });
   try {
+    // a espera vale já para o journal_mode, que lê o banco: outro processo no meio de uma transação não faz a abertura
+    // falhar na hora (contrato 1.8, d: só depois da espera vira em-uso)
+    const espera = opcoes.esperaMs ?? ESPERA_OCUPADO_MS;
+    if (!Number.isSafeInteger(espera) || espera < 0) throw new Error('espera inválida');
+    db.exec(`PRAGMA busy_timeout=${espera}`);
     if (!leitura) {
       db.exec('PRAGMA journal_mode=DELETE');
       db.exec('PRAGMA synchronous=FULL');
@@ -31,7 +43,6 @@ export function abrirBanco(caminho: string, opcoes: { somenteLeitura?: boolean }
     }
     db.exec('PRAGMA foreign_keys=ON');
     db.exec('PRAGMA trusted_schema=OFF');
-    db.exec('PRAGMA busy_timeout=5000');
   } catch (e) {
     db.close();
     throw e;

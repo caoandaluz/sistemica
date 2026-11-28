@@ -265,11 +265,13 @@ function comoErroBackup(e: unknown): ErroBackup {
  * SQLITE_CORRUPT, SQLITE_NOTADB e SQLITE_READONLY_ROLLBACK (diário quente que a conexão só de leitura não desfaz).
  * SQLITE_BUSY e SQLITE_LOCKED são `em-uso`; SQLITE_CANTOPEN, SQLITE_IOERR, SQLITE_PERM, EACCES, EPERM e EBUSY são
  * `sem-acesso` (antivírus ou permissão): a restauração é recusada sem cópia nenhuma. Disco cheio e o resto: `outro`.
+ * Vale o `errcode` do node:sqlite ou o nome em `code` (`SQLITE_BUSY`); "database is locked" sem código é `em-uso`.
  */
 export function classificarFalhaDoBanco(e: unknown): 'danificado' | 'em-uso' | 'sem-acesso' | 'outro' {
-  const x = e as { code?: unknown; errcode?: unknown } | null;
-  if (erroDoSqlite(e)) {
-    const errcode = Number(x?.errcode);
+  const x = e as { code?: unknown; errcode?: unknown; message?: unknown } | null;
+  // o node:sqlite dá `code: 'ERR_SQLITE_ERROR'` e o número em `errcode`; outros caminhos dão o nome (`SQLITE_BUSY`)
+  const errcode = erroDoSqlite(e) ? Number(x?.errcode) : typeof x?.code === 'string' ? (CODIGOS_SQLITE[x.code] ?? NaN) : NaN;
+  if (!Number.isNaN(errcode)) {
     const primario = errcode & 0xff;
     if (primario === 11 || primario === 26 || errcode === 776) return 'danificado';
     if (primario === 5 || primario === 6) return 'em-uso';
@@ -277,8 +279,15 @@ export function classificarFalhaDoBanco(e: unknown): 'danificado' | 'em-uso' | '
     return 'outro';
   }
   if (x?.code === 'EACCES' || x?.code === 'EPERM' || x?.code === 'EBUSY') return 'sem-acesso';
+  if (typeof x?.message === 'string' && /database is locked/i.test(x.message)) return 'em-uso';
   return 'outro';
 }
+
+/** Os códigos primários do SQLite pelo nome, para erros que trazem o nome em `code` (os de `classificarFalhaDoBanco`). */
+const CODIGOS_SQLITE: Readonly<Record<string, number>> = {
+  SQLITE_PERM: 3, SQLITE_BUSY: 5, SQLITE_LOCKED: 6, SQLITE_IOERR: 10, SQLITE_CORRUPT: 11, SQLITE_FULL: 13, SQLITE_CANTOPEN: 14, SQLITE_NOTADB: 26,
+  SQLITE_READONLY_ROLLBACK: 776,
+};
 
 /** A falha do banco fechado como recusa; `null` quando ele está danificado (aí vale a cópia crua). */
 function recusaDoBanco(e: unknown): ErroBackup | null {
@@ -591,7 +600,12 @@ export function limparSobras(pastaProjeto: string): void {
 
 // --- cópia com o projeto fechado ------------------------------------------------------------------------------------
 
-type OpcoesFechado = { agora?: Date; espacoLivre?: (pasta: string) => number };
+type OpcoesFechado = {
+  agora?: Date;
+  espacoLivre?: (pasta: string) => number;
+  /** Rename dos passos 2 e 3 da restauração (padrão: `renomearComTentativas`); para os testes de falha no rename. */
+  renomear?: (de: string, para: string) => void;
+};
 
 /**
  * Cópia por uma conexão aberta só para ela (`VACUUM INTO`); `null` quando o banco não abre ou não se lê (então vale a
@@ -770,6 +784,10 @@ export async function restaurarBackup(
   // 2 e 3. cópia conferida ao lado do banco, e o rename por cima
   const restaurando = `${arquivoBanco}.restaurando`;
   const diarioAParte = `${diario}.restaurando`;
+  const renomear = opcoes.renomear ?? renomearComTentativas;
+  // o diário ficou posto de lado sem o rename final: o .restaurando tem de ficar, senão a recuperação toma o diário
+  // pelo do banco antigo já trocado e o apaga (o par .restaurando + diário de lado diz "rename não feito")
+  let diarioPresoDeLado = false;
   try {
     removerComTentativas(restaurando);
     copyFileSync(join(pastaBackups, `${escolhido.id}.sqlite`), restaurando);
@@ -778,17 +796,24 @@ export async function restaurarBackup(
     // o diário do banco antigo nunca fica ao lado do restaurado (o SQLite o aplicaria ao banco novo); a cópia dele já
     // está com o antes-restauracao/danificado
     const temDiario = existsSync(diario);
-    if (temDiario) renomearComTentativas(diario, diarioAParte);
+    if (temDiario) renomear(diario, diarioAParte);
     try {
-      renomearComTentativas(restaurando, arquivoBanco);
+      renomear(restaurando, arquivoBanco);
     } catch (e) {
-      if (temDiario) tentar('restauração', () => renomearComTentativas(diarioAParte, diario));
+      if (temDiario) {
+        try {
+          renomear(diarioAParte, diario);
+        } catch (volta) {
+          diarioPresoDeLado = true;
+          registrarErro('restauração (volta do diário)', volta);
+        }
+      }
       throw e;
     }
     sincronizarPasta(pastaProjeto);
     if (temDiario) tentar('restauração', () => removerComTentativas(diarioAParte));
   } catch (e) {
-    tentar('restauração', () => removerComTentativas(restaurando));
+    if (!diarioPresoDeLado) tentar('restauração', () => removerComTentativas(restaurando));
     const erro = comoErroBackup(e);
     registrarErro('restauração', e === erro ? erro : e);
     throw erro;

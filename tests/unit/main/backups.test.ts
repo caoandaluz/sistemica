@@ -544,6 +544,65 @@ describe('restaurarBackup (projeto fechado)', () => {
     expect(classificarFalhaDoBanco(new Error('x'))).toBe('outro');
   });
 
+  test('rename final e volta do diário falham: o .restaurando fica, e a recuperação devolve o diário ao banco de antes', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    mudarEstado(banco, 'C0012', 'confiavel');
+    const eventoDeAntes = ultimo(banco);
+    banco.fechar();
+    const { diario } = plantarDiarioQuente(pasta);
+    const arq = join(pasta, 'projeto.sqlite');
+    const bancoAntes = sha(arq);
+    // só o primeiro rename (o diário posto de lado) passa; o rename final e a volta do diário falham
+    const renomear = vi.fn((de: string, para: string) => {
+      if (para === arq || para === `${arq}-journal`) throw Object.assign(new Error('preso'), { code: 'EPERM' });
+      renameSync(de, para);
+    });
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(restaurarBackup(pasta, info.id, 'Pesquisador Teste', { renomear })).rejects.toMatchObject({ name: 'ErroBackup' });
+    } finally {
+      erro.mockRestore();
+    }
+    // o estado diz "rename não feito": o .restaurando e o diário posto de lado estão ali, e o banco é o de antes
+    expect(existsSync(`${arq}.restaurando`)).toBe(true);
+    expect(readFileSync(`${arq}-journal.restaurando`)).toEqual(diario);
+    expect(existsSync(`${arq}-journal`)).toBe(false);
+    expect(sha(arq)).toBe(bancoAntes);
+    expect(recuperarRestauracaoInterrompida(pasta, 'escrita')).toBe(true);
+    expect(readFileSync(`${arq}-journal`)).toEqual(diario);
+    expect(existsSync(`${arq}.restaurando`)).toBe(false);
+    const b = abrirBanco(arq);
+    try {
+      expect(b.pragma('quick_check')).toBe('ok');
+      expect(ultimo(b)).toBe(eventoDeAntes);
+      expect(um<{ n: number }>(b, "SELECT count(*) AS n FROM comentario WHERE texto LIKE '%(mudado no meio)'").n).toBe(0);
+    } finally {
+      b.fechar();
+    }
+  });
+
+  test('só o rename final falha (o diário volta): o .restaurando sai e o diário está de volta ao lado do banco', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    banco.fechar();
+    const { diario } = plantarDiarioQuente(pasta);
+    const arq = join(pasta, 'projeto.sqlite');
+    const renomear = (de: string, para: string) => {
+      if (para === arq) throw Object.assign(new Error('preso'), { code: 'EPERM' });
+      renameSync(de, para);
+    };
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(restaurarBackup(pasta, info.id, 'Pesquisador Teste', { renomear })).rejects.toMatchObject({ name: 'ErroBackup' });
+    } finally {
+      erro.mockRestore();
+    }
+    expect(existsSync(`${arq}.restaurando`)).toBe(false);
+    expect(existsSync(`${arq}-journal.restaurando`)).toBe(false);
+    expect(readFileSync(`${arq}-journal`)).toEqual(diario);
+  });
+
   test('banco que não se consegue abrir (SQLITE_CANTOPEN): restauração recusada com sem-acesso, nenhuma cópia, nada mudado', async () => {
     const { pasta, banco } = novoProjeto();
     const { info } = await criarBackup(banco, pasta, 'manual');

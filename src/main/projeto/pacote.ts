@@ -10,6 +10,7 @@ import yauzl from 'yauzl';
 import { Manifesto } from '../../origem/manifesto';
 import { sincronizarArquivo, sincronizarPasta } from '../db/abrir';
 import { criarBancoDaOrigem } from '../db/criar';
+import { gravarInstalacao, videoInstalado } from './instalacao';
 
 const MiB = 1024 * 1024;
 const GiB = 1024 * MiB;
@@ -311,6 +312,10 @@ async function instalarDe(z: yauzl.ZipFile, raiz: string, criarBanco: (pasta: st
       if (erroDeDisco(e)) throw e;
       throw new ErroPacote('A origem do pacote não cria o banco do projeto. Peça um pacote novo a quem o enviou.');
     }
+
+    // tamanho e data dos vídeos instalados, para a conferência rápida ao abrir (contrato 1.6); o rename da pasta
+    // mantém a data dos arquivos
+    gravarInstalacao(provisoria, { formato: 1, videos: { L: videoInstalado(provisoria, 'L'), E: videoInstalado(provisoria, 'E') } });
 
     if (existsSync(final)) return jaInstalado;
     renameSync(provisoria, final);

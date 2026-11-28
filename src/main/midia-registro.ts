@@ -16,6 +16,11 @@ export function caminhoDaMidia(id: string): string | undefined {
   return ID_MIDIA.test(id) ? registro.get(id) : undefined;
 }
 
+/** Tira `id` do registro, só se ele ainda aponta para `caminhoAbsoluto` (outro projeto pode ter registrado o mesmo id). */
+export function removerMidia(id: string, caminhoAbsoluto: string): void {
+  if (registro.get(id) === caminhoAbsoluto) registro.delete(id);
+}
+
 export function limparRegistro(): void {
   registro.clear();
 }

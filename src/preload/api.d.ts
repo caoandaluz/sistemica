@@ -41,6 +41,12 @@ export interface ApiSistemica {
     listar(): Promise<ProjetoInstalado[]>;
     /** Fecha o projeto que estiver aberto antes de abrir este. */
     abrir(p: { idProjeto: string }): Promise<RespostaAbrirProjeto>;
+    /**
+     * Restauração guiada (sem modo administrador): só para o projeto cuja última abertura nesta sessão deu
+     * `banco-danificado`, `banco-ausente` ou só leitura por cadeia quebrada (com `backups`). Fecha o projeto aberto,
+     * restaura o backup e reabre pelas checagens.
+     */
+    restaurarGuiado(p: { idProjeto: string; idBackup: string }): Promise<RespostaAbrirProjeto | { erro: 'recusado'; detalhe: string }>;
     mostrarPasta(): Promise<void | SemProjeto>;
   };
   tabela: {

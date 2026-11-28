@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, statSync, truncateSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { BackupInfo, LinhaTabela } from '../../src/compartilhado/tipos';
 import { lancar, pacoteFicticio } from './ajuda';
@@ -237,5 +240,71 @@ test('backups pelo IPC: o de abertura, o manual, restaurar só no modo administr
     expect(await page.evaluate(() => window.sistemica.reconstruir.conferir())).toEqual({ igual: true, diferencas: [] });
   } finally {
     await app.close();
+  }
+});
+
+test('checagens ao abrir e restauração guiada pelo IPC: trava, cadeia quebrada em só leitura, banco danificado', async () => {
+  const pacote = await pacoteFicticio();
+  const primeira = await lancar({ pacote });
+  const { dadosApp } = primeira;
+  let idProjeto = '';
+  let idBackup = '';
+  try {
+    const { page } = primeira;
+    await page.evaluate(() => window.sistemica.preferencias.mudar({ chave: 'nome', valor: 'Pesquisador Teste' }));
+    idProjeto = await instalarEAbrir(page);
+    // aberto para escrita: a trava da pasta é deste processo
+    const trava = JSON.parse(readFileSync(join(dadosApp, 'projetos', idProjeto, 'projeto.trava'), 'utf8')) as { pid: number };
+    expect(trava.pid).toBe(await primeira.app.evaluate(() => process.pid));
+    await expect.poll(() => page.evaluate(() => window.sistemica.backup.listar()) as Promise<BackupInfo[]>).toHaveLength(1);
+    idBackup = ((await page.evaluate(() => window.sistemica.backup.listar())) as BackupInfo[])[0]!.id;
+    // restauração guiada recusada: a última abertura deu certo
+    expect(await page.evaluate((x) => window.sistemica.projeto.restaurarGuiado(x), { idProjeto, idBackup })).toEqual({
+      erro: 'recusado', detalhe: expect.stringContaining('restauração guiada'),
+    });
+  } finally {
+    await primeira.app.close();
+  }
+  const pasta = join(dadosApp, 'projetos', idProjeto);
+  expect(existsSync(join(pasta, 'projeto.trava'))).toBe(false); // fechar solta a trava
+
+  // cadeia quebrada por fora: abre só em leitura, com os backups; nada é gravado e a restauração guiada reabre
+  const db = new DatabaseSync(join(pasta, 'projeto.sqlite'));
+  db.exec(`UPDATE evento SET hash = '${'a'.repeat(64)}' WHERE n = 1`);
+  db.close();
+  const segunda = await lancar({ dadosApp });
+  try {
+    const { page } = segunda;
+    const aberto = await page.evaluate((x) => window.sistemica.projeto.abrir({ idProjeto: x }), idProjeto);
+    expect(aberto).toEqual({
+      somenteLeitura: true, motivo: 'O registro de mudanças não confere.', videoDisponivel: { L: true, E: true }, backups: [expect.objectContaining({ id: idBackup })],
+    });
+    expect(existsSync(join(pasta, 'projeto.trava'))).toBe(false);
+    expect(await page.evaluate((a) => window.sistemica.lote.aplicar({ descricao: 'x', operacoes: [{ tipo: 'estado.mudar', alvo: a, valor: 'analisar' }] }), L1)).toMatchObject({
+      recusado: true, motivo: 'Este projeto está aberto só para leitura: O registro de mudanças não confere.',
+    });
+    expect(await page.evaluate(() => window.sistemica.backup.criar())).toEqual({ erro: expect.stringContaining('só para leitura') });
+    expect(await page.evaluate((x) => window.sistemica.projeto.restaurarGuiado(x), { idProjeto, idBackup: '20990101-000000-e1-manual' })).toEqual({
+      erro: 'recusado', detalhe: 'Backup não encontrado.',
+    });
+    expect(await page.evaluate((x) => window.sistemica.projeto.restaurarGuiado(x), { idProjeto, idBackup })).toEqual({ somenteLeitura: false, videoDisponivel: { L: true, E: true } });
+    expect(existsSync(join(pasta, 'projeto.trava'))).toBe(true);
+    await expect.poll(async () => ((await page.evaluate(() => window.sistemica.backup.listar())) as BackupInfo[]).map((b) => b.motivo).sort()).toEqual(['abertura', 'abertura', 'antes-restauracao']);
+  } finally {
+    await segunda.app.close();
+  }
+
+  // banco truncado: banco-danificado com os backups, e a restauração guiada (sem modo administrador) reabre
+  const arq = join(pasta, 'projeto.sqlite');
+  truncateSync(arq, Math.floor(statSync(arq).size / 2));
+  const terceira = await lancar({ dadosApp });
+  try {
+    const { page } = terceira;
+    const aberto = await page.evaluate((x) => window.sistemica.projeto.abrir({ idProjeto: x }), idProjeto);
+    expect(aberto).toMatchObject({ erro: 'banco-danificado', backups: expect.arrayContaining([expect.objectContaining({ id: idBackup })]) });
+    expect(await page.evaluate((x) => window.sistemica.projeto.restaurarGuiado(x), { idProjeto, idBackup })).toEqual({ somenteLeitura: false, videoDisponivel: { L: true, E: true } });
+    expect(await page.evaluate(() => window.sistemica.reconstruir.conferir())).toEqual({ igual: true, diferencas: [] });
+  } finally {
+    await terceira.app.close();
   }
 });
