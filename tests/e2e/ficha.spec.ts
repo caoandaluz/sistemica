@@ -219,3 +219,32 @@ test('Ficha: pausas na digitação não gravam; ao sair do campo a anotação vi
 
   await app.close();
 });
+
+test('Ficha: criar uma anotação e editá-la duas vezes logo depois é um passo só de desfazer', async () => {
+  const { app, page } = await abrir();
+  await entrarNaTabela(page);
+  await abrirFicha(page, 'Muy clara la explicación');
+  const pilha = () => page.evaluate(() => window.sistemica.pilha.obter());
+  const antes = await pilha();
+
+  await page.getByLabel('Nova anotação').fill('rascunho');
+  await page.getByTestId('quadro-anotacoes').getByRole('heading', { name: 'Anotações' }).click(); // sai do campo: grava
+  await expect(page.getByTestId('anotacao')).toContainText('rascunho');
+  for (const texto of ['rascunho melhor', 'rascunho melhor ainda']) {
+    await page.getByTestId('anotacao').getByRole('button', { name: 'Editar' }).click();
+    await page.getByLabel('Editar anotação').fill(texto);
+    await page.getByRole('button', { name: 'Pronto' }).click();
+    await expect(page.getByTestId('anotacao')).toContainText(texto);
+  }
+  await expect.poll(pilha).toMatchObject({ desfazer: 'Anotar' }); // as duas gravações entraram no passo da criação
+
+  await faixa(page).getByRole('button', { name: 'Desfazer', exact: true }).click();
+  await expect(page.getByTestId('anotacao')).toHaveCount(0);
+  await expect.poll(pilha).toMatchObject({ desfazer: antes && 'desfazer' in antes ? antes.desfazer : null, refazer: 'Anotar' });
+
+  // um Refazer devolve o texto da última gravação
+  await faixa(page).getByRole('button', { name: 'Refazer', exact: true }).click();
+  await expect(page.getByTestId('anotacao')).toContainText('rascunho melhor ainda');
+
+  await app.close();
+});
