@@ -1,0 +1,52 @@
+/* Revisão */
+.tela-revisao { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; padding: 10px 16px 0; gap: 8px; }
+.revisao-topo { flex: none; max-height: 52%; overflow: auto; display: grid; gap: 10px; align-content: start; padding: 2px 0; }
+
+.cartoes-revisao { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.cartao-revisao { background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; padding: 8px 14px; display: grid; gap: 0; align-content: start; }
+.cartao-revisao-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.85rem; }
+.cartao-revisao-valor { font-size: 1.45rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.cartao-revisao > .suave:last-child { font-size: 0.85rem; }
+
+.faixa-grupos { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--borda); background: var(--superficie); font-size: 0.9rem; }
+.chip[aria-pressed='true'] { background: var(--texto); color: var(--superficie); border-color: var(--texto); font-weight: 600; }
+.chip-n { font-variant-numeric: tabular-nums; opacity: 0.75; font-size: 0.8rem; }
+
+.revisao-ferramentas { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.revisao-busca { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--borda); background: var(--superficie); min-width: 280px; }
+.revisao-so-pendentes { display: inline-flex; align-items: center; gap: 6px; }
+
+.painel-verificar { background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; padding: 10px 14px; display: grid; gap: 6px; }
+.painel-verificar h2 { margin: 0; font-size: 1.05rem; }
+.painel-explicacao { margin: 0; }
+.resposta-grupo { display: grid; gap: 8px; }
+.resposta-linha, .resposta-botoes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.resposta-aguardando { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; border: 1px dashed var(--borda); color: var(--suave); }
+.resposta-confirmar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; border-radius: 8px; border: 1px solid #b3362f; }
+.resposta-recusa { margin: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid #b3362f; color: #9a2a24; font-weight: 600; }
+body.tema-escuro .resposta-recusa { color: #f09a94; }
+.resposta-avisos { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--borda); background: var(--fundo); }
+.resposta-avisos ul { margin: 4px 0 0; padding-left: 18px; }
+
+.revisao-corpo-lista { flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 -16px; border-top: 1px solid var(--linha); }
+.revisao-lista { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--superficie); font-size: 0.9rem; }
+.revisao-lista-interna { position: relative; min-width: 940px; }
+.revisao-cab, .revisao-linha {
+  display: grid; align-items: center;
+  grid-template-columns: 40px 92px 92px minmax(180px, 1fr) minmax(120px, 240px) minmax(120px, 220px) 84px 210px;
+}
+.revisao-cab { position: sticky; top: 0; z-index: 5; background: var(--fundo); border-bottom: 1px solid var(--borda); font-weight: 600; }
+.revisao-corpo { position: relative; }
+.revisao-linha { position: absolute; top: 0; left: 0; right: 0; border-bottom: 1px solid var(--linha); background: var(--superficie); }
+.revisao-linha:hover { background: var(--fundo); }
+.revisao-linha-marcada, .revisao-linha-marcada:hover { background: color-mix(in srgb, var(--acento) 12%, var(--superficie)); }
+.revisao-cel { padding: 0 8px; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.revisao-id { font-family: ui-monospace, Consolas, monospace; font-size: 0.85rem; }
+.revisao-texto span, .revisao-codigos span, .revisao-grupos span {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; line-height: 1.25;
+}
+.revisao-codigos, .revisao-grupos { font-size: 0.82rem; color: var(--suave); }
+.revisao-acoes { justify-content: flex-end; gap: 6px; }
+.revisao-acoes .botao { padding: 4px 10px; font-size: 0.85rem; }
+.revisao-aviso { margin: 6px 16px; }

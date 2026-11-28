@@ -4,6 +4,7 @@ import { alvoEhCampoDeTexto } from '../estado/atalhos';
 import { useLoja } from '../estado/loja';
 import { lojaNavegacao } from '../estado/navegacao';
 import { Ficha } from '../ficha/Ficha';
+import { Revisao } from '../revisao/Revisao';
 import { TabelaMestre } from '../tabela/TabelaMestre';
 import { Configuracoes } from '../telas/Configuracoes';
 import { BarraTopo } from './BarraTopo';
@@ -49,7 +50,7 @@ export function Casca() {
         tela = <Ficha />;
         break;
       case 'revisao':
-        tela = <EmBreve titulo="Revisão" />;
+        tela = <Revisao />;
         break;
       case 'graficos':
         tela = <EmBreve titulo="Tabelas e gráficos" />;

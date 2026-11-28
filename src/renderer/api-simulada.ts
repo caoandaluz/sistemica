@@ -1,7 +1,7 @@
 // Só para desenvolvimento e testes de unidade: nunca é o caminho de produção (ver api.ts).
 import type { PilhaEstado, Preferencias } from '../compartilhado/tipos';
 import type { ApiCasca, ProjetoInstalado, RespostaDesfazer } from './api';
-import { CODIGOS_SIMULADOS, fichaSimulada, LINHAS_SIMULADAS } from './dados-simulados';
+import { CODIGOS_SIMULADOS, fichaSimulada, gruposSimulados, LINHAS_SIMULADAS } from './dados-simulados';
 
 export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number; refazer: number } } {
   let prefs: Preferencias = {
@@ -25,6 +25,8 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
     refazer: desfeitos > 0 ? `Mudar posição (passo ${feitos + 1})` : null,
     ultimoLoteEm: feitos > 0 ? new Date().toISOString() : null,
   });
+  const grupos = gruposSimulados();
+  const membrosDe = (grupo: string) => LINHAS_SIMULADAS.filter((l) => l.grupos.includes(grupo)).map((l) => ({ video: l.video, id: l.id }));
   return {
     contadores,
     preferencias: {
@@ -44,6 +46,20 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
     tabela: { obter: async () => LINHAS_SIMULADAS.map((l) => ({ ...l })) },
     livro: { obter: async () => CODIGOS_SIMULADOS.map((c) => ({ ...c })) },
     comentario: { obter: async (alvo) => fichaSimulada(alvo.video, alvo.id) },
+    verificar: {
+      grupos: async () => grupos.map((g) => ({ ...g })),
+      membros: async ({ grupo }) => membrosDe(grupo),
+      responder: async ({ grupo, resposta }) => {
+        const g = grupos.find((x) => x.id === grupo);
+        if (!g?.temResposta) return { recusado: true, motivo: 'Este grupo não tem resposta em bloco.', pilha: pilha() };
+        if (!g.conferido) return { recusado: true, motivo: 'Este grupo aguarda a conferência do pesquisador.', pilha: pilha() };
+        if (g.respostaAtual === resposta) return { lote: 0, avisos: ['O grupo já estava com essa resposta.'], alvos: [], pilha: pilha() };
+        g.respostaAtual = resposta;
+        feitos++;
+        return { lote: feitos, avisos: [], alvos: membrosDe(grupo), pilha: pilha() };
+      },
+    },
+    revisao: { revisadosHoje: async () => 0 },
     pilha: { obter: async () => pilha() },
     desfazer: async (): Promise<RespostaDesfazer> => {
       contadores.desfazer++;

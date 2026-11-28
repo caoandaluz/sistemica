@@ -16,6 +16,10 @@ export type ApiCasca = Pick<ApiSistemica, 'preferencias' | 'pilha' | 'desfazer' 
   comentario?: ApiSistemica['comentario'];
   /** Toda mudança de dado passa por aqui (ou por desfazer e refazer): uma ação do usuário, um lote. */
   lote?: ApiSistemica['lote'];
+  /** Grupos de Verificar e as respostas em bloco (Revisão). */
+  verificar?: ApiSistemica['verificar'];
+  /** Contagem dos revisados de hoje (cartão da Revisão). */
+  revisao?: ApiSistemica['revisao'];
   /** Descarga ao fechar a janela (só o preload real tem). */
   aoAntesDeFechar?: ApiSistemica['aoAntesDeFechar'];
 };

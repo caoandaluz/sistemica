@@ -1,5 +1,5 @@
 // Só para desenvolvimento e testes de unidade (usado por api-simulada.ts). Tudo fictício.
-import type { AplicacaoFicha, CodigoInfo, EstadoRevisao, Ficha, Ironia, LinhaTabela, Posicao } from '../compartilhado/tipos';
+import type { AplicacaoFicha, CodigoInfo, EstadoRevisao, Ficha, GrupoResumo, Ironia, LinhaTabela, Posicao } from '../compartilhado/tipos';
 
 const CODIGOS_BASE: [string, string, string][] = [
   ['APOIO-OBRA', 'Apoio à obra', 'Posição'],
@@ -42,6 +42,15 @@ const ESTADOS: EstadoRevisao[] = ['nao_revisado', 'nao_revisado', 'analisar', 'c
 const POSICOES: Posicao[] = ['A', 'C', 'I'];
 const IRONIAS: Ironia[] = ['', '', '', 'a favor', 'contra'];
 
+/** Grupos de Verificar fictícios: dúvidas (0, 16, 32), ampliação R10-H4 (1, 13, 16, 25, 37) e R13-H3 (5). */
+function gruposDaLinha(i: number): string[] {
+  const g: string[] = [];
+  if (i % 16 === 0) g.push('duvidas');
+  if (i % 12 === 1 || i === 16) g.push('r10-h4');
+  if (i === 5) g.push('r13-h3');
+  return g;
+}
+
 function fabricar(i: number): LinhaTabela {
   const video = i % 2 === 0 ? 'E' : 'L';
   const n = Math.floor(i / 2) + 1;
@@ -74,7 +83,7 @@ function fabricar(i: number): LinhaTabela {
     momentos: elegivel ? [`[00:0${i % 10}:1${i % 10}–00:0${i % 10}:2${i % 10}]`] : [],
     nAnotacoes: i % 13 === 0 ? 1 : 0,
     coordenada: false,
-    grupos: i % 16 === 0 ? ['G01'] : [],
+    grupos: gruposDaLinha(i),
   };
 }
 
@@ -109,4 +118,24 @@ export function fichaSimulada(video: string, id: string): Ficha {
     momentos: [],
     anotacoes: [],
   };
+}
+
+const TITULOS_GRUPOS: Record<string, [string, string]> = {
+  duvidas: ['Dúvidas dos codificadores', 'Comentários que os codificadores marcaram como duvidosos.'],
+  'r10-h4': ['Apelidos da regra R10 (H4)', 'Comentários com apelido pejorativo, candidatos a ampliação da regra R10-H4.'],
+  'r13-h3': ['Fraude eleitoral (R13-H3)', 'Comentários sobre fraude eleitoral, candidatos a ampliação da regra R13-H3.'],
+};
+
+/** Grupos de Verificar fictícios (nada da pesquisa). Só o R13-H3 vem conferido, para mostrar os dois estados. */
+export function gruposSimulados(): GrupoResumo[] {
+  return Object.entries(TITULOS_GRUPOS).map(([id, [titulo, explicacao]]) => ({
+    id,
+    titulo,
+    explicacao,
+    membros: LINHAS_SIMULADAS.filter((l) => l.grupos.includes(id)).length,
+    temResposta: id !== 'duvidas',
+    conferido: id === 'r13-h3',
+    respostaAtual: null,
+    operacoesNao: id === 'r10-h4' ? 4 : id === 'r13-h3' ? 2 : 0,
+  }));
 }
