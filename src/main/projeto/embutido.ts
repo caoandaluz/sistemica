@@ -3,7 +3,7 @@
 // lista fechada, tetos, SHA-256, `.instalando` e só então o nome final). Nenhum outro caminho de instalação existe.
 // O resultado fica registrado em `<userData>/projeto-embutido.json`, para nunca tentar de novo o mesmo pacote.
 // Sem import de Electron: quem chama passa as pastas (os testes rodam em Node).
-import { closeSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { EstadoEmbutido } from '../../compartilhado/tipos';
@@ -116,7 +116,8 @@ function apagarPacote(arquivo: string): void {
  * O que há para fazer agora: o pacote embutido ainda não tratado, ou `null`. Leitura síncrona e rápida. Um pacote já
  * registrado como instalado (ou já instalado) que reaparece na pasta, com `apagarDepois`, é apagado aqui: reinstalar
  * o programa, ou uma versão nova feita com o mesmo pacote, devolve o mesmo arquivo com a mesma data (o NSIS guarda a
- * data original), e uma tentativa anterior de apagar pode ter falhado.
+ * data original), e uma tentativa anterior de apagar pode ter falhado. Antes de apagar, confere que a pasta do
+ * projeto ainda existe; se não existe (apagada à mão), o pacote volta a ser pendente e é instalado de novo.
  */
 export function pendente(o: OpcoesEmbutido): PacoteEmbutido | null {
   if (!o.pasta) return null;
@@ -130,7 +131,11 @@ export function pendente(o: OpcoesEmbutido): PacoteEmbutido | null {
   if (!p) return null;
   const visto = lerRegistro(o.arquivoRegistro).pacotes[p.chave];
   if (!visto) return p;
-  if (o.apagarDepois && visto.resultado !== 'invalido') apagarPacote(p.arquivo);
+  if (o.apagarDepois && visto.resultado !== 'invalido') {
+    // o projeto foi apagado à mão e o mesmo instalador rodou de novo: instala de novo em vez de apagar a única cópia
+    if (visto.idProjeto !== undefined && !existsSync(join(o.raiz, visto.idProjeto))) return p;
+    apagarPacote(p.arquivo);
+  }
   return null;
 }
 

@@ -175,6 +175,26 @@ describe('instalarEmbutido', { timeout: 60_000 }, () => {
     expect(existsSync(join(o.pasta, NOME_EMBUTIDO))).toBe(false);
   });
 
+  test('projeto apagado à mão e o mesmo instalador rodado de novo: com apagarDepois, instala de novo antes de apagar o pacote', async () => {
+    const o = { ...cenario(), apagarDepois: true };
+    const zip = join(o.pasta, NOME_EMBUTIDO);
+    const data = statSync(zip).mtimeMs / 1000;
+    expect(await instalarEmbutido(o)).toEqual({ estado: 'pronto', idProjeto: idFicticio });
+    expect(existsSync(zip)).toBe(false);
+
+    rmSync(join(o.raiz, idFicticio), { recursive: true, force: true }); // o pesquisador apagou o projeto
+    copyFileSync(zipFicticio, zip); // e rodou o mesmo instalador: o pacote volta com a data original (chave já registrada)
+    utimesSync(zip, data, data);
+    const instalar = vi.fn(instalarPacote);
+    const p = prepararEmbutido({ ...o, instalar });
+    expect(p.estado()).toEqual({ estado: 'instalando' });
+    expect(existsSync(zip)).toBe(true); // não foi apagado na partida
+    expect(await p.esperar()).toEqual({ estado: 'pronto', idProjeto: idFicticio });
+    expect(instalar).toHaveBeenCalledTimes(1);
+    expect(existsSync(join(o.raiz, idFicticio, 'projeto.sqlite'))).toBe(true);
+    expect(existsSync(zip)).toBe(false); // agora sim, apagado
+  });
+
   test('pacote recusado já registrado não é apagado nem com apagarDepois', async () => {
     const base = novaBase();
     writeFileSync(join(base, 'falso.zip'), 'isto não é um zip');
