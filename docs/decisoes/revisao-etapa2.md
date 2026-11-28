@@ -2,6 +2,19 @@
 
 28/11/2026. Registro da Etapa 2 no mesmo formato do da Etapa 1: o que as revisões encontraram, as medidas pedidas pelo plano e as decisões tomadas sem consultar o pesquisador, com o custo de cada uma se estiver errada.
 
+## Tarefa 1: contratos v1.6
+
+Uma rodada de revisão: um achado crítico (a regra de trocar a resposta de Verificar reaplicava, da terceira resposta em diante, inversos de respostas antigas), três importantes e quatro menores, todos corrigidos (`c0abac9..5f5c482`).
+
+| Decisão | Custo se estiver errada |
+|---|---|
+| **Trava viva de outro processo desta máquina dá `em-uso`** (o item da trava vence o da nuvem): o programa tem instância única, então o pid vivo é o processo anterior ainda morrendo | um pid reutilizado mostra "em uso" por até 2 min |
+| **`instalacao.json` com entrada `null` e tamanho igual ao do manifesto**: o vídeo fica disponível e o SHA-256 é conferido em segundo plano; conferindo, grava bytes e data. Assim um projeto antigo não perde o vídeo bom | um hash de ~290 MB em segundo plano, uma vez |
+| **Trocar a resposta inverte só os eventos depois do `verificar.responder` do lote vigente**, na ordem (a) inversos, (b) evento, (c) operações novas | nenhum |
+| A conferência da seção 3.3 vale também para os inversos de `verificar.responder`, como num desfazer | nenhum |
+| Preferências sem `pastaCopias` continuam válidas (`null`), para não zerar preferências antigas | nenhum |
+| **A cópia do backup sai da conexão de escrita** (o contrato vence a linha "Architecture" do plano, que falava em conexão própria na thread) | a thread principal para durante o `VACUUM INTO` (medido na Tarefa 2 e na Tarefa 10) |
+
 ## Tarefa 2: backups
 
 ### Medida do `VACUUM INTO` com o banco real (Step 8)
@@ -32,6 +45,18 @@ O disco da medida (`D:`) é um HD externo por USB, e o tempo é quase todo de fs
 - **`listarBackups` exige o `.sqlite` ao lado do `.json`**, e o `evento` e o motivo do `.json` iguais aos do nome; senão, o `.json` é ignorado. Cópia sem `.json` que não passa na conferência fica como está (nunca é apagada); a `danificado` sem `.json` também.
 - **Espelho**: a pasta escolhida tem de existir (pen drive removido ou pasta apagada dá aviso, e o programa não a recria); só a subpasta `<idProjeto>` é criada. A cópia no espelho é conferida pelo SHA-256 antes do nome final. As cópias `antes-restauracao`/`danificado` feitas com o projeto fechado não vão para o espelho.
 - **`electron.vite.config.mts` não mudou**: como o trabalhador da criação do banco, o de backup sai em arquivo próprio pelo `?modulePath` (`out/main/chunks/trabalhador-backup-<hash>.js`).
+
+## Tarefa 3: checagens ao abrir e restauração guiada
+
+As checagens levaram ~50 ms no projeto real (sem o SHA-256 dos vídeos, que roda em segundo plano). Revisão aprovada na primeira rodada.
+
+| Decisão | Custo se estiver errada |
+|---|---|
+| **`busy_timeout` de 3000 durante as checagens e 5000 depois**: no Windows a espera real passa ~1,5× disso, e `em-uso` aparece em ~4,8 s | uma trava legítima curta espera menos, só na abertura |
+| **O aviso de vídeo desligado pela conferência em segundo plano sai pelo evento `backup.aviso`** (registrado no contrato v1.7) | só o nome do canal fica impreciso |
+| **Só leitura por nuvem ou por trava de outra máquina pula a cadeia de hash e o SHA-256 da origem** (itens g e h): nada é gravado de qualquer jeito | uma divergência só aparece quando o projeto for aberto para escrita |
+| A recuperação de uma restauração interrompida roda depois das checagens de nuvem e de trava; aberta só para leitura, recusa com `sem-acesso` | um projeto na nuvem com essa sobra não abre até ser aberto para escrita fora dela |
+| Se o rename final e a volta do diário falham, o `.restaurando` fica (a próxima abertura resolve) | nenhum |
 
 ## Tarefa 5: Verificar no motor
 
@@ -73,6 +98,27 @@ O disco da medida (`D:`) é um HD externo por USB, e o tempo é quase todo de fs
 
 `tests/paridade/verificar.test.ts` sobre uma cópia de `Pesquisa Rafa\app\projeto-teste`: membros 472, 24, 47, 73, 216, 222, 128, 159, 391, 118, 147 (contrato 1.3). `r10-h4`: 27 operações no "não" (18 códigos R10-H4 em 15 comentários e 9 listas de atores; 24 comentários). `r13-h3`: 47 operações (47 códigos). Responder "não" a `r13-h3` leva ~220 ms no disco `D:` (HD externo), e o de `r10-h4` ~180 ms; a reconstrução depois de "não" e `null`, 1,4 s. O relatório rodou com o projeto instalado e deu os mesmos hashes da origem de teste (planilha em `C:\Users\alexa\Desktop\Pesquisa Rafa\app\conferencia-respostas.xlsx`, fora do repositório).
 
+## Tarefa 4: pontos de salvamento
+
+Na medida da tarefa, restaurar um ponto com 524 eventos depois dele levou ~150 ms (a medida com o pacote real está na Tarefa 10). Revisão aprovada na primeira rodada.
+
+| Decisão | Custo se estiver errada |
+|---|---|
+| `restaurarPonto` grava `depois.eventoDoPonto` no evento `ponto.restaurar`, para a reaplicação do lote vigente de Verificar (Tarefa 5) saber até onde ir; o caso "não → ponto → sim → não → restaurar → sim" foi repetido com o `restaurarPonto` real | nenhum |
+| Depois de restaurar ponto ou backup, a interface recarrega códigos e grupos de Verificar, além das linhas (os `alvos` do lote só trazem comentários) | nenhum |
+
+## Tarefa 9: pendências escolhidas da Etapa 1
+
+| Decisão | Custo se estiver errada |
+|---|---|
+| **Anotação num passo só**: a entrada da pilha guarda uma lista de lotes; um `anotacao.editar` da mesma anotação, do mesmo autor, a menos de 2 min do anterior e sem outro lote no meio entra na entrada do topo (inclusive a que começou com o `anotacao.criar` dela). Desfazer e refazer compensam todos os lotes da entrada numa transação só; conflito em qualquer um recusa tudo. A pilha conta passos, não lotes (contrato 3.3) | o Histórico ainda mostra um "Desfazer" por lote de um passo agrupado |
+| Os avisos de partes em construção dizem "chega numa próxima versão", sem número de etapa, também no rodapé do Histórico | nenhum |
+| O rename do `.instalando` do pacote ganhou novas tentativas, como os backups | nenhum |
+
+## Tarefa 6: Revisão, grupos e respostas
+
+Revisão aprovada na primeira rodada. Ficaram para depois: o carregamento dos grupos duplicado entre telas; o resultado de uma resposta continua na tela depois de Ctrl+Z; papéis de acessibilidade da lista (`rowgroup`) ambíguos, herdados da Grade.
+
 ## Tarefa 7: revisão rápida e fila da Ficha
 
 ### Decisões da implementação
@@ -92,6 +138,17 @@ O disco da medida (`D:`) é um HD externo por USB, e o tempo é quase todo de fs
 | **Revisão compacta**: a busca e o filtro "Só pendentes" passam para a linha do título; cartões e painel do grupo ficam mais baixos; a lista tem sempre o lugar de 8 linhas (`min-height`), e se o bloco de cima ainda não couber (janela baixa, resposta com muitos avisos) ele rola por dentro | em janela muito baixa o bloco de cima rola |
 | **Estado da Revisão recomeça a cada projeto aberto** (`reiniciarRevisao` via `aoAbrirProjeto`): grupo, busca, seleção, "Só pendentes" e a janela aberta | nenhum |
 
+Comportamento conhecido: depois de Ctrl+Z, um código marcado à mão na janela pode voltar a aparecer marcado, porque o rascunho só acompanha a ficha nova no que não foi tocado.
+
+## Tarefa 8: pontos, backups e avisos na interface
+
+Revisão aprovada na primeira rodada.
+
+| Decisão | Custo se estiver errada |
+|---|---|
+| O rodapé do Histórico diz "A linha do tempo completa chega numa próxima versão.", sem número de etapa, como os outros avisos | nenhum |
+| Restauração guiada que falha volta ao Início com o motivo (nada fica aberto) | um clique a mais para tentar outro backup |
+
 ## Revisão final do ramo: onda de correções
 
 Doze itens da revisão final, um commit cada; o contrato passou para a v1.7 (só texto). Decisões que as instruções não tomavam, com o custo se estiverem erradas:
@@ -106,3 +163,54 @@ Doze itens da revisão final, um commit cada; o contrato passou para a v1.7 (só
 | **Falha ao gravar a cópia `antes-restauracao`** depois de o banco ser lido: só banco em uso continua `em-uso`, banco danificado no meio da cópia continua indo para a cópia crua, disco cheio continua `espaco`; todo o resto (inclusive `SQLITE_CANTOPEN` do `.parcial`) vira "Não foi possível gravar a cópia de segurança antes de restaurar. Confira o espaço livre no disco." | um erro raro de leitura no meio do `VACUUM INTO` aparece como erro de gravação |
 | **Recusa de Verificar**: a ordem dos comentários na mensagem é a dos inversos (a ordem inversa da resposta vigente), sem repetir comentário. A escolha entre manter o bloqueio e "pular com aviso" continua com o pesquisador, junto com a conferência dos grupos (ruling do controlador) | só a ordem da lista |
 | **Testes sem paralelismo de arquivos não foram configurados**: as quatro rodadas completas do `vitest` desta onda (duas durante o trabalho e as duas da verificação final) passaram limpas sem isso; os arquivos pesados ficam lentos sob carga (o "limite de 40" da pilha levou 57,6 s), e por isso esse teste ganhou o prazo de 120 s | se a suíte cheia falhar por carga em outra máquina, configurar um projeto do vitest com `fileParallelism: false` para backups, pontos, checagens, pilha, reconstruir, verificar e paridade |
+
+## Tarefa 10: ponta a ponta, dados reais e instalador
+
+### Medidas com o pacote real (Step 2)
+
+`tests/e2e/etapa2-real.spec.ts` (só roda com `SISTEMICA_PACOTE_REAL`), com a build de teste e uma pasta de dados temporária em `D:\sistemica-tmp`, apagada no fim; o projeto instalado em `%LOCALAPPDATA%\Sistemica` não foi tocado. Duas execuções, cinco reaberturas em cada. Só tempos e contagens foram impressos.
+
+| Medida | Meta | Medido |
+|---|---|---|
+| `projeto.abrir` (fecha o projeto aberto, faz as checagens com o SHA-256 da origem e começa o backup de abertura) | até 3 s | 554 a 1.313 ms em 10 rodadas (9 delas entre 554 e 807 ms) |
+| Do clique no projeto, no Início, à primeira linha da Tabela mestre | 2 s (Etapa 1) | 1.079 e 1.093 ms (750 ms na Etapa 1: a Tabela agora espera o `VACUUM INTO` do backup de abertura) |
+| Backup de abertura, do pedido de abertura ao backup conferido e com nome final | não travar a janela | 714 a 1.487 ms; o `.parcial` aparece 208 a 475 ms depois do pedido e o backup fica pronto ~500 ms depois dele, ~160 ms depois da resposta de `projeto.abrir` |
+| Maior intervalo entre quadros na Tabela, rolando um passo por quadro durante a reabertura e o backup | 100 ms | 17 a 67 ms em 10 rodadas |
+| Restaurar um ponto com 501 eventos depois dele (um lote de 500 `estado.mudar`) | — | 154 e 165 ms |
+
+A janela não engasga: o `VACUUM INTO` para o processo principal por ~350 ms, mas o desenho e a rolagem da Tabela são do processo da página e seguiram abaixo de 70 ms entre quadros. O que espera é qualquer pedido ao banco nesse intervalo (a primeira carga da Tabela, por exemplo). Pela interface, o backup termina junto com a primeira linha, então a Tabela nunca está na tela durante a parte do backup que para o principal; a medida com a Tabela à vista é a da reabertura pelo canal, com a Tabela já carregada. O disco das medidas é o `D:` (HD externo por USB); no SSD do pesquisador deve ser mais rápido.
+
+### Paridade com os dados reais (Step 1)
+
+`SISTEMICA_DADOS_REAIS` = `Pesquisa Rafa`, origem `app\projeto-teste`. Com a pasta temporária no `D:`, 45 de 46: o teste "aplicarLote de 1 operação em menos de 50 ms" (`tests/paridade/motor.test.ts`) deu 110 a 280 ms em quatro rodadas, sozinho ou com os outros arquivos. Com a pasta temporária no `C:` (SSD), o mesmo teste deu 4 a 9 ms e a paridade passou inteira (46 de 46). É o fsync do HD externo, não o código; o teto de 50 ms ficou como está.
+
+### Achado do CI e conserto
+
+A primeira execução do CI do ramo (46179924623) falhou no Windows: 7 testes de `revisao.spec.ts` não conseguiam clicar nos botões de grupo. O runner tem tela de 1024 x 768, e a lista, com a base do próprio conteúdo, espremia o bloco de cima (cartões, grupos e painel) até 11 px; no tamanho mínimo da janela (1100 x 700), até 0 px. Na janela padrão (1440 x 900) com o convite da pasta de cópias aberto, o bloco tinha 40 px dos 101 que precisa e os botões de grupo ficavam escondidos, rolando por dentro. Era defeito de verdade, não do ambiente.
+
+Depois do conserto, a execução 46181275584 passou nos quatro jobs (72 testes de ponta a ponta em cada sistema). O job do Mac Apple Silicon rodou duas vezes: na primeira, os testes passaram, mas o envio do artefato deu `ETIMEDOUT` no serviço do GitHub.
+
+| Decisão | Custo se estiver errada |
+|---|---|
+| **O bloco de cima da Revisão tem sempre a altura inteira; a lista fica com o resto, no mínimo 8 linhas; sem altura para os dois, a tela inteira da Revisão rola** (troca a decisão da Tarefa 7 de rolar o bloco de cima por dentro). Teste novo em `tests/e2e/revisao.spec.ts`, que falhava antes do conserto | em janela baixa, há duas barras de rolagem (a da tela e a da lista) |
+
+### Instalador "com projeto" (Step 5)
+
+Feito com o pacote real em `D:\sistemica-tmp\release-etapa2` (382,1 MiB, 76 s). Não foi instalado nesta máquina. O processo da Etapa 1 continua valendo, conferido sem instalar, numa cópia do `win-unpacked` com `LOCALAPPDATA` e `--user-data-dir` trocados para uma pasta temporária, apagada depois: fumaça `OK`; fusíveis conferidos; a primeira partida instalou o pacote embutido (`instalado`, 14 s) e apagou o `.zip` da pasta do programa; com o `.zip` de volta e preferências novas (outro computador com o projeto já instalado), `ja-instalado` em 8 s, sem mudar um byte do banco. O `.zip` embutido tem o mesmo SHA-256 do pacote.
+
+## Achados menores que ficaram para depois
+
+Copiados do registro de trabalho da etapa (que não vai para o repositório), em notação de trabalho, para o plano da Etapa 3 decidir. Os que a onda de correções da revisão final fechou não estão aqui; os da lista não foram conferidos um a um de novo nesta tarefa.
+
+- **Contrato**: 3.5 diz "todo backup `.parcial` conferido", mas a cópia `danificado` é sem conferência; frase do espaço livre (2×) duplicada.
+- **Saída do programa**: `will-quit` não espera abertura ou restauração em andamento (`serieAbertura`); `fecharProjetoAtual` para a renovação da trava antes de esperar o backup sem prazo.
+- **Novas tentativas no Windows** ainda faltando em `backupPara` (`rmSync`) e no `copyFileSync` do `.restaurando`.
+- **Espelho**: `.sqlite` órfão sem `.json` nunca é limpo; a cópia para o espelho é síncrona.
+- **Testes faltando**: só leitura recusa `backup.criar`/`backup.restaurar`; fechar ou sair espera o backup no nível do IPC; e2e de ponto em só leitura e em conflito; teste de conflito no segundo lote de um passo agrupado; recusa de "Abrir ficha completa"; a parada do teste de morte depende da contagem de escritas.
+- **Trava**: renovação que acha outro dono só registra; trava apagada à mão não é recriada (decisão de interface).
+- **Abertura**: a reabertura no ramo de corrida fica fora do `try` (`projetos.ts`); banco são com diário quente aberto só para leitura vira "em uso" (776) e, numa pasta de nuvem, fica assim enquanto durar.
+- **Verificar**: a consulta da reaplicação do lote vigente não tem índice por `evento(lote)`; um `SEM` num `codigo.remover` guardado recusa a resposta; `relatorio-respostas` confere "dentro" sem `realpath`; corrida de pasta temporária entre `paridade/motor.test` e `reconstruir.test`.
+- **Revisão**: carregamento dos grupos duplicado; o resultado da resposta fica na tela depois de Ctrl+Z; papéis `rowgroup`/`aria` ambíguos; foco cai no `body` depois de "Descartar" no Pular; a pergunta de descarte não some se o rascunho ficar limpo por recarga.
+- **Interface**: Histórico mostra N "Desfazer" para um passo agrupado; Salvamentos recarrega duas vezes; a recusa de `backup.restaurar` depois da reabertura não traz `somenteLeitura`; `entradaInvalida` duplicada em `ipc.ts`.
+- **Mensagens**: falha de escrita em `backups/*.parcial` aparece como "não foi possível acessar o banco"; a reclassificação larga da falha do `.parcial` ("confira o espaço livre").
+- **Desfazer**: Ctrl+Z ainda age por trás de um diálogo se o foco cair no `body`; a descarga da Revisão rápida não tem guarda explícita contra gravação dupla (depende da ordem de microtarefas do React 19; hoje correta e testada).
