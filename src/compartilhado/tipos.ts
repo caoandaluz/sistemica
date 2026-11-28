@@ -135,4 +135,31 @@ export type Preferencias = {
   ultimoProjeto: string | null;
   abertoEm: Record<string, string>;
   filtrosSalvos: Record<string, { nome: string; filtro: FiltroTabela }[]>;
+  /** Pasta visível de cópias de segurança (contrato 2.4, v1.6): só o diálogo do principal grava; padrão `null`. */
+  pastaCopias: string | null;
 };
+
+// Tipos da Etapa 2 (contrato 4, v1.6).
+
+export type MotivoBackup = 'abertura' | 'periodico' | 'antes-importacao' | 'antes-esquema' | 'antes-restauracao' | 'manual' | 'danificado';
+
+/** Um backup de `backups/` (contrato 3.5), sem o SHA-256 (que só o principal confere). */
+export type BackupInfo = { id: string; criadoEm: string; evento: number; motivo: MotivoBackup; bytes: number; protegido: boolean };
+
+export type PontoInfo = { id: number; nome: string; evento: number; autor: string; criadoEm: string; automatico: boolean };
+
+export type GrupoResumo = {
+  id: string;
+  titulo: string;
+  explicacao: string;
+  membros: number;
+  temResposta: boolean;
+  conferido: boolean;
+  respostaAtual: 'sim' | 'nao' | null;
+  operacoesNao: number;
+};
+
+export type RespostaAbrirProjeto =
+  | { somenteLeitura: boolean; motivo?: string; videoDisponivel: Record<VideoId, boolean>; backups?: BackupInfo[] }
+  | { erro: 'banco-danificado' | 'banco-ausente'; backups: BackupInfo[] }
+  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova' };

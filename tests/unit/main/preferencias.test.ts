@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, expect, test } from 'vitest';
 import type { Preferencias } from '../../../src/compartilhado/tipos';
-import { ErroPreferencia, gravarPreferencias, lerPreferencias, mudarPreferencia } from '../../../src/main/preferencias';
+import { ErroPreferencia, gravarPastaCopias, gravarPreferencias, lerPreferencias, mudarPreferencia } from '../../../src/main/preferencias';
 
 const base = mkdtempSync(join(tmpdir(), 'sis-prefs-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -11,7 +11,7 @@ let n = 0;
 const novoArquivo = () => join(base, `u${n++}`, 'preferencias.json');
 
 const PADRAO: Preferencias = {
-  formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {},
+  formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {}, pastaCopias: null,
 };
 
 test('padrão quando o arquivo não existe', () => {
@@ -121,4 +121,27 @@ test('mudarPreferencia valida o valor: modoAdministrador "sim" é recusado e nad
     mudarPreferencia(arq, 'filtrosSalvos', { p: [{ nome: 'x', filtro: { modo: 'e', condicoes: [{ coluna: 'senha', tipo: 'contem', texto: '' }] } }] }),
   ).toThrow();
   expect(readFileSync(arq, 'utf8')).toBe(antes);
+});
+
+test('pastaCopias (v1.6): padrão null; arquivo antigo sem o campo continua válido e vale null', () => {
+  const arq = novoArquivo();
+  expect(lerPreferencias(arq).pastaCopias).toBeNull();
+  const { pastaCopias: _, ...antigo } = { ...PADRAO, nome: 'Rafael' };
+  mkdirSync(join(arq, '..'), { recursive: true });
+  writeFileSync(arq, JSON.stringify(antigo));
+  expect(lerPreferencias(arq)).toEqual({ ...PADRAO, nome: 'Rafael' });
+  expect(existsSync(`${arq}.invalido`)).toBe(false);
+});
+
+test('pastaCopias nunca é aceita por mudarPreferencia; só gravarPastaCopias (o diálogo do principal) grava', () => {
+  const arq = novoArquivo();
+  mudarPreferencia(arq, 'nome', 'Rafael');
+  const antes = readFileSync(arq, 'utf8');
+  expect(() => mudarPreferencia(arq, 'pastaCopias', 'C:\\Copias')).toThrow(ErroPreferencia);
+  expect(() => mudarPreferencia(arq, 'pastaCopias', null)).toThrow(/pasta de cópias/);
+  expect(readFileSync(arq, 'utf8')).toBe(antes);
+  const pasta = 'D:\\Cópias de segurança';
+  expect(gravarPastaCopias(arq, pasta)).toEqual({ ...PADRAO, nome: 'Rafael', pastaCopias: pasta });
+  expect(lerPreferencias(arq).pastaCopias).toBe(pasta);
+  expect(() => gravarPastaCopias(arq, '')).toThrow();
 });

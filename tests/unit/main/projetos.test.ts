@@ -16,7 +16,7 @@ let id = '';
 const abertos: ProjetoAberto[] = [];
 
 const prefs = (abertoEm: Record<string, string> = {}): Preferencias => ({
-  formato: 1, nome: 'Teste', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm, filtrosSalvos: {},
+  formato: 1, nome: 'Teste', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm, filtrosSalvos: {}, pastaCopias: null,
 });
 
 /** Cópia do projeto instalado numa raiz nova, para estragar sem afetar os outros testes. */

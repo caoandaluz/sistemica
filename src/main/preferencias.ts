@@ -32,11 +32,13 @@ export const PreferenciasZ = z
     ultimoProjeto: z.string().nullable(),
     abertoEm: z.record(z.string(), z.string()),
     filtrosSalvos: z.record(z.string(), z.array(z.object({ nome: z.string(), filtro: FiltroTabelaZ }).strict())),
+    // v1.6: arquivo sem o campo continua válido e vale null
+    pastaCopias: z.string().min(1).nullable().default(null),
   })
   .strict() satisfies z.ZodType<Preferencias>;
 
 function padrao(): Preferencias {
-  return { formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {} };
+  return { formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {}, pastaCopias: null };
 }
 
 /** Nome livre para guardar o arquivo ilegível: `.invalido`, ou com data e hora se já houver um (nunca substitui). */
@@ -122,10 +124,19 @@ export class ErroPreferencia extends Error {}
  * Erro de disco sobe como está.
  */
 export function mudarPreferencia(arquivo: string, chave: keyof Preferencias, valor: unknown): Preferencias {
+  // a pasta de cópias só vem do diálogo do principal (contrato 2.4, v1.6): a interface nunca manda caminho
+  if (chave === 'pastaCopias') throw new ErroPreferencia('A pasta de cópias de segurança só pode ser escolhida pelo botão "Escolher…".');
   const atual = lerPreferencias(arquivo);
   if (!Object.hasOwn(atual, chave)) throw new ErroPreferencia(`Preferência desconhecida: ${String(chave)}.`);
   const r = PreferenciasZ.safeParse({ ...atual, [chave]: valor });
   if (!r.success) throw new ErroPreferencia(`Valor inválido para ${String(chave)}.`);
   gravarPreferencias(arquivo, r.data);
   return r.data;
+}
+
+/** Grava a pasta de cópias de segurança escolhida no diálogo do principal (`backup.escolherPasta`). */
+export function gravarPastaCopias(arquivo: string, pasta: string): Preferencias {
+  const p = { ...lerPreferencias(arquivo), pastaCopias: pasta };
+  gravarPreferencias(arquivo, p);
+  return PreferenciasZ.parse(p);
 }

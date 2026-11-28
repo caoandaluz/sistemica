@@ -51,10 +51,14 @@ export function novoProjeto(): { pasta: string; banco: Banco } {
   return { pasta, banco };
 }
 
-/** Fecha os bancos e apaga as pastas temporárias (use em afterAll). */
+/** Fecha os bancos e apaga as pastas temporárias (use em afterAll). Banco que o teste já fechou é pulado. */
 export function limparProjetos(): void {
   for (const { raiz, banco } of abertos.splice(0)) {
-    banco.fechar();
+    try {
+      banco.fechar();
+    } catch {
+      /* o teste fechou o banco (restauração de backup, com o projeto fechado) */
+    }
     rmSync(raiz, { recursive: true, force: true });
   }
   if (modelo) rmSync(dirname(modelo), { recursive: true, force: true });

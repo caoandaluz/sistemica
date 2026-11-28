@@ -13,6 +13,7 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
     ultimoProjeto: null,
     abertoEm: {},
     filtrosSalvos: {},
+    pastaCopias: null,
   };
   const projetos: ProjetoInstalado[] = [{ idProjeto: 'teste', titulo: 'Projeto de teste', ultimaAbertura: null }];
   // `feitos` simula o que já foi aplicado: um passo para desfazer e outro depois de desfeito

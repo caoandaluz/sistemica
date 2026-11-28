@@ -97,11 +97,32 @@ function sha256DoArquivo(caminho: string): Promise<string> {
   });
 }
 
+/** Conferência de uma cópia: `integrity_check` (aberta só para leitura) e SHA-256 do arquivo. */
+export type ConferirCopia = (caminho: string) => Promise<{ integro: boolean; sha256: string }>;
+
+/** Conferência no próprio processo (o padrão de `backupPara`). */
+async function conferirAqui(caminho: string): Promise<{ integro: boolean; sha256: string }> {
+  let integro = false;
+  const c = abrirBanco(caminho, { somenteLeitura: true });
+  try {
+    const linhas = c.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[];
+    integro = linhas.length === 1 && linhas[0]?.integrity_check === 'ok';
+  } finally {
+    c.fechar();
+  }
+  return integro ? { integro, sha256: await sha256DoArquivo(caminho) } : { integro, sha256: '' };
+}
+
 /**
  * Backup: cópia instantânea para `<destino>.parcial`, `integrity_check` na cópia aberta em leitura,
- * SHA-256, e só então o nome final. Cópia que falha na conferência é apagada.
+ * SHA-256, e só então o nome final. Cópia que falha na conferência é apagada. `conferir` troca a conferência (os
+ * backups do projeto a fazem numa thread à parte) e `renomear` troca o rename (com novas tentativas no Windows).
  */
-export async function backupPara(banco: Banco, destino: string): Promise<{ sha256: string; integro: boolean }> {
+export async function backupPara(
+  banco: Banco,
+  destino: string,
+  opcoes: { conferir?: ConferirCopia; renomear?: (de: string, para: string) => void } = {},
+): Promise<{ sha256: string; integro: boolean }> {
   if (existsSync(destino)) throw new Error(`backup já existe: ${destino}`);
   const parcial = `${destino}.parcial`;
   rmSync(parcial, { force: true });
@@ -109,23 +130,22 @@ export async function backupPara(banco: Banco, destino: string): Promise<{ sha25
   try {
     copiaInstantanea(banco, parcial);
     sincronizarArquivo(parcial);
-    let integro = false;
-    const c = abrirBanco(parcial, { somenteLeitura: true });
-    try {
-      const linhas = c.prepare('PRAGMA integrity_check').all() as { integrity_check: string }[];
-      integro = linhas.length === 1 && linhas[0]?.integrity_check === 'ok';
-    } finally {
-      c.fechar();
-    }
+    const { integro, sha256 } = await (opcoes.conferir ?? conferirAqui)(parcial);
     if (!integro) return { sha256: '', integro: false };
-    const sha256 = await sha256DoArquivo(parcial);
-    renameSync(parcial, destino);
+    (opcoes.renomear ?? renameSync)(parcial, destino);
     sincronizarPasta(dirname(destino));
     pronto = true;
     return { sha256, integro };
   } finally {
-    // qualquer falha (cópia, conferência, leitura) não deixa .parcial para trás
-    if (!pronto) rmSync(parcial, { force: true });
+    // qualquer falha (cópia, conferência, leitura) não deixa .parcial para trás; se nem apagar der (arquivo preso), a
+    // limpeza da próxima abertura apaga, e o erro que sobe é o original
+    if (!pronto) {
+      try {
+        rmSync(parcial, { force: true });
+      } catch {
+        /* limparSobras, na próxima abertura */
+      }
+    }
   }
 }
 
