@@ -209,7 +209,7 @@ export function Salvamentos() {
 
       <div className="linha">
         <h3>Backups</h3>
-        <Info texto="Cópias inteiras do banco do projeto, com a data, o motivo e o tamanho. Os protegidos nunca são apagados. Exportar grava uma cópia onde você escolher; restaurar troca o banco atual pelo backup (o banco de agora é guardado antes)." />
+        <Info texto="Cópias inteiras do banco do projeto, com a data, o motivo e o tamanho. Os protegidos nunca são apagados: os feitos em “Fazer backup agora” (manuais) e as cópias guardadas antes de restaurar ficam sempre; os automáticos mais antigos saem aos poucos. Exportar grava uma cópia onde você escolher; restaurar troca o banco atual pelo backup (o banco de agora é guardado antes)." />
         <button type="button" className="botao" disabled={somenteLeitura || ocupado} title={somenteLeitura ? MENSAGEM_SO_LEITURA : 'Faz um backup agora'} onClick={() => void fazerBackupAgora()}>
           Fazer backup agora
         </button>

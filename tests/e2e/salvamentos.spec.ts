@@ -163,6 +163,7 @@ test('backups: lista com motivo em português, Fazer backup agora acrescenta uma
     await expect(linhasBackup(page)).toHaveCount(2);
     const manual = page.locator('[data-testid=backup][data-motivo=manual]');
     await expect(manual).toHaveCount(1);
+    await expect(manual).toContainText('Sim'); // o manual é protegido: nunca sai na rotação
     await expect(manual).toContainText('Manual');
     await expect(manual).toContainText(/\d+(,\d)? (KB|MB)/);
     const idManual = (await manual.getAttribute('data-backup-id'))!;

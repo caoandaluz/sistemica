@@ -2,8 +2,8 @@
 // `<AAAAMMDD-HHMMSS>-e<n>-<motivo>` (hora local, `n` = último evento, `-<k>` quando repete no mesmo segundo). A cópia
 // sai da conexão de escrita (`VACUUM INTO`) para `<id>.sqlite.parcial`; `integrity_check` e SHA-256 rodam numa thread à
 // parte (`trabalhador-backup.ts`) e só então o arquivo ganha o nome final. Depois vêm o `.json`, a rotação e o espelho
-// na pasta de cópias. Nada é apagado antes de o novo passar na conferência; `antes-restauracao` e `danificado` nunca são
-// apagados. A restauração roda com o projeto fechado. Nenhuma mensagem leva texto de comentário.
+// na pasta de cópias. Nada é apagado antes de o novo passar na conferência; `antes-restauracao`, `danificado` e `manual`
+// nunca são apagados. A restauração roda com o projeto fechado. Nenhuma mensagem leva texto de comentário.
 import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -23,8 +23,8 @@ export const MOTIVOS_BACKUP = [
 const _todosOsMotivos: [Exclude<MotivoBackup, (typeof MOTIVOS_BACKUP)[number]>] extends [never] ? true : never = true;
 void _todosOsMotivos;
 
-/** Protegidos pelo nome, não só pelo `.json`: nunca saem na rotação. */
-const PROTEGIDOS_PELO_NOME: ReadonlySet<MotivoBackup> = new Set<MotivoBackup>(['antes-restauracao', 'danificado']);
+/** Protegidos pelo nome, não só pelo `.json`: nunca saem na rotação. O `manual` foi pedido pelo usuário (contrato 3.5, v1.7). */
+const PROTEGIDOS_PELO_NOME: ReadonlySet<MotivoBackup> = new Set<MotivoBackup>(['antes-restauracao', 'danificado', 'manual']);
 
 const PASTA_BACKUPS = 'backups';
 const ARQUIVO_BANCO = 'projeto.sqlite';

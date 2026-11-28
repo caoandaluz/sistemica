@@ -130,6 +130,9 @@ describe('rotacionar (pura)', () => {
     expect(apagar).not.toContain(velhoDanificado.id);
     expect(apagar).not.toContain('qualquer-coisa');
     expect(apagar).toContain(velhoComum.id);
+    // o manual é protegido pelo nome, mesmo com um .json antigo que diz protegido: false
+    const velhoManual = info(new Date(2026, 8, 24, 9, 0), 'manual', false);
+    expect(rotacionar([...recentes, velhoManual], agora)).not.toContain(velhoManual.id);
     // dos 30 recentes (todos do mesmo dia), ficam os 20 mais novos
     expect(apagar.filter((id) => recentes.some((r) => r.id === id))).toEqual(recentes.slice(20).map((r) => r.id));
   });
@@ -158,7 +161,7 @@ describe('criarBackup e listarBackups', () => {
     const { info, avisoEspelho } = await criarBackup(banco, pasta, 'manual', { agora });
     expect(avisoEspelho).toBeUndefined();
     const id = `20261128-140509-e${ultimo(banco)}-manual`;
-    expect(info).toEqual({ id, criadoEm: agora.toISOString(), evento: ultimo(banco), motivo: 'manual', bytes: expect.any(Number), protegido: false });
+    expect(info).toEqual({ id, criadoEm: agora.toISOString(), evento: ultimo(banco), motivo: 'manual', bytes: expect.any(Number), protegido: true }); // manual é protegido
     const arq = join(pastaBackups(pasta), `${id}.sqlite`);
     expect(info.bytes).toBe(statSync(arq).size);
     const json = JSON.parse(readFileSync(join(pastaBackups(pasta), `${id}.json`), 'utf8')) as Record<string, unknown>;
@@ -381,12 +384,32 @@ describe('criarBackup e listarBackups', () => {
     }
     // o relógio voltou: o novo parece o mais antigo do dia, fora dos 20 mais recentes
     const agora = new Date(2026, 10, 25, 8, 0);
-    const pelaData = rotacionar([...listarBackups(pasta), { id: `${carimbo(agora)}-e1-manual`, criadoEm: agora.toISOString(), evento: 1, motivo: 'manual', bytes: 1, protegido: false }], agora);
-    expect(pelaData).toContain(`${carimbo(agora)}-e1-manual`);
-    const { info } = await criarBackup(banco, pasta, 'manual', { agora });
-    expect(info.id).toBe(`${carimbo(agora)}-e1-manual`);
+    const pelaData = rotacionar([...listarBackups(pasta), { id: `${carimbo(agora)}-e1-periodico`, criadoEm: agora.toISOString(), evento: 1, motivo: 'periodico', bytes: 1, protegido: false }], agora);
+    expect(pelaData).toContain(`${carimbo(agora)}-e1-periodico`);
+    const { info } = await criarBackup(banco, pasta, 'periodico', { agora });
+    expect(info.id).toBe(`${carimbo(agora)}-e1-periodico`);
     expect(existsSync(join(pastaBackups(pasta), `${info.id}.sqlite`))).toBe(true);
     expect(listarBackups(pasta).map((b) => b.id)).toContain(info.id);
+  });
+});
+
+describe('backup manual protegido', () => {
+  test('um manual velho, com .json de antes (protegido: false), sobrevive à rotação de uma pasta cheia', async () => {
+    const { pasta, banco } = novoProjeto();
+    const primeiro = await criarBackup(banco, pasta, 'abertura', { agora: new Date(2026, 9, 1, 9, 0) });
+    const modelo = join(pastaBackups(pasta), `${primeiro.info.id}.sqlite`);
+    const manualVelho = `${carimbo(new Date(2026, 8, 1, 9, 0))}-e1-manual`;
+    semear(pastaBackups(pasta), modelo, manualVelho, new Date(2026, 8, 1, 9, 0), false);
+    for (let i = 0; i < 25; i++) {
+      const d = new Date(2026, 10, 25, 22, 59 - i);
+      semear(pastaBackups(pasta), modelo, `${carimbo(d)}-e1-periodico`, d);
+    }
+    await criarBackup(banco, pasta, 'periodico', { agora: new Date(2026, 10, 25, 23, 30) });
+    const ids = listarBackups(pasta).map((b) => b.id);
+    expect(ids).toContain(manualVelho);
+    expect(existsSync(join(pastaBackups(pasta), `${manualVelho}.sqlite`))).toBe(true);
+    expect(listarBackups(pasta).find((b) => b.id === manualVelho)).toMatchObject({ protegido: true });
+    expect(ids).not.toContain(primeiro.info.id); // o de abertura de 1/10, comum, saiu na mesma rotação
   });
 });
 
