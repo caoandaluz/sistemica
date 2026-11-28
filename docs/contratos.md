@@ -1,6 +1,6 @@
-# Contratos do Sistemica (v1.5)
+# Contratos do Sistemica (v1.6)
 
-26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6); v1.3: Etapa 1 — pacote, preferências, semântica dos eventos, refazer, canais. A v1.3 não muda o banco. v1.4 (fim da Etapa 1): registra decisões tomadas na implementação — alcance da regra do SEM, forma das respostas de `projeto.abrirPacote` e de desfazer/refazer, ganchos de teste do processo principal. A v1.4 não muda o banco. v1.5: instalador "com projeto" do Windows, feito só na máquina do desenvolvedor, com o pacote embutido instalado na partida pelo mesmo caminho de "Abrir pacote"; canal `projeto.embutido`; gancho `SISTEMICA_PROJETO_EMBUTIDO`; criação do banco numa thread à parte. A v1.5 não muda o banco.
+26/11/2026. Definem o que as etapas 0 a 4 seguem. Mudança aqui exige nova versão deste documento e, quando tocar o banco, uma migração (`user_version`). v1.1 incorpora a rodada 2 do extracheck do Fable (achados B1 a B21); v1.2, a rodada 3 (R3-1 a R3-6); v1.3: Etapa 1 — pacote, preferências, semântica dos eventos, refazer, canais. A v1.3 não muda o banco. v1.4 (fim da Etapa 1): registra decisões tomadas na implementação — alcance da regra do SEM, forma das respostas de `projeto.abrirPacote` e de desfazer/refazer, ganchos de teste do processo principal. A v1.4 não muda o banco. v1.5: instalador "com projeto" do Windows, feito só na máquina do desenvolvedor, com o pacote embutido instalado na partida pelo mesmo caminho de "Abrir pacote"; canal `projeto.embutido`; gancho `SISTEMICA_PROJETO_EMBUTIDO`; criação do banco numa thread à parte. A v1.5 não muda o banco. v1.6 (Etapa 2): `instalacao.json`, trava `projeto.trava` e ordem das checagens ao abrir (seções 1.6 a 1.8); grupos conferidos (`RESPOSTAS_CONFERIDAS`) e regra de `verificar.responder` com o lote da resposta vigente (seções 1.3, 2.3 e 3.2); restaurar ponto (3.4); formato, rotação, espelho e restauração de backups (3.5); preferência `pastaCopias` (2.4); canais novos ou mudados de abertura, restauração guiada, pontos, backups, Verificar e Revisão (4); gancho `SISTEMICA_CONFERIDAS` (4.1); tipos compartilhados novos. A v1.6 não muda o banco (`user_version` continua 1).
 
 ## 1. Pasta de projeto
 
@@ -8,12 +8,13 @@ O programa instala o projeto, a partir de um pacote `.zip` ("Abrir pacote"), num
 - Windows: `%LOCALAPPDATA%\Sistemica\projetos\<idProjeto>\`
 - macOS: `~/Library/Application Support/Sistemica/projetos/<idProjeto>/`
 
-No primeiro uso, o programa pede uma **pasta visível de cópias de segurança** (pode ser sincronizada) e espelha nela cada backup que passou na conferência (B12).
+Na primeira abertura de um projeto para escrita sem `pastaCopias` (seção 2.4), a interface oferece escolher uma **pasta visível de cópias de segurança** (pode ser sincronizada); o programa espelha nela cada backup que passou na conferência (B12; seção 3.5).
 
 ```
 <idProjeto>/
   projeto.sqlite           banco de trabalho
-  projeto.trava            trava de uso (pid, máquina, data, renovada a cada 30 s; velha depois de 2 min sem renovação; revalidada ao acordar de suspensão)
+  projeto.trava            trava de uso (ver 1.7)
+  instalacao.json          tamanho e data dos vídeos instalados (ver 1.6)
   manifesto.json           ver 1.1
   origem/                  somente leitura depois de instalada
     corpus_comentarios.csv
@@ -29,13 +30,13 @@ No primeiro uso, o programa pede uma **pasta visível de cópias de segurança**
   midia/
     video-L.mp4
     video-E.mp4
-  backups/
+  backups/                 ver 3.5
   diario/                  restauracoes.log (só acréscimo) e erros.log (rotativo, sem texto de comentário)
 ```
 
-O pacote `.zip` tem a mesma estrutura sem `projeto.sqlite`, `projeto.trava`, `backups/` e `diario/`. Ao instalar, o programa confere o manifesto (inclusive o SHA-256 dos vídeos, uma única vez), cria o banco a partir da origem (seção 2.1) e grava o evento 1 (`projeto.criar`). Depois da instalação, guarda o tamanho e a data dos vídeos instalados para a conferência rápida ao abrir.
+O pacote `.zip` tem a mesma estrutura sem `projeto.sqlite`, `projeto.trava`, `instalacao.json`, `backups/` e `diario/`. Ao instalar, o programa confere o manifesto (inclusive o SHA-256 dos vídeos, uma única vez), cria o banco a partir da origem (seção 2.1) e grava o evento 1 (`projeto.criar`). Ao fim da instalação, grava o tamanho e a data dos vídeos instalados em `instalacao.json` (seção 1.6), para a conferência rápida ao abrir.
 
-Se a pasta do projeto estiver sob OneDrive, Google Drive, iCloud Drive ou Dropbox (pelo caminho e, no Windows, pelo atributo de arquivo de nuvem), o projeto abre só em leitura, com explicação.
+Se a pasta do projeto estiver sob OneDrive, Google Drive, iCloud Drive ou Dropbox (pelo caminho e, no Windows, pelo atributo de arquivo de nuvem), o projeto abre só em leitura, com explicação (seção 1.8, b).
 
 ### 1.1 manifesto.json
 
@@ -51,7 +52,7 @@ const Manifesto = z.object({
 }).strict();
 ```
 
-Ao abrir: origem textual com SHA-256 diferente bloqueia a escrita; vídeo ausente ou com tamanho/data diferentes dos guardados na instalação abre em modo degradado (sem vídeo), com aviso.
+Ao abrir: origem textual com SHA-256 diferente bloqueia a escrita; vídeo ausente ou com tamanho diferente abre sem aquele vídeo, com aviso; tamanho igual e data diferente da de `instalacao.json` leva à conferência em segundo plano (seção 1.8, h e i).
 
 ### 1.2 Transcrição
 
@@ -80,15 +81,17 @@ Nasce na preparação do pacote (Etapa 0, Tarefa 7b). Regra de cada grupo, sobre
 | `seis-ou-mais` | 6 ou mais códigos distintos, sem `SEM` | 118 |
 | `coordenada` | `possivel_acao_coordenada == 'sim'` no corpus | 147 |
 
-As 9 perguntas de regra (`pergunta-1` a `pergunta-9`, até 230 comentários no total) **não nascem na Etapa 0**: entram depois que o pesquisador conferir membros e respostas (A13). Se uma regra escrita não der o número, o agente para e pergunta, sem ajustar a regra.
+As 9 perguntas de regra (`pergunta-1` a `pergunta-9`, até 230 comentários no total) **não nascem na Etapa 0** e continuam fora: entram depois que o pesquisador conferir membros e respostas (A13). As duas ampliações (`r10-h4` e `r13-h3`) têm respostas guardadas, mas a resposta em bloco só fica ligada para o grupo conferido (`RESPOSTAS_CONFERIDAS`, abaixo; v1.6). Se uma regra escrita não der o número, o agente para e pergunta, sem ajustar a regra.
 
-**Respostas** (R3-2): `verificar.responder` com resposta nova, quando já há resposta, grava num só lote primeiro os inversos dos eventos de dados do lote da resposta anterior (com a conferência da seção 3.3; se falhar, recusa tudo) e depois as operações da nova. Cada operação guardada só é aplicada se o alvo ainda está como na origem (aplicação ativa com o mesmo id; atores iguais à lista de origem); senão é pulada e volta em `avisos`. Os ids de aplicação usados nas respostas saem da mesma função que numera as aplicações no banco (`numerarAplicacoes`, Tarefa 4b), e um teste cruza os ids de `grupos-verificar.json` com os do banco.
+**Respostas** (R3-2; corrigido na v1.6): a composição do lote de `verificar.responder` (inversos do lote da resposta vigente, um só evento `verificar.responder` e as operações da resposta nova) está na seção 3.2. Os inversos passam pela conferência da seção 3.3; se falhar, recusa tudo. Cada operação guardada só é aplicada se o alvo ainda está como na origem (aplicação ativa com o mesmo id; atores iguais à lista de atores de origem da seção 2.3); senão é pulada e volta em `avisos`. Os ids de aplicação usados nas respostas saem da mesma função que numera as aplicações no banco (`numerarAplicacoes`, Tarefa 4b), e um teste cruza os ids de `grupos-verificar.json` com os do banco.
+
+**Grupos conferidos** (v1.6): `RESPOSTAS_CONFERIDAS` (`src/main/db/conferidas.ts`) é a lista de pares grupo → SHA-256 do JSON de `respostas` como guardado em `grupo_verificar.respostas`; começa vazia e não tem dado da pesquisa. Responder só é aceito para grupo cujo SHA-256 está na lista (seção 3.2). O script `scripts/relatorio-respostas.ts` gera, com o projeto instalado, a planilha que o pesquisador confere (operações de cada grupo e o SHA-256 de cada um); a planilha fica fora do repositório.
 
 ```ts
 type GrupoVerificar = {
   id: string; titulo: string; explicacao: string;
   membros: { video: 'L' | 'E'; id: string }[];         // congelados
-  respostas?: { sim: Operacao[]; nao: Operacao[] }       // só perguntas e ampliações; conferidas pelo pesquisador (A13)
+  respostas?: { sim: Operacao[]; nao: Operacao[] }       // só perguntas e ampliações; conferidas pelo pesquisador (A13); o `sim` das ampliações é composto na hora (seção 3.2)
 }
 ```
 
@@ -134,6 +137,43 @@ O instalador "com projeto" do Windows leva o pacote em `resources/projeto/Sistem
 O mesmo pacote nunca é tentado de novo; erro de disco não é registrado e a próxima partida tenta outra vez. Depois de `instalado` ou `ja-instalado`, o programa apaga o `.zip` da pasta do programa; se um `.zip` cuja chave já está registrada como `instalado` ou `ja-instalado` reaparece (reinstalação: o NSIS devolve a data original), ele é apagado na partida, sem instalar nada. Pacote recusado (`invalido`) fica. No instalador, a caixa "Começar com o projeto da pesquisa (tabela mestre, transcrições e os dois vídeos)", marcada por padrão, decide se o `.zip` fica; em silêncio, `/SEMPROJETO` a desmarca. Desinstalar não apaga projetos nem o banco.
 
 No processo principal, a criação do banco na instalação de um pacote (o embutido e "Abrir pacote") roda numa thread à parte (`worker_threads`), com o mesmo `code`/`errcode` no erro; se a thread não começa, cai no caminho síncrono; se ela cai no meio, a instalação falha como erro de disco (`ETRABALHADOR`), não como pacote recusado.
+
+### 1.6 instalacao.json (v1.6)
+
+```ts
+{ formato: 1, videos: Record<'L' | 'E', { bytes: number; mtimeMs: number } | null> }
+```
+
+Gravado ao fim da instalação (arquivo provisório + rename), na pasta do projeto. Projeto instalado antes da v1.6 (sem o arquivo): na primeira abertura, o programa grava o arquivo com o tamanho e a data atuais dos vídeos cujo tamanho confere com o manifesto; os outros ficam `null`. Abertura só em leitura não grava o arquivo (seção 1.8).
+
+### 1.7 Trava (v1.6)
+
+`projeto.trava`:
+
+```ts
+{ formato: 1, pid: number, maquina: string, criadaEm: string /* ISO */, renovadaEm: string /* ISO */ }
+```
+
+- Renovada a cada 30 s e ao voltar de suspensão (`powerMonitor`, evento `resume`).
+- Velha quando `renovadaEm` passou de 2 min, ou quando a máquina é esta e o `pid` não existe mais. Trava velha não impede a abertura.
+- Trava viva de outra máquina: abre só em leitura, motivo "O projeto está aberto em outra janela do Sistemica ou em outro computador." Trava viva de outro processo desta máquina cai antes na seção 1.8, c (`em-uso`), que decide primeiro.
+- Apagada ao fechar o projeto.
+
+### 1.8 Checagens ao abrir (v1.6)
+
+`projeto.abrir` passa por esta ordem; a primeira que decide encerra:
+
+- (a) manifesto (seção 1.1).
+- (b) pasta em nuvem (seção 1) → só leitura.
+- (c) trava (seção 1.7): trava desta máquina com pid vivo diferente do nosso → `{ erro: 'em-uso' }`, mensagem "O projeto ainda está sendo fechado por outra janela. Tente de novo em alguns segundos." O programa tem instância única, então esse pid é quase sempre o processo anterior morrendo; pid reutilizado deixa a mensagem por até 2 min (aceito). Trava viva de outra máquina → só leitura.
+- (d) banco que não abre: `SQLITE_BUSY` ou `database is locked` → `{ erro: 'em-uso' }`; `SQLITE_CANTOPEN`, `SQLITE_IOERR`, `EACCES`, `EPERM`, `EBUSY` → `{ erro: 'sem-acesso' }`, mensagem "Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo."; só `SQLITE_CORRUPT`, `SQLITE_NOTADB` e `quick_check` diferente de `ok` dão `banco-danificado`.
+- (e) `user_version` maior que 1 → `{ erro: 'versao-nova' }`.
+- (f) `PRAGMA quick_check` diferente de `ok` → `{ erro: 'banco-danificado', backups }`.
+- (g) cadeia de hash (seção 3.1: `n` contíguo, `hash_anterior` igual ao `hash` do anterior, `hash` recalculado igual) quebrada → só leitura, motivo "O registro de mudanças não confere.", com `backups`.
+- (h) SHA-256 de algum arquivo de `origem/` diferente do manifesto → só leitura.
+- (i) vídeos: tamanho diferente do manifesto → indisponível; tamanho igual e data diferente da de `instalacao.json` → disponível enquanto o SHA-256 é conferido em segundo plano (confere: atualiza a data em `instalacao.json`; não confere: desliga o vídeo e avisa).
+
+`banco-ausente` com backups na pasta também oferece a restauração guiada (`projeto.restaurarGuiado`, seção 4). Só leitura nunca grava nada na pasta: nem trava, nem `instalacao.json`, nem backup de abertura.
 
 ## 2. Banco v1 (`user_version = 1`)
 
@@ -230,6 +270,10 @@ CREATE TABLE qdpx_guid (tipo TEXT NOT NULL CHECK (tipo IN ('documento','codigo',
 
 `qdpx_guid` (só os do ATLAS.ti entram por evento), `esquema_agrupamento` em rascunho, `grupo_verificar` e `grupo_membro` (vêm da origem) não nascem de eventos. "Reconstruir" copia essas tabelas do banco atual.
 
+Exceção (v1.6, corrige a v1.5): `grupo_verificar.resposta_atual` vem de eventos (`verificar.responder`, seção 3.2). "Reconstruir" copia `grupo_verificar` com `resposta_atual = NULL` e compara a coluna depois de aplicar os eventos.
+
+**Lista de atores de origem** de um alvo (v1.6; para pular o `atores.mudar` de uma resposta quando o comentário foi mexido à mão, seção 1.3): o `antes` do primeiro evento `atores.mudar` daquele alvo (índice `evento_alvo`), ou a lista atual se não houver nenhum.
+
 ### 2.4 Preferências
 
 Arquivo `<userData>/preferencias.json`, gravado por arquivo provisório + rename.
@@ -244,10 +288,11 @@ type Preferencias = {
   ultimoProjeto: string | null;
   abertoEm: Record<idProjeto, string>;
   filtrosSalvos: Record<idProjeto, { nome: string; filtro: FiltroTabela }[]>;
+  pastaCopias: string | null;   // v1.6; padrão null
 }
 ```
 
-Validado por zod. Arquivo ilegível (JSON quebrado ou fora do esquema) vira o padrão, e o original é guardado como `preferencias.json.invalido`; se esse já existe, como `preferencias.json.invalido-<data e hora>`, sem apagar o anterior (v1.4). Erro de leitura do disco (arquivo em uso, sem permissão) não conta como ilegível: o programa tenta de novo e, se falhar, recusa a ação sem mexer no arquivo (v1.4). A pasta de cópias de segurança (seção 1) não está neste formato: entra com os backups, em versão futura deste contrato. `FiltroTabela` está em `src/compartilhado/tipos.ts` (seção 4).
+Validado por zod. Arquivo ilegível (JSON quebrado ou fora do esquema) vira o padrão, e o original é guardado como `preferencias.json.invalido`; se esse já existe, como `preferencias.json.invalido-<data e hora>`, sem apagar o anterior (v1.4). Erro de leitura do disco (arquivo em uso, sem permissão) não conta como ilegível: o programa tenta de novo e, se falhar, recusa a ação sem mexer no arquivo (v1.4). `pastaCopias` (v1.6) é a pasta de cópias de segurança (seções 1 e 3.5): escolhida só pelo diálogo do principal (`backup.escolherPasta`), nunca aceita por `preferencias.mudar`; arquivo sem o campo continua válido e vale `null`. Na primeira abertura de um projeto para escrita sem `pastaCopias`, a interface oferece escolher a pasta ("Escolher pasta" / "Agora não"; "Agora não" não pergunta de novo nesta sessão). `FiltroTabela` está em `src/compartilhado/tipos.ts` (seção 4).
 
 ## 3. Eventos, lotes e desfazer
 
@@ -257,6 +302,7 @@ Validado por zod. Arquivo ilegível (JSON quebrado ou fora do esquema) vira o pa
 - Cada evento é autossuficiente: `antes` e `depois` bastam para desfazer ou refazer.
 - **Classes** (B3): eventos de **dados** (mudam o estado da análise; são desfazíveis e compensados na restauração) e de **registro** (`projeto.criar`, `ponto.criar`, `ponto.restaurar`; nunca desfeitos nem compensados). A coluna da seção 3.2 diz a classe de cada tipo. A operação `codigo.reativar` da seção 4 gera um evento `codigo.adicionar` com o `aplicacaoId` existente.
 - **Hash** (B7): `hash = sha256(hash_anterior ‖ campos)`, em que `campos` é a concatenação, sem nova serialização, dos bytes guardados de: n, lote, autor do lote, criado_em do lote, desfaz_lote do lote, classe, tipo, versao, alvo, antes, depois, motivo; cada campo precedido pelo seu tamanho em bytes (decimal) e `:`; campo nulo (como `desfaz_lote` vazio) entra como `0:`, sem bytes. O primeiro evento usa `hash_anterior = '0' × 64`. Falha da cadeia ao abrir leva a somente leitura com restauração guiada.
+- (v1.6) Matar o processo no meio de um backup, de uma restauração de backup ou de uma restauração de ponto deixa o projeto abrível e igual ao de antes ou ao de depois.
 
 ### 3.2 Tipos
 
@@ -271,7 +317,7 @@ Validado por zod. Arquivo ilegível (JSON quebrado ou fora do esquema) vira o pa
 | `codigo.criar` | dados | `codigo:<id>` | `null` / `{ id, nome, supercategoria, ordem, definicao }` |
 | `categoria.renomear` | dados | `codigo:<id>` | nome anterior / novo |
 | `esquema.ativar` | dados | `projeto:esquema_ativo` | conteúdo completo do esquema anterior / novo |
-| `verificar.responder` | dados | `grupo:<id>` | resposta anterior / nova (`'sim'`, `'nao'`, `null`); vai no mesmo lote dos inversos da resposta anterior e das operações da nova (seção 1.3) |
+| `verificar.responder` | dados | `grupo:<id>` | resposta vigente / nova (`'sim'`, `'nao'`, `null`); um só por lote, junto com os inversos do lote da resposta vigente e as operações da nova (abaixo) |
 | `qdpx.guid` | dados | `qdpx:<tipo>:<chave>` | guid anterior / novo |
 | `importacao.aplicar` | dados | `arquivo:<sha256>` | `{}` / `{ arquivo, linhaDeBase: { idProjeto, ultimoEvento, hashUltimoEvento }, resumo }` |
 | `ponto.criar` | registro | `ponto:<id>` | `null` / `{ nome, evento, automatico }` |
@@ -286,7 +332,15 @@ Um lote de desfazer contém os eventos inversos (antes e depois trocados), em or
 - `atores.mudar`: apaga e regrava `ator_comentario` do alvo com a lista (frente `depois`, inverso `antes`).
 - `anotacao.criar` frente: insere com `anotacaoId`; inverso: `ativa = 0`. `anotacao.editar`: texto. `anotacao.remover` frente `ativa = 0`, inverso `ativa = 1`.
 - `codigo.criar` frente: insere; inverso `ativo = 0`. `categoria.renomear`: nome.
+- `verificar.responder` (v1.6): frente `grupo_verificar.resposta_atual = depois` (`'sim'`, `'nao'` ou `NULL`); inverso `= antes`.
 - Eventos de classe `registro` não mudam estado.
+
+**`verificar.responder`** (v1.6, corrige a 1.3). A resposta nova grava num só lote:
+- (a) os inversos dos eventos de dados do **lote da resposta vigente**: o lote mais recente sem `desfaz_lote` e sem `ponto.restaurar` cujo evento `verificar.responder` daquele grupo tem `depois` igual a `resposta_atual`; o evento `verificar.responder` desse lote não entra nos inversos. Se `resposta_atual` não vem de nenhum lote assim (por exemplo, voltou por restauração de ponto), (a) fica vazio;
+- (b) um só evento `verificar.responder`, com `antes` = resposta vigente e `depois` = nova;
+- (c) as operações da resposta nova (seção 1.3). O `sim` das ampliações é composto na hora: `estado.mudar` para `confiavel` dos membros com estado `nao_revisado` (os outros são pulados com aviso).
+
+Responder só é aceito para grupo com `respostas` cujo SHA-256 está em `RESPOSTAS_CONFERIDAS` (seção 1.3); senão recusa com `'Este grupo aguarda a conferência do pesquisador.'`.
 
 Ids novos, ao compor um lote:
 - aplicação: `max(id)` acima de 999.999 mais 1 (a primeira é 1.000.000);
@@ -303,12 +357,32 @@ Operação cujo alvo já está no estado final é pulada e volta em `avisos`. Se
 
 ### 3.4 Pontos de salvamento (B3)
 - Criar ponto grava `ponto_salvamento` (número do último evento) e o evento de registro `ponto.criar`.
-- Restaurar ponto: o programa primeiro cria sozinho o ponto "antes de restaurar <nome>" (automático); depois grava um lote com os inversos de **todos os eventos de dados** com n maior que o do ponto, em ordem inversa, inclusive os de lotes de desfazer, mais o evento de registro `ponto.restaurar`. Pontos e preferências não são afetados.
+- Restaurar ponto: o programa primeiro cria sozinho o ponto `antes de restaurar <nome>` (automático); depois grava um lote com os inversos de **todos os eventos de dados** com n maior que o do ponto, em ordem inversa, inclusive os de lotes de desfazer, mais o evento de registro `ponto.restaurar`. Pontos e preferências não são afetados.
+- (v1.6) Antes de restaurar ponto ou backup, a interface descarrega as edições pendentes (o mesmo mecanismo de `app.antesDeFechar`, seção 4).
+- (v1.6) O lote dos inversos tem `desfazivel = 0` (não entra na pilha), embora tenha eventos de dados (exceção à nota de `lote.desfazivel` da seção 2). Cada inverso passa pela conferência da seção 3.3; conflito recusa tudo, com a mensagem "Não foi possível restaurar: o registro não confere com o estado. Use Reconstruir."
 
 ### 3.5 Backups
-- Feitos com `VACUUM INTO ?` (ou a API de backup do motor) da conexão de escrita, seguidos de `PRAGMA integrity_check` na cópia aberta em leitura e de SHA-256; o nome leva data, número do último evento e motivo (`abertura`, `periodico`, `antes-importacao`, `antes-esquema`, `antes-restauracao`, `manual`). Depois de conferido, é espelhado na pasta visível de cópias de segurança.
-- Rotação: mantém os 20 mais recentes e um por dia dos últimos 30 dias; nunca apaga os `antes-restauracao`; só apaga depois que o novo passou na conferência; confere espaço livre (2× o tamanho do banco) antes.
-- Restaurar backup: backup `antes-restauracao` do banco atual (protegido), substitui o banco, anota em `diario/restauracoes.log`, zera a pilha de desfazer. Não exige modo administrador quando o banco está danificado (restauração guiada).
+- Arquivo (v1.6): `backups/<AAAAMMDD-HHMMSS>-e<n>-<motivo>.sqlite` (hora local; `n` = último evento), com `<mesmo nome>.json` ao lado:
+
+  ```ts
+  { formato: 1, id, criadoEm, evento: number, motivo, bytes, sha256, protegido: boolean }
+  ```
+
+  `id` = nome sem extensão, `^\d{8}-\d{6}-e\d+-[a-z-]+(-\d+)?$` (`-<k>` quando repete no mesmo segundo). `.json` cujo `id` difere do nome é ignorado. Motivos: `abertura`, `periodico`, `antes-importacao`, `antes-esquema`, `antes-restauracao`, `manual`, `danificado` (`MotivoBackup`, seção 4).
+- Cópia: sai da **conexão de escrita** com `VACUUM INTO ?` (seção 2; nenhum lote pode estar no meio, porque é a mesma thread); `PRAGMA integrity_check` e SHA-256 da cópia rodam numa thread à parte.
+- Quando: periódico a cada 30 min, só se houve lote desde o último backup; abertura logo depois de abrir para escrita; `manual` por `backup.criar`.
+- Espelho: depois de conferido, cópia do `.sqlite` e do `.json` para `<pastaCopias>/<idProjeto>/` (seção 2.4), com a mesma rotação. Falha no espelho não invalida o backup e vira aviso (`backup.aviso`).
+- Rotação, depois de cada backup conferido: mantém os 20 mais recentes, o mais recente de cada dia dos últimos 30 dias e todo protegido; só apaga nomes que casam com a regex do `id`; `antes-restauracao` e `danificado` são protegidos pelo nome (não só pelo `.json`). Nada é apagado antes de o novo passar na conferência. Espaço livre exigido antes do backup: 2× o tamanho do banco.
+- Ao abrir para escrita, o programa apaga `*.parcial` e `*.restaurando` que sobraram e recria o `.json` de um `.sqlite` órfão que passe na conferência.
+- Fechar o projeto, restaurar e sair esperam o backup em andamento terminar (`parar()` devolve promessa). Todo rename e remoção no Windows tem novas tentativas (5 vezes, 200 ms) em `EPERM`/`EBUSY`.
+- Restaurar backup (v1.6), com o projeto fechado e o backup em andamento terminado:
+  1. backup `antes-restauracao` (protegido) do banco atual; se o banco atual não abre, copia o arquivo como `<data>-e0-danificado.sqlite` (protegido), sem conferência; o `projeto.sqlite-journal` que existir vai junto com essa cópia (nunca fica ao lado do banco restaurado, senão o SQLite o aplicaria ao banco novo);
+  2. confere o SHA-256 do backup escolhido;
+  3. copia para `projeto.sqlite.restaurando`, `fsync`, renomeia por cima de `projeto.sqlite`;
+  4. acrescenta uma linha em `diario/restauracoes.log`: `<ISO>\t<autor>\t<id do backup>\t<id do antes-restauracao>`;
+  5. reabre pela sequência de checagens (seção 1.8);
+  6. zera a pilha de desfazer.
+- Restaurar backup exige modo administrador (`backup.restaurar`), exceto a restauração guiada de banco danificado, ausente ou com cadeia quebrada (`projeto.restaurarGuiado`, seção 4).
 
 ## 4. Catálogo IPC
 
@@ -333,17 +407,31 @@ type Operacao =
 ```
 O principal calcula `antes`. Operação cujo alvo já está no estado final é pulada e volta em `avisos`; se todas forem puladas, `lote: 0` (seção 3.2).
 
-Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`, `CodigoInfo`, `PilhaEstado`, `FiltroTabela`, `EventoResumo`) estão em `src/compartilhado/tipos.ts` (Tarefa 2 da Etapa 1); este contrato não os repete.
+Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`, `CodigoInfo`, `PilhaEstado`, `FiltroTabela`, `EventoResumo`) estão em `src/compartilhado/tipos.ts` (Tarefa 2 da Etapa 1); este contrato não os repete. `ResultadoLote` e `Recusa` também estão lá.
+
+Tipos compartilhados novos (v1.6; a Tarefa 2 da Etapa 2 os cria em `src/compartilhado/tipos.ts`; `RespostaAbrirProjeto` sai de `src/preload/api.d.ts` para lá):
+
+```ts
+type MotivoBackup = 'abertura' | 'periodico' | 'antes-importacao' | 'antes-esquema' | 'antes-restauracao' | 'manual' | 'danificado'
+type BackupInfo = { id: string; criadoEm: string; evento: number; motivo: MotivoBackup; bytes: number; protegido: boolean }
+type PontoInfo = { id: number; nome: string; evento: number; autor: string; criadoEm: string; automatico: boolean }
+type GrupoResumo = { id: string; titulo: string; explicacao: string; membros: number; temResposta: boolean; conferido: boolean; respostaAtual: 'sim' | 'nao' | null; operacoesNao: number }
+type RespostaAbrirProjeto =
+  | { somenteLeitura: boolean; motivo?: string; videoDisponivel: Record<'L' | 'E', boolean>; backups?: BackupInfo[] }
+  | { erro: 'banco-danificado' | 'banco-ausente'; backups: BackupInfo[] }
+  | { erro: 'em-uso' | 'sem-acesso' | 'versao-nova' }
+```
 
 | Canal | Entrada | Saída | Permissão |
 |---|---|---|---|
 | `app.versao` | — | `string` | comum |
 | `prova.banco` (Etapa 0 e `--fumaca`) | — | `{ motor, versaoSqlite, pragmas, ok }` | comum |
-| `preferencias.obter` / `preferencias.mudar` | — / `{ chave, valor }` | — | comum (o modo administrador liga por aqui, sem senha) |
+| `preferencias.obter` / `preferencias.mudar` | — / `{ chave, valor }` | — | comum (o modo administrador liga por aqui, sem senha); `preferencias.mudar` nunca aceita `pastaCopias` (v1.6) |
 | `projeto.abrirPacote` | — (diálogo) | `{ idProjeto } \| { erro: 'cancelado' \| 'invalido' \| 'falha'; detalhe? } \| { erro: 'ja-instalado'; detalhe; idProjeto }` (o `idProjeto` permite à interface oferecer abrir o projeto já instalado) — `detalhe` em português, sem texto de comentário; `falha` = erro de disco ou permissão, não pacote ruim (v1.4) | comum |
 | `projeto.embutido` | — ou `{ esperar: true }` | `{ estado: 'nenhum' } \| { estado: 'instalando' } \| { estado: 'pronto'; idProjeto } \| { estado: 'ja-instalado'; idProjeto } \| { estado: 'erro'; detalhe }` — sem entrada, o estado agora; com `esperar`, quando a instalação da partida terminar; `ja-instalado`: o projeto já estava instalado e o existente fica (a interface avisa uma vez); `detalhe` em português, sem texto de comentário (v1.5) | comum |
 | `projeto.listar` | — | `{ idProjeto, titulo, ultimaAbertura }[]` | comum |
-| `projeto.abrir` | `{ idProjeto }` | `{ somenteLeitura, motivo?, videoDisponivel } \| { erro: 'banco-danificado', backups }` | comum |
+| `projeto.abrir` | `{ idProjeto }` | `RespostaAbrirProjeto` (v1.6): `{ somenteLeitura, motivo?, videoDisponivel, backups?: BackupInfo[] } \| { erro: 'banco-danificado' \| 'banco-ausente'; backups: BackupInfo[] } \| { erro: 'em-uso' \| 'sem-acesso' \| 'versao-nova' }`; checagens na seção 1.8 | comum |
+| `projeto.restaurarGuiado` (v1.6) | `{ idProjeto, idBackup }` | `RespostaAbrirProjeto \| { erro: 'recusado'; detalhe: string }` | comum; só aceito quando a última abertura daquele projeto nesta sessão deu `banco-danificado`, `banco-ausente` ou cadeia quebrada; fecha antes o projeto aberto em leitura |
 | `projeto.mostrarPasta` | — | — | comum |
 | `projeto.exportarPacote` | `{ comVideos: boolean }` (diálogo) | `{ ok } \| { erro }` | comum |
 | `tabela.obter` | — | todas as linhas leves (4.335) com as colunas da Tabela mestre (`LinhaTabela[]`); filtro, contagens de valores e localizar na interface (B17) | comum |
@@ -354,12 +442,14 @@ Os tipos compartilhados citados abaixo e na seção 2.4 (`LinhaTabela`, `Ficha`,
 | `lote.aplicar` | `{ descricao, operacoes: Operacao[] }` | `{ lote, avisos, alvos: Alvo[], pilha: PilhaEstado }` | comum para posição, ironia, estado, origem, comentário rápido, anotações e atores; admin para `codigo.*` e `categoria.renomear` |
 | `desfazer` / `refazer` | — | `{ lote, avisos, resumo, alvos: Alvo[], pilha: PilhaEstado } \| { recusado, motivo, pilha: PilhaEstado }` (`avisos` sempre `[]`; v1.4) | comum, também para lotes de código (desfazer restaura o estado anterior; v1.4) |
 | `pilha.obter` | — | `PilhaEstado` | comum |
-| `ponto.criar` / `ponto.listar` / `ponto.restaurar` | `{ nome }` / — / `{ id }` | — | comum / comum / admin |
+| `ponto.criar` / `ponto.listar` / `ponto.restaurar` | `{ nome }` (1 a 120 caracteres depois de `trim`) / — / `{ id }` | `{ id } \| Recusa` / `PontoInfo[]` / `ResultadoLote \| Recusa` (v1.6; seção 3.4) | comum / comum / admin |
 | `historico.consultar` / `historico.exportar` | `{ alvo?: Alvo; pagina: number }` (50 por página, mais recentes primeiro) / — (diálogo) | `EventoResumo[]` / `{ ok }` | comum |
 | `reconstruir.conferir` / `reconstruir.substituir` | — / `{ idConferencia }` | `{ igual, diferencas: string[] }` (no máximo 50 diferenças) / — | comum / admin |
 | `app.antesDeFechar` (evento do principal) / `app.prontoParaFechar` | — / — | — | comum; descarga ao fechar: o principal manda `app.antesDeFechar`, espera `app.prontoParaFechar` por até 3 s e então fecha o projeto e a janela |
-| `backup.criar` / `backup.listar` / `backup.restaurar` / `backup.exportar` | — / — / `{ id }` / `{ id }` (diálogo) | — | comum / comum / admin (exceto restauração guiada) / comum |
-| `verificar.grupos` / `verificar.membros` / `verificar.responder` | — / `{ grupo }` / `{ grupo, resposta: 'sim' \| 'nao' \| null }` | — / — / `{ lote, avisos }` | comum (o principal lê as operações guardadas da resposta) |
+| `backup.criar` / `backup.listar` / `backup.restaurar` / `backup.exportar` / `backup.escolherPasta` | — / — / `{ id }` / `{ id }` (diálogo) / — (diálogo) | `{ ok: true; id } \| { erro: string }` (motivo `manual`) / `BackupInfo[]` / `RespostaAbrirProjeto \| Recusa` (a interface recarrega tudo) / `{ ok: true } \| { erro: string }` / `{ pasta: string } \| { erro: 'cancelado' }` (v1.6; seção 3.5). Ids de backup validados pela regex da seção 3.5 e resolvidos contra `listarBackups`, nunca concatenados em caminho | comum / comum / admin (a restauração guiada é `projeto.restaurarGuiado`) / comum / comum |
+| `backup.aviso` (evento do principal, v1.6) | — | `string`, uma vez por motivo e sessão, sem texto de comentário | — |
+| `verificar.grupos` / `verificar.membros` / `verificar.responder` | — / `{ grupo }` / `{ grupo, resposta: 'sim' \| 'nao' \| null }` | `GrupoResumo[]` / `Alvo[]` / `ResultadoLote \| Recusa` (v1.6) | comum (o principal lê as operações guardadas da resposta). `verificar.responder` grava um lote só, um passo de desfazer, com os inversos, o evento `verificar.responder` e as operações da resposta nova, inclusive os `estado.mudar` compostos pelo `sim` (seção 3.2); recusado para grupo não conferido (seção 1.3) |
+| `revisao.revisadosHoje` (v1.6) | — | `number`: comentários distintos cujo último `estado.mudar` de hoje, no fuso local, levou a um estado revisado (`confiavel`, `nao_confiavel` ou `analisado`) | comum |
 | `estatisticas.consultar` | `{ recorte }` | contagens | comum |
 | `esquema.listar` / `esquema.salvar` / `esquema.simular` / `esquema.ativar` | — / esquema / esquema / `{ id \| null }` | — | comum / comum / comum / admin |
 | `exportar.xlsx` / `exportar.csv` / `exportar.ods` / `exportar.qdpx` / `exportar.grafico` | `{ vista? }` ou `{ grafico, formato }` (diálogo) | `{ ok } \| { erro }` | comum |
@@ -375,3 +465,4 @@ Valem só fora do instalador e com `SISTEMICA_TESTE=1`:
 - `SISTEMICA_PACOTE` substitui o diálogo de `projeto.abrirPacote`;
 - (v1.4) no processo principal, para os testes de ponta a ponta lerem com `app.evaluate`: `__sistemicaChamadas` (chamadas por canal), `__sistemicaRemetenteValido` (a conferência de remetente, para provar que um subquadro é recusado), `__sistemicaCanceladas`, `__sistemicaFaixas` e `__sistemicaFluxos` (pedidos de mídia). Nenhum existe no instalador.
 - (v1.5) `SISTEMICA_PROJETO_EMBUTIDO` faz uma pasta valer como a `resources/projeto` do instalador "com projeto"; no instalador, a pasta é sempre `process.resourcesPath/projeto`.
+- (v1.6) `SISTEMICA_CONFERIDAS` substitui `RESPOSTAS_CONFERIDAS` (seção 1.3): `grupo=sha256,grupo=sha256`, ou `*` para todos os grupos do pacote. No instalador vale sempre `RESPOSTAS_CONFERIDAS`.
