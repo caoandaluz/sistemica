@@ -104,8 +104,11 @@ export function backupsRestauraveis(backups: BackupInfo[] | undefined): BackupIn
   return (backups ?? []).filter((b) => b.motivo !== 'danificado');
 }
 
-/** O que o Início precisa para oferecer a restauração guiada de um projeto (sem modo administrador). */
-export type Restauracao = { idProjeto: string; backups: BackupInfo[] };
+/**
+ * O que o Início precisa para oferecer a restauração guiada de um projeto (sem modo administrador). `semBanco`: o
+ * banco não existe (`banco-ausente`), então não há banco atual para guardar antes.
+ */
+export type Restauracao = { idProjeto: string; backups: BackupInfo[]; semBanco?: true };
 
 /**
  * Resultado de abrir (ou restaurar) um projeto pelo Início. `falha` traz a mensagem; com `restauracao`, o Início lista os
@@ -123,7 +126,11 @@ function falhaDeAbertura(idProjeto: string, r: Extract<RespostaAbrirProjeto, { e
     const backups = backupsRestauraveis(r.backups);
     if (backups.length > 0) {
       const o = r.erro === 'banco-ausente' ? 'O banco deste projeto não foi encontrado.' : 'O banco deste projeto está danificado.';
-      return { tipo: 'falha', mensagem: `${o} Escolha uma cópia de segurança para restaurar.`, restauracao: { idProjeto, backups } };
+      return {
+        tipo: 'falha',
+        mensagem: `${o} Escolha uma cópia de segurança para restaurar.`,
+        restauracao: { idProjeto, backups, ...(r.erro === 'banco-ausente' ? { semBanco: true as const } : {}) },
+      };
     }
   }
   return { tipo: 'falha', mensagem: MENSAGEM_ERRO_ABERTURA[r.erro] };

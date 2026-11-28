@@ -325,8 +325,21 @@ test('banco danificado: o Início oferece o backup e, depois de restaurar (sem m
     await expect(oferta).toContainText('Abertura do projeto');
     await expect(oferta).toContainText('Manual');
     await capturar(page, 'inicio-restaurar.png');
-    // o primeiro da lista é o mais recente (o manual, com o estado mudado)
-    await oferta.getByTestId('inicio-backup').first().getByRole('button', { name: 'Restaurar este' }).click();
+    // o primeiro da lista é o mais recente (o manual, com o estado mudado); "Restaurar este" pergunta antes, com o foco
+    // em "Cancelar": Cancelar não restaura nada
+    const restaurarEste = oferta.getByTestId('inicio-backup').first().getByRole('button', { name: 'Restaurar este' });
+    const dialogo = page.getByTestId('dialogo-confirmar');
+    await restaurarEste.click();
+    await expect(dialogo).toBeVisible();
+    await expect(dialogo).toContainText(/^Trocar o banco atual por esta cópia de .+\?/);
+    await expect(dialogo).toContainText('O banco atual é guardado como cópia protegida antes.');
+    await expect(dialogo.getByRole('button', { name: 'Cancelar' })).toBeFocused();
+    await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(dialogo).toHaveCount(0);
+    await expect(oferta).toBeVisible();
+    expect(await segunda.app.evaluate(() => (globalThis as { __sistemicaChamadas?: Record<string, number> }).__sistemicaChamadas?.['projeto.restaurarGuiado'] ?? 0)).toBe(0);
+    await restaurarEste.click();
+    await dialogo.getByRole('button', { name: 'Restaurar', exact: true }).click();
     await expect(page.getByTestId('grade')).toBeVisible();
     await expect(page.getByTestId('faixa-so-leitura')).toHaveCount(0);
     expect(await estadoDe(page, 'L', 'C0001')).toBe('analisar');

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ROTULO_MOTIVO_BACKUP } from '../../compartilhado/rotulos';
 import type { BackupInfo, EstadoEmbutido } from '../../compartilhado/tipos';
 import { api, type ProjetoInstalado } from '../api';
+import { DialogoConfirmar } from '../componentes/DialogoConfirmar';
 import { Info } from '../componentes/Info';
 import { Credito } from '../componentes/Credito';
 import { abrirProjetoDetalhado, carregarPreferencias, lojaApp, mudarPreferencia, restaurarGuiado, type ResultadoAbertura } from '../estado/app';
@@ -11,7 +12,7 @@ import { useLoja } from '../estado/loja';
 const AVISO_JA_INSTALADO =
   'O projeto da pesquisa que veio com o instalador já estava instalado neste computador. O projeto que já existia foi mantido, com as mudanças feitas nele.';
 
-type Oferta = { idProjeto: string; backups: BackupInfo[]; soLeitura?: () => Promise<void> };
+type Oferta = { idProjeto: string; backups: BackupInfo[]; semBanco?: true; soLeitura?: () => Promise<void> };
 
 /** O aviso do projeto embutido (erro ou já instalado) já apareceu nesta sessão, ou "Abrir pacote" deu certo depois. */
 let avisoDoEmbutidoEncerrado = false;
@@ -33,6 +34,8 @@ export function Inicio() {
   /** Restauração guiada (sem modo administrador): os backups que o Início oferece para o projeto que não abriu. */
   const [oferta, setOferta] = useState<Oferta | null>(null);
   const [restaurando, setRestaurando] = useState(false);
+  /** "Restaurar este" pergunta antes (o padrão é Cancelar). */
+  const [confirmando, setConfirmando] = useState<BackupInfo | null>(null);
   const a = api();
 
   // o projeto que estava aberto deixou de estar (restauração que falhou): a mensagem aparece aqui, uma vez
@@ -99,6 +102,7 @@ export function Inicio() {
   };
 
   const restaurar = async (b: BackupInfo) => {
+    setConfirmando(null);
     if (!oferta) return;
     setRestaurando(true);
     setErro(null);
@@ -213,7 +217,7 @@ export function Inicio() {
                   <span>{dataHora(b.criadoEm)}</span>
                   <span className="suave">{ROTULO_MOTIVO_BACKUP[b.motivo]}</span>
                   <span className="suave">{tamanho(b.bytes)}</span>
-                  <button type="button" className="botao" disabled={restaurando} onClick={() => void restaurar(b)}>
+                  <button type="button" className="botao" disabled={restaurando} onClick={() => setConfirmando(b)}>
                     Restaurar este
                   </button>
                 </li>
@@ -225,6 +229,16 @@ export function Inicio() {
               </button>
             )}
           </section>
+        )}
+        {oferta && confirmando && (
+          <DialogoConfirmar
+            titulo={oferta.semBanco ? `Restaurar o banco deste projeto pela cópia de ${dataHora(confirmando.criadoEm)}?` : `Trocar o banco atual por esta cópia de ${dataHora(confirmando.criadoEm)}?`}
+            confirmar="Restaurar"
+            aoConfirmar={() => void restaurar(confirmando)}
+            aoCancelar={() => setConfirmando(null)}
+          >
+            <p>{oferta.semBanco ? 'O banco deste projeto não foi encontrado: ele passa a ser esta cópia.' : 'O banco atual é guardado como cópia protegida antes.'}</p>
+          </DialogoConfirmar>
         )}
       </>
     );
