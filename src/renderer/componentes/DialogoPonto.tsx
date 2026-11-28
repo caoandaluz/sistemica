@@ -29,7 +29,7 @@ function Caixa() {
 
   return (
     <div className="sobre-fundo" onMouseDown={(e) => e.target === e.currentTarget && fecharDialogoPonto()}>
-      <div className="sobre-caixa cartao" role="dialog" aria-modal="true" aria-labelledby={idTitulo} ref={caixa} data-testid="dialogo-ponto">
+      <div className="sobre-caixa cartao" role="dialog" aria-modal="true" aria-labelledby={idTitulo} ref={caixa} data-testid="dialogo-ponto" data-sem-desfazer>
         <form onSubmit={(e) => void criar(e)}>
           <div className="linha">
             <h2 id={idTitulo}>Criar ponto de salvamento</h2>

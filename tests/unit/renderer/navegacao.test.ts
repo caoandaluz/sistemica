@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ir, lojaNavegacao, podeVoltar, reiniciarNavegacao, voltar } from '../../../src/renderer/estado/navegacao';
 import { criarLoja } from '../../../src/renderer/estado/loja';
-import { alvoEhCampoDeTexto } from '../../../src/renderer/estado/atalhos';
+import { alvoEhCampoDeTexto, alvoEmConfirmacao } from '../../../src/renderer/estado/atalhos';
 
 beforeEach(() => reiniciarNavegacao());
 
@@ -77,5 +77,13 @@ describe('atalhos', () => {
   it('não ignora o resto', () => {
     expect(alvoEhCampoDeTexto(el([]))).toBe(false);
     expect(alvoEhCampoDeTexto(null)).toBe(false);
+  });
+  it('dentro de uma confirmação (alertdialog) ou do diálogo de ponto, Ctrl+Z/Y não valem; numa janela modal comum, valem', () => {
+    expect(alvoEmConfirmacao(el(['[role="alertdialog"]']))).toBe(true);
+    expect(alvoEmConfirmacao(el(['[data-sem-desfazer]']))).toBe(true);
+    // a Revisão rápida é aria-modal e depende do Ctrl+Z
+    expect(alvoEmConfirmacao(el(['[aria-modal="true"]', '[role="dialog"]']))).toBe(false);
+    expect(alvoEmConfirmacao(el([]))).toBe(false);
+    expect(alvoEmConfirmacao(null)).toBe(false);
   });
 });

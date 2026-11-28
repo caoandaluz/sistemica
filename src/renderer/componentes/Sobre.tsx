@@ -48,7 +48,7 @@ export function Sobre({ aoFechar }: { aoFechar: () => void }) {
 
   return (
     <div className="sobre-fundo" onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}>
-      <div className="sobre-caixa cartao" role="dialog" aria-modal="true" aria-labelledby={idTitulo} ref={caixa}>
+      <div className="sobre-caixa cartao" role="dialog" aria-modal="true" aria-labelledby={idTitulo} ref={caixa} data-sem-desfazer>
         <h2 id={idTitulo}>Sobre o Sistemica</h2>
         <p>
           <strong>Sistemica</strong>

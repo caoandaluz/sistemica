@@ -92,6 +92,17 @@ test('ponto pela barra do topo: criar, mudar dois estados, restaurar (modo admin
     expect(await estadoDe(page, 'L', 'C0001')).toBe('confiavel');
     expect(await estadoDe(page, 'L', 'C0005.R01')).toBe('nao_confiavel');
 
+    // Ctrl+Z e Ctrl+Y não agem por trás do diálogo de criar ponto (o foco num botão dele, fora do campo de texto); na
+    // Ficha há dois botões "Criar ponto de salvamento" (barra do topo e faixa), e os dois abrem o mesmo diálogo
+    await page.getByRole('button', { name: 'Criar ponto de salvamento', exact: true }).first().click();
+    await dialogo.getByRole('button', { name: 'Cancelar' }).focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('ControlOrMeta+y');
+    await expect(dialogo).toBeVisible();
+    expect([await n(app, 'desfazer'), await n(app, 'refazer')]).toEqual([0, 0]);
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toHaveCount(0);
+
     // Histórico → Salvamentos; sem o modo administrador, Restaurar fica desligado, com o motivo
     await historico(page).click();
     await expect(page.getByTestId('salvamentos')).toBeVisible();
@@ -114,6 +125,13 @@ test('ponto pela barra do topo: criar, mudar dois estados, restaurar (modo admin
     await ponto.getByRole('button', { name: 'Restaurar' }).click();
     const confirmar = page.getByRole('alertdialog');
     await expect(confirmar).toContainText("As mudanças feitas depois deste ponto serão revertidas. Antes, o programa cria o ponto 'antes de restaurar Antes das mudanças'.");
+    // com a confirmação aberta (foco em Cancelar), Ctrl+Z e Ctrl+Y não desfazem nada por trás dela
+    await expect(confirmar.getByRole('button', { name: 'Cancelar' })).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.keyboard.press('ControlOrMeta+y');
+    await expect(confirmar).toBeVisible();
+    expect([await n(app, 'desfazer'), await n(app, 'refazer')]).toEqual([0, 0]);
+    expect(await estadoDe(page, 'L', 'C0005.R01')).toBe('nao_confiavel');
     await confirmar.getByRole('button', { name: 'Cancelar' }).click();
     await expect(confirmar).toHaveCount(0);
     expect(await estadoDe(page, 'L', 'C0001')).toBe('confiavel');

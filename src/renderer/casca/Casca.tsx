@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { desfazer, refazer } from '../estado/app';
-import { alvoEhCampoDeTexto } from '../estado/atalhos';
+import { alvoEhCampoDeTexto, alvoEmConfirmacao } from '../estado/atalhos';
 import { Voltar } from '../componentes/Voltar';
 import { useLoja } from '../estado/loja';
 import { lojaNavegacao } from '../estado/navegacao';
@@ -21,7 +21,8 @@ function useAtalhos() {
     const aoTeclar = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (e.repeat) return; // segurar a tecla não dispara várias chamadas
-      if (alvoEhCampoDeTexto(e.target instanceof Element ? e.target : null)) return;
+      const alvo = e.target instanceof Element ? e.target : null;
+      if (alvoEhCampoDeTexto(alvo) || alvoEmConfirmacao(alvo)) return;
       const tecla = e.key.toLowerCase();
       if (tecla === 'z' && !e.shiftKey) {
         e.preventDefault();
