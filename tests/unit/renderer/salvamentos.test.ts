@@ -170,6 +170,12 @@ describe('restauração guiada pelo Início', () => {
     a.projeto.abrir = async () => ({ erro: 'banco-danificado', backups: [{ ...BACKUP, motivo: 'danificado' }] });
     const sem = await abrirProjetoDetalhado('x');
     expect(sem).toEqual({ tipo: 'falha', mensagem: 'O banco deste projeto está danificado. Peça ajuda a quem enviou o pacote.' });
+    // banco ausente sem cópia restaurável: a mensagem própria, de reinstalar
+    a.projeto.abrir = async () => ({ erro: 'banco-ausente', backups: [] });
+    expect(await abrirProjetoDetalhado('x')).toEqual({
+      tipo: 'falha',
+      mensagem: 'O banco deste projeto não foi encontrado e não há cópia de segurança. Reinstale o projeto pelo pacote.',
+    });
   });
 
   it('manifesto inválido: mensagem de reinstalar, sem oferecer restauração (restaurar não conserta o manifesto)', async () => {

@@ -85,7 +85,7 @@ const MENSAGEM_ERRO_ABERTURA: Record<Extract<RespostaAbrirProjeto, { erro: strin
   'sem-acesso': 'Não foi possível acessar o banco do projeto agora (antivírus ou permissão). Tente de novo.',
   'versao-nova': 'Este projeto foi gravado por uma versão mais nova do Sistemica.',
   'banco-danificado': MENSAGEM_DANIFICADO_SEM_COPIA,
-  'banco-ausente': MENSAGEM_DANIFICADO_SEM_COPIA,
+  'banco-ausente': 'O banco deste projeto não foi encontrado e não há cópia de segurança. Reinstale o projeto pelo pacote.',
   'manifesto-invalido': 'O arquivo de descrição deste projeto (manifesto.json) está ausente ou foi alterado. Reinstale o projeto pelo pacote.',
 };
 
