@@ -576,33 +576,67 @@ describe('responderGrupo', () => {
     expect(loteDaRespostaVigente(c, 'r10-h4')).toBe(s1);
   }, 120_000);
 
-  test('restauração de ponto que mexeu na resposta: nada a inverter depois dela', () => {
+  test('restauração de ponto: o vigente volta a ser o do ponto, e a resposta seguinte inverte só os eventos dele', () => {
+    const fresco = (v: 'sim' | 'nao') => {
+      const { banco: f } = novoProjeto();
+      responderGrupo(f, 'r10-h4', v, contexto(), conferidos(f, 'r10-h4'));
+      return retrato(f);
+    };
+    const esperadoSim = fresco('sim');
+    const esperadoNao = fresco('nao');
+    /** O lote da resposta seguinte começa pelos inversos, em ordem inversa, dos eventos do lote `vigente` depois do verificar.responder. */
+    const inverteSo = (b: Banco, lote: number, vigente: number) => {
+      const doVigente = eventos(b, vigente);
+      const ops = doVigente.slice(doVigente.findIndex((e) => e.tipo === 'verificar.responder') + 1);
+      const novo = eventos(b, lote);
+      const i = novo.findIndex((e) => e.tipo === 'verificar.responder');
+      expect(novo.slice(0, i).map((e) => `${e.tipo} ${e.alvo} ${e.antes} -> ${e.depois}`)).toEqual(
+        ops.reverse().map((e) => `${e.tipo} ${e.alvo} ${e.depois} -> ${e.antes}`),
+      );
+    };
+
+    // o passo "atravessando Verificar" da Tarefa 4: não (A1) → ponto P → sim (A2) → não (A3) → restaurar P → sim
     const { pasta, banco: b } = novoProjeto();
     const conf = conferidos(b, 'r10-h4');
     const a1 = responderGrupo(b, 'r10-h4', 'nao', contexto(), conf).lote;
+    const depoisDeA1 = retrato(b);
     const ponto = criarPontoNaMao(b);
     responderGrupo(b, 'r10-h4', 'sim', contexto(), conf);
     responderGrupo(b, 'r10-h4', 'nao', contexto(), conf);
     restaurarNaMao(b, ponto);
     expect(resposta(b, 'r10-h4')).toBe('nao');
-    expect(conta(b, "SELECT count(*) n FROM aplicacao WHERE regra = 'R10-H4' AND ativa = 1")).toBe(0); // como depois do A1
-    expect(loteDaRespostaVigente(b, 'r10-h4')).toBeNull();
+    expect(retrato(b)).toEqual(depoisDeA1); // os códigos e atores como depois do A1
+    expect(loteDaRespostaVigente(b, 'r10-h4')).toBe(a1);
     const r = responderGrupo(b, 'r10-h4', 'sim', contexto(), conf);
-    expect(resumoEv(b, r.lote)[0]).toBe('verificar.responder grupo:r10-h4 "nao" -> "sim"'); // (a) vazio
-    expect(eventos(b, r.lote).slice(1).every((e) => e.tipo === 'estado.mudar')).toBe(true);
-    expect(conta(b, "SELECT count(*) n FROM aplicacao WHERE regra = 'R10-H4' AND ativa = 1")).toBe(0);
+    inverteSo(b, r.lote, a1);
+    expect(retrato(b)).toEqual(esperadoSim);
     expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
 
-    // restauração que não mexeu na resposta deste grupo: o lote vigente continua o mesmo
+    // ponto depois da última resposta: a restauração não muda o vigente
     const { banco: c } = novoProjeto();
     const confC = conferidos(c, 'r10-h4');
-    const n1 = responderGrupo(c, 'r10-h4', 'nao', contexto(), confC).lote;
+    responderGrupo(c, 'r10-h4', 'sim', contexto(), confC);
+    const c2 = responderGrupo(c, 'r10-h4', 'nao', contexto(), confC).lote;
     const pc = criarPontoNaMao(c);
     aplicarLote(c, { descricao: 'outro', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0001'), valor: 'analisar' }] }, contexto());
     restaurarNaMao(c, pc);
-    expect(loteDaRespostaVigente(c, 'r10-h4')).toBe(n1);
-    expect(a1).toBe(n1);
-  });
+    expect(loteDaRespostaVigente(c, 'r10-h4')).toBe(c2);
+    const rc = responderGrupo(c, 'r10-h4', 'sim', contexto(), confC);
+    inverteSo(c, rc.lote, c2);
+    expect(retrato(c)).toEqual(esperadoSim);
+
+    // ponto antes de qualquer resposta: depois de restaurar não há vigente, e (a) fica vazio
+    const { banco: d } = novoProjeto();
+    const confD = conferidos(d, 'r10-h4');
+    const pd = criarPontoNaMao(d);
+    responderGrupo(d, 'r10-h4', 'nao', contexto(), confD);
+    restaurarNaMao(d, pd);
+    expect(resposta(d, 'r10-h4')).toBeNull();
+    expect(loteDaRespostaVigente(d, 'r10-h4')).toBeNull();
+    const rd = responderGrupo(d, 'r10-h4', 'nao', contexto(), confD);
+    expect(eventos(d, rd.lote)[0]!.tipo).toBe('verificar.responder');
+    expect(retrato(d)).toEqual(esperadoNao);
+  }, 120_000);
 
   test('reconstruir continua igual depois de responder e trocar a resposta', () => {
     const { pasta, banco: b } = novoProjeto();

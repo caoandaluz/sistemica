@@ -70,12 +70,14 @@ export function membrosDoGrupo(banco: Banco, grupo: string): Alvo[] {
 
 /**
  * Lote da resposta vigente (contrato 3.2, item 8): o lote original de resposta que ainda está valendo, achado
- * reaplicando, na ordem de `n`, os lotes que mexem na resposta do grupo (os que têm um `verificar.responder` dele):
+ * reaplicando, na ordem de `n`, os lotes que têm um `verificar.responder` do grupo e os de restauração de ponto:
  * - lote original (sem `desfaz_lote`): passa a ser o vigente;
  * - lote que desfaz um lote que aplicou um original (o próprio original ou um refazer): o vigente volta a ser o que era
  *   antes daquele lote;
  * - lote que refaz (desfaz um desfazer): o vigente passa a ser o original a que a cadeia de desfazer e refazer leva;
- * - lote com `ponto.restaurar`: nenhum (a restauração fica fora da cadeia, e (a) fica vazio).
+ * - lote com `ponto.restaurar`: o vigente volta a ser o que era no ponto (a restauração inverte todos os eventos de
+ *   dados depois dele), ou seja, o desta mesma reaplicação feita só até o evento do ponto; sem resposta valendo no
+ *   ponto, nenhum.
  * Um vigente cujo `verificar.responder` não leva à `resposta_atual` (mudada por fora do registro) também dá `null`.
  */
 export function loteDaRespostaVigente(banco: Banco, grupo: string): number | null {
@@ -83,37 +85,43 @@ export function loteDaRespostaVigente(banco: Banco, grupo: string): number | nul
   if (!g) throw new ErroOperacao(MENSAGEM_SEM_GRUPO);
   const lotes = instrucao(
     banco,
-    `SELECT l.n, l.desfaz_lote, EXISTS (SELECT 1 FROM evento r WHERE r.lote = l.n AND r.tipo = 'ponto.restaurar') AS restaura
-     FROM lote l WHERE l.n IN (SELECT e.lote FROM evento e WHERE e.alvo = ? AND e.tipo = 'verificar.responder') ORDER BY l.n`,
-  ).all(alvoDoGrupo(grupo)) as { n: number; desfaz_lote: number | null; restaura: number }[];
+    `SELECT l.n, l.desfaz_lote, (SELECT max(u.n) FROM evento u WHERE u.lote = l.n) AS ultimo,
+       (SELECT r.depois FROM evento r WHERE r.lote = l.n AND r.tipo = 'ponto.restaurar') AS restaura,
+       (SELECT r.alvo FROM evento r WHERE r.lote = l.n AND r.tipo = 'ponto.restaurar') AS ponto
+     FROM lote l
+     WHERE l.n IN (SELECT e.lote FROM evento e WHERE (e.alvo = ? AND e.tipo = 'verificar.responder') OR e.tipo = 'ponto.restaurar')
+     ORDER BY l.n`,
+  ).all(alvoDoGrupo(grupo)) as { n: number; desfaz_lote: number | null; ultimo: number; restaura: string | null; ponto: string | null }[];
   let vigente: number | null = null;
   // efeito de cada lote na cadeia: qual original ele aplica (desfeito = false) ou desfaz (desfeito = true)
   const efeito = new Map<number, { original: number; desfeito: boolean }>();
   // vigente de antes de cada lote que aplicou um original (o original ou um refazer), para o desfazer dele
   const anterior = new Map<number, number | null>();
+  // vigente depois de cada lote já reaplicado, com o último evento dele: o vigente "no ponto" sai daqui
+  const depoisDe: { ultimo: number; vigente: number | null }[] = [];
   for (const l of lotes) {
-    if (l.restaura) {
-      vigente = null;
-      continue;
-    }
-    if (l.desfaz_lote === null) {
+    if (l.restaura !== null) {
+      const evento = eventoDoPonto(banco, l.restaura, l.ponto);
+      vigente = evento === null ? null : (depoisDe.findLast((d) => d.ultimo <= evento)?.vigente ?? null);
+    } else if (l.desfaz_lote === null) {
       efeito.set(l.n, { original: l.n, desfeito: false });
       anterior.set(l.n, vigente);
       vigente = l.n;
-      continue;
+    } else {
+      const alvo = efeito.get(l.desfaz_lote);
+      if (!alvo) {
+        vigente = null; // compensa um lote fora da cadeia (não acontece pela pilha): nada a inverter com segurança
+      } else {
+        const e = { original: alvo.original, desfeito: !alvo.desfeito };
+        efeito.set(l.n, e);
+        if (e.desfeito) vigente = anterior.get(l.desfaz_lote) ?? null;
+        else {
+          anterior.set(l.n, vigente);
+          vigente = e.original;
+        }
+      }
     }
-    const alvo = efeito.get(l.desfaz_lote);
-    if (!alvo) {
-      vigente = null; // compensa um lote fora da cadeia (não acontece pela pilha): nada a inverter com segurança
-      continue;
-    }
-    const e = { original: alvo.original, desfeito: !alvo.desfeito };
-    efeito.set(l.n, e);
-    if (e.desfeito) vigente = anterior.get(l.desfaz_lote) ?? null;
-    else {
-      anterior.set(l.n, vigente);
-      vigente = e.original;
-    }
+    depoisDe.push({ ultimo: l.ultimo, vigente });
   }
   if (vigente === null) return null;
   const leva = instrucao(banco, "SELECT 1 AS x FROM evento WHERE lote = ? AND alvo = ? AND tipo = 'verificar.responder' AND depois = ?").get(
@@ -122,6 +130,23 @@ export function loteDaRespostaVigente(banco: Banco, grupo: string): number | nul
     JSON.stringify(g.resposta_atual),
   );
   return leva ? vigente : null;
+}
+
+/**
+ * Evento do ponto restaurado: `depois.eventoDoPonto` do `ponto.restaurar` (contrato 3.2) ou, se faltar,
+ * `ponto_salvamento.evento` do ponto do alvo (`ponto:<id>`); `null` se nenhum dos dois se lê.
+ */
+function eventoDoPonto(banco: Banco, depois: string, alvo: string | null): number | null {
+  try {
+    const v = (JSON.parse(depois) as { eventoDoPonto?: unknown } | null)?.eventoDoPonto;
+    if (typeof v === 'number' && Number.isSafeInteger(v)) return v;
+  } catch {
+    /* ilegível: tenta o ponto */
+  }
+  const m = alvo ? /^ponto:(\d+)$/.exec(alvo) : null;
+  if (!m) return null;
+  const p = instrucao(banco, 'SELECT evento FROM ponto_salvamento WHERE id = ?').get(Number(m[1])) as { evento: number } | undefined;
+  return p?.evento ?? null;
 }
 
 /** Eventos de dados depois do `verificar.responder` do grupo no lote dado (as operações daquela resposta), na ordem. */
