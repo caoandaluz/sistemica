@@ -2,9 +2,12 @@
 // L C0023, L C0024 e E C0017; "não" tira o CUSTO-OBRA R10-H4 de L C0024 e os atores R10-H4 dos outros três) e
 // `r13-h3` (L C0024; "não" tira o DEMORA-OBRA R13-H3). A lista de grupos conferidos é passada em cada teste.
 import { createHash } from 'node:crypto';
-import { afterAll, describe, expect, test } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { Banco } from '../../../src/main/db/abrir';
-import { aplicarEvento, type EventoGravado } from '../../../src/main/db/aplicar';
+import { aplicarEvento, conferirAlvo, type EventoGravado } from '../../../src/main/db/aplicar';
 import { lerGanchoConferidas, RESPOSTAS_CONFERIDAS, respostasConferidas, sha256Respostas } from '../../../src/main/db/conferidas';
 import { revisadosHoje } from '../../../src/main/db/consultas';
 import { gravarLote } from '../../../src/main/db/eventos';
@@ -14,7 +17,28 @@ import { conferirReconstrucao } from '../../../src/main/db/reconstruir';
 import { loteDaRespostaVigente, membrosDoGrupo, responderGrupo, resumoGrupos } from '../../../src/main/db/verificar';
 import { cadeiaQuebrada, conta, contexto, limparProjetos, novoProjeto, um } from './projeto-teste';
 
-afterAll(limparProjetos);
+// Pasta temporária própria deste arquivo (projetos e reconstruções): o teste da Etapa 1 que confere que a reconstrução
+// não deixa pasta em tmpdir() olha a pasta da rodada, que os arquivos de teste dividem em paralelo, e veria as
+// reconstruções daqui no meio da conta.
+const VARIAVEIS = ['TMP', 'TEMP', 'TMPDIR'] as const;
+const ambienteAntes = new Map<string, string | undefined>();
+let propria = '';
+beforeAll(() => {
+  propria = mkdtempSync(join(tmpdir(), 'sis-verificar-'));
+  for (const v of VARIAVEIS) {
+    ambienteAntes.set(v, process.env[v]);
+    process.env[v] = propria;
+  }
+});
+afterAll(() => {
+  limparProjetos();
+  for (const v of VARIAVEIS) {
+    const antes = ambienteAntes.get(v);
+    if (antes === undefined) delete process.env[v];
+    else process.env[v] = antes;
+  }
+  if (propria) rmSync(propria, { recursive: true, force: true });
+});
 
 const L = (id: string) => ({ video: 'L' as const, id });
 const E = (id: string) => ({ video: 'E' as const, id });
@@ -57,6 +81,42 @@ function retrato(b: Banco): Retrato {
 
 const AVISO_REVISADO = (rotulo: string) => `${rotulo}: já tinha sido revisado; o estado ficou como estava`;
 const AVISO_MUDOU = (rotulo: string) => `${rotulo}: mudou depois da preparação; não foi alterado`;
+
+/** Troca as respostas guardadas de um grupo (o teste faz o papel de outro pacote; conferidos() lê o JSON novo). */
+const guardar = (b: Banco, g: string, respostas: unknown) =>
+  b.prepare('UPDATE grupo_verificar SET respostas = ? WHERE id = ?').run(JSON.stringify(respostas), g);
+
+/** Ponto de salvamento como a Tarefa 4 o grava: o número do último evento e o evento de registro `ponto.criar`. */
+function criarPontoNaMao(b: Banco): number {
+  const evento = um<{ n: number }>(b, 'SELECT max(n) AS n FROM evento').n;
+  gravarLote(b, { autor: 't', criadoEm: '2026-11-28T10:00:00.000Z', descricao: 'Ponto P', desfazivel: false, desfazLote: null }, [
+    { classe: 'registro', tipo: 'ponto.criar', alvo: 'ponto:1', antes: 'null', depois: JSON.stringify({ nome: 'P', evento, automatico: false }) },
+  ]);
+  return evento;
+}
+
+/**
+ * Restauração de ponto como o contrato 3.4 a descreve (a Tarefa 4 ainda não existe): um lote `desfazivel = 0` com os
+ * inversos de todos os eventos de dados depois do ponto, em ordem inversa, conferidos como na seção 3.3, e o evento de
+ * registro `ponto.restaurar`.
+ */
+function restaurarNaMao(b: Banco, eventoDoPonto: number): number {
+  return b.transacao(() => {
+    const dados = b.prepare("SELECT n, tipo, classe, alvo, antes, depois FROM evento WHERE n > ? AND classe = 'dados' ORDER BY n DESC").all(eventoDoPonto) as EventoGravado[];
+    const ultimo = um<{ n: number }>(b, 'SELECT max(n) AS n FROM evento').n;
+    const inversos = dados.map((e) => ({ classe: 'dados' as const, tipo: e.tipo, alvo: e.alvo, antes: e.depois, depois: e.antes }));
+    const g = gravarLote(b, { autor: 't', criadoEm: '2026-11-28T10:00:01.000Z', descricao: 'Restaurar P', desfazivel: false, desfazLote: null }, [
+      ...inversos,
+      { classe: 'registro', tipo: 'ponto.restaurar', alvo: 'ponto:1', antes: JSON.stringify({ eventoAtual: ultimo }), depois: JSON.stringify({ eventoDoPonto }) },
+    ]);
+    inversos.forEach((inv, i) => {
+      const ev: EventoGravado = { n: g.primeiroEvento + i, ...inv };
+      if (!conferirAlvo(b, ev, 'antes')) throw new Error(`conflito em ${ev.alvo}`);
+      aplicarEvento(b, ev, 'frente');
+    });
+    return g.lote;
+  });
+}
 
 describe('respostas guardadas do projeto fictício', () => {
   test('r10-h4 e r13-h3 têm as respostas conhecidas; os outros grupos não têm', () => {
@@ -112,6 +172,18 @@ describe('comporLote', () => {
     expect(r).toEqual({ lote: 2, avisos: [], alvos: [L('C0001')] });
     expect(estado(b, L('C0001'))).toBe('analisar');
     expect(um(b, 'SELECT desfazivel, descricao FROM lote WHERE n = 2')).toEqual({ desfazivel: 1, descricao: 'só antes' });
+  });
+
+  test('pularForaDaOrigem: estado.mudar guardado segue a regra comum; só os compostos pelo "sim" exigem nao_revisado', () => {
+    const { banco: b } = novoProjeto();
+    aplicarLote(b, { descricao: 'analisar', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0001'), valor: 'analisar' }] }, contexto());
+    const guardada = { tipo: 'estado.mudar' as const, alvo: L('C0001'), valor: 'nao_confiavel' as const };
+    expect(comporLote(b, { descricao: 'x', operacoes: [guardada] }, contexto(false), { admin: 'dispensar', pularForaDaOrigem: true }).avisos).toEqual([]);
+    expect(estado(b, L('C0001'))).toBe('nao_confiavel');
+    const doSim = { tipo: 'estado.mudar' as const, alvo: L('C0001'), valor: 'confiavel' as const };
+    const r = comporLote(b, { descricao: 'x', operacoes: [doSim] }, contexto(false), { admin: 'dispensar', pularForaDaOrigem: true, soNaoRevisados: new Set([doSim]) });
+    expect(r).toEqual({ lote: 0, avisos: [AVISO_REVISADO('Laje C0001')], alvos: [] });
+    expect(estado(b, L('C0001'))).toBe('nao_confiavel');
   });
 
   test('admin "exigir" recusa código sem modo administrador; "dispensar" aceita', () => {
@@ -239,6 +311,38 @@ describe('responderGrupo', () => {
     expect(r2).toEqual({ lote: 3, avisos: [AVISO_MUDOU('Laje C0024')], alvos: [] });
     expect(resumoEv(b2, 3)).toEqual(['verificar.responder grupo:r13-h3 null -> "nao"']);
     expect(resposta(b2, 'r13-h3')).toBe('nao');
+  });
+
+  test('aplicação guardada que não existe ou é de outro comentário: pulada com aviso, as outras aplicadas', () => {
+    const { banco: b } = novoProjeto();
+    const r13 = idAplicacao(b, 'R13-H3');
+    const deOutro = um<{ id: number }>(b, "SELECT id FROM aplicacao WHERE video = 'L' AND comentario = 'C0001' AND ativa = 1 ORDER BY id LIMIT 1").id;
+    guardar(b, 'r13-h3', {
+      sim: [],
+      nao: [
+        { tipo: 'codigo.remover', alvo: L('C0024'), aplicacaoId: 999_999 },
+        { tipo: 'codigo.remover', alvo: L('C0024'), aplicacaoId: deOutro },
+        { tipo: 'codigo.remover', alvo: L('C0024'), aplicacaoId: r13 },
+      ],
+    });
+    const r = responderGrupo(b, 'r13-h3', 'nao', contexto(false), conferidos(b, 'r13-h3'));
+    expect(r.avisos).toEqual([AVISO_MUDOU('Laje C0024'), AVISO_MUDOU('Laje C0024')]);
+    expect(ativas(b, L('C0024'))).toEqual(['CUSTO-OBRA']);
+    expect(um(b, 'SELECT ativa FROM aplicacao WHERE id = ?', deOutro)).toEqual({ ativa: 1 });
+    expect(resumoEv(b, r.lote).map((e) => e.split(' ').slice(0, 2).join(' '))).toEqual(['verificar.responder grupo:r13-h3', 'codigo.remover L:C0024']);
+  });
+
+  test('estado.mudar guardado numa resposta segue a regra comum, mesmo fora de nao_revisado', () => {
+    const { banco: b } = novoProjeto();
+    aplicarLote(b, { descricao: 'analisar', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0024'), valor: 'analisar' }] }, contexto());
+    guardar(b, 'r13-h3', { sim: [], nao: [{ tipo: 'estado.mudar', alvo: L('C0024'), valor: 'nao_confiavel' }] });
+    const r = responderGrupo(b, 'r13-h3', 'nao', contexto(false), conferidos(b, 'r13-h3'));
+    expect(r.avisos).toEqual([]);
+    expect(estado(b, L('C0024'))).toBe('nao_confiavel');
+    // o "sim" composto na hora continua pulando quem não está nao_revisado
+    const s = responderGrupo(b, 'r13-h3', 'sim', contexto(false), conferidos(b, 'r13-h3'));
+    expect(s.avisos).toEqual([AVISO_REVISADO('Laje C0024')]);
+    expect(estado(b, L('C0024'))).toBe('analisar'); // o inverso do "não" devolveu o estado de antes
   });
 
   test('atores mexidos à mão: atores.mudar pulado', () => {
@@ -419,6 +523,86 @@ describe('responderGrupo', () => {
     expect(estado(b, E('C0017'))).toBe('analisar');
     expect(cadeiaQuebrada(b)).toBeNull();
   }, 120_000);
+
+  test('lote desfeito não é o vigente: sim → nao → mão → sim → desfazer ×3 → nao fica igual a um "não" só', () => {
+    const { banco: ref } = novoProjeto();
+    responderGrupo(ref, 'r10-h4', 'nao', contexto(), conferidos(ref, 'r10-h4'));
+    const esperado = retrato(ref);
+
+    const { pasta, banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    const p = new Pilha();
+    const ctx = contexto();
+    const registrar = (lote: number) => {
+      p.registrar(lote, um<{ d: string }>(b, 'SELECT descricao AS d FROM lote WHERE n = ?', lote).d);
+      return lote;
+    };
+    const a1 = registrar(responderGrupo(b, 'r10-h4', 'sim', ctx, conf).lote);
+    const a2 = registrar(responderGrupo(b, 'r10-h4', 'nao', ctx, conf).lote);
+    registrar(aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0018'), valor: 'analisar' }] }, ctx).lote);
+    const a3 = responderGrupo(b, 'r10-h4', 'sim', ctx, conf);
+    registrar(a3.lote);
+    expect(a3.avisos).toEqual([AVISO_REVISADO('Laje C0018')]); // A3 não marcou L C0018
+    expect(loteDaRespostaVigente(b, 'r10-h4')).toBe(a3.lote);
+    const vigentes: (number | null)[] = [];
+    for (let i = 0; i < 3; i++) {
+      const d = p.desfazer(b, ctx);
+      if ('recusado' in d) throw new Error(d.motivo);
+      vigentes.push(loteDaRespostaVigente(b, 'r10-h4'));
+    }
+    expect(vigentes).toEqual([a2, a2, a1]); // desfazer A3 volta a A2; desfazer a mudança à mão não mexe; desfazer A2 volta a A1
+    expect(resposta(b, 'r10-h4')).toBe('sim');
+    const r = responderGrupo(b, 'r10-h4', 'nao', ctx, conf);
+    expect(eventos(b, r.lote).map((e) => e.tipo).indexOf('verificar.responder')).toBe(4); // os 4 estado.mudar do A1
+    expect(retrato(b)).toEqual(esperado);
+    expect(estado(b, L('C0018'))).toBe('nao_revisado');
+    expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
+
+    // refazer depois de desfazer: o vigente volta a ser o lote original refeito
+    const { banco: c } = novoProjeto();
+    const confC = conferidos(c, 'r10-h4');
+    const pc = new Pilha();
+    const n1 = responderGrupo(c, 'r10-h4', 'nao', ctx, confC).lote;
+    pc.registrar(n1, 'nao');
+    const s1 = responderGrupo(c, 'r10-h4', 'sim', ctx, confC).lote;
+    pc.registrar(s1, 'sim');
+    for (const passo of ['desfazer', 'desfazer', 'refazer'] as const) {
+      const d = passo === 'desfazer' ? pc.desfazer(c, ctx) : pc.refazer(c, ctx);
+      if ('recusado' in d) throw new Error(d.motivo);
+    }
+    expect(loteDaRespostaVigente(c, 'r10-h4')).toBe(n1);
+    const d = pc.refazer(c, ctx);
+    if ('recusado' in d) throw new Error(d.motivo);
+    expect(loteDaRespostaVigente(c, 'r10-h4')).toBe(s1);
+  }, 120_000);
+
+  test('restauração de ponto que mexeu na resposta: nada a inverter depois dela', () => {
+    const { pasta, banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    const a1 = responderGrupo(b, 'r10-h4', 'nao', contexto(), conf).lote;
+    const ponto = criarPontoNaMao(b);
+    responderGrupo(b, 'r10-h4', 'sim', contexto(), conf);
+    responderGrupo(b, 'r10-h4', 'nao', contexto(), conf);
+    restaurarNaMao(b, ponto);
+    expect(resposta(b, 'r10-h4')).toBe('nao');
+    expect(conta(b, "SELECT count(*) n FROM aplicacao WHERE regra = 'R10-H4' AND ativa = 1")).toBe(0); // como depois do A1
+    expect(loteDaRespostaVigente(b, 'r10-h4')).toBeNull();
+    const r = responderGrupo(b, 'r10-h4', 'sim', contexto(), conf);
+    expect(resumoEv(b, r.lote)[0]).toBe('verificar.responder grupo:r10-h4 "nao" -> "sim"'); // (a) vazio
+    expect(eventos(b, r.lote).slice(1).every((e) => e.tipo === 'estado.mudar')).toBe(true);
+    expect(conta(b, "SELECT count(*) n FROM aplicacao WHERE regra = 'R10-H4' AND ativa = 1")).toBe(0);
+    expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
+
+    // restauração que não mexeu na resposta deste grupo: o lote vigente continua o mesmo
+    const { banco: c } = novoProjeto();
+    const confC = conferidos(c, 'r10-h4');
+    const n1 = responderGrupo(c, 'r10-h4', 'nao', contexto(), confC).lote;
+    const pc = criarPontoNaMao(c);
+    aplicarLote(c, { descricao: 'outro', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0001'), valor: 'analisar' }] }, contexto());
+    restaurarNaMao(c, pc);
+    expect(loteDaRespostaVigente(c, 'r10-h4')).toBe(n1);
+    expect(a1).toBe(n1);
+  });
 
   test('reconstruir continua igual depois de responder e trocar a resposta', () => {
     const { pasta, banco: b } = novoProjeto();

@@ -1,9 +1,9 @@
 // Verificar com os dados reais, numa cópia da origem (nunca na pasta da pesquisa). Pulado sem SISTEMICA_DADOS_REAIS.
 // Só confere e imprime números; nenhum texto de comentário.
-import { copyFileSync, cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { abrirBanco, type Banco } from '../../src/main/db/abrir';
 import { sha256Respostas } from '../../src/main/db/conferidas';
 import { criarBancoDaOrigem } from '../../src/main/db/criar';
@@ -26,7 +26,23 @@ describe.skipIf(!pronto)('Verificar no banco real', () => {
   const raiz = pronto ? mkdtempSync(join(tmpdir(), 'sis-paridade-verificar-')) : '';
   const pasta = join(raiz, 'projeto');
   let b: Banco;
+  // as reconstruções daqui vão para uma pasta temporária própria (o teste da Etapa 1 que confere que a reconstrução
+  // não deixa pasta em tmpdir() olha a pasta da rodada, dividida pelos arquivos que rodam em paralelo)
+  const ambienteAntes = new Map<string, string | undefined>();
+  beforeAll(() => {
+    if (!raiz) return;
+    const propria = join(raiz, 'tmp');
+    mkdirSync(propria);
+    for (const v of ['TMP', 'TEMP', 'TMPDIR']) {
+      ambienteAntes.set(v, process.env[v]);
+      process.env[v] = propria;
+    }
+  });
   afterAll(() => {
+    for (const [v, antes] of ambienteAntes) {
+      if (antes === undefined) delete process.env[v];
+      else process.env[v] = antes;
+    }
     b?.fechar();
     if (raiz) rmSync(raiz, { recursive: true, force: true });
   });

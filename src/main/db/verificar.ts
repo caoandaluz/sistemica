@@ -69,19 +69,59 @@ export function membrosDoGrupo(banco: Banco, grupo: string): Alvo[] {
 }
 
 /**
- * Lote da resposta vigente (contrato 3.2, item 8): o mais recente sem `desfaz_lote` e sem `ponto.restaurar` cujo
- * `verificar.responder` daquele grupo tem `depois` igual a `resposta_atual`; `null` se não há nenhum.
+ * Lote da resposta vigente (contrato 3.2, item 8): o lote original de resposta que ainda está valendo, achado
+ * reaplicando, na ordem de `n`, os lotes que mexem na resposta do grupo (os que têm um `verificar.responder` dele):
+ * - lote original (sem `desfaz_lote`): passa a ser o vigente;
+ * - lote que desfaz um lote que aplicou um original (o próprio original ou um refazer): o vigente volta a ser o que era
+ *   antes daquele lote;
+ * - lote que refaz (desfaz um desfazer): o vigente passa a ser o original a que a cadeia de desfazer e refazer leva;
+ * - lote com `ponto.restaurar`: nenhum (a restauração fica fora da cadeia, e (a) fica vazio).
+ * Um vigente cujo `verificar.responder` não leva à `resposta_atual` (mudada por fora do registro) também dá `null`.
  */
 export function loteDaRespostaVigente(banco: Banco, grupo: string): number | null {
   const g = lerGrupo(banco, grupo);
   if (!g) throw new ErroOperacao(MENSAGEM_SEM_GRUPO);
-  const l = instrucao(
+  const lotes = instrucao(
     banco,
-    `SELECT max(e.lote) AS n FROM evento e JOIN lote l ON l.n = e.lote
-     WHERE e.alvo = ? AND e.tipo = 'verificar.responder' AND e.depois = ? AND l.desfaz_lote IS NULL
-       AND NOT EXISTS (SELECT 1 FROM evento r WHERE r.lote = l.n AND r.tipo = 'ponto.restaurar')`,
-  ).get(alvoDoGrupo(grupo), JSON.stringify(g.resposta_atual)) as { n: number | null };
-  return l.n;
+    `SELECT l.n, l.desfaz_lote, EXISTS (SELECT 1 FROM evento r WHERE r.lote = l.n AND r.tipo = 'ponto.restaurar') AS restaura
+     FROM lote l WHERE l.n IN (SELECT e.lote FROM evento e WHERE e.alvo = ? AND e.tipo = 'verificar.responder') ORDER BY l.n`,
+  ).all(alvoDoGrupo(grupo)) as { n: number; desfaz_lote: number | null; restaura: number }[];
+  let vigente: number | null = null;
+  // efeito de cada lote na cadeia: qual original ele aplica (desfeito = false) ou desfaz (desfeito = true)
+  const efeito = new Map<number, { original: number; desfeito: boolean }>();
+  // vigente de antes de cada lote que aplicou um original (o original ou um refazer), para o desfazer dele
+  const anterior = new Map<number, number | null>();
+  for (const l of lotes) {
+    if (l.restaura) {
+      vigente = null;
+      continue;
+    }
+    if (l.desfaz_lote === null) {
+      efeito.set(l.n, { original: l.n, desfeito: false });
+      anterior.set(l.n, vigente);
+      vigente = l.n;
+      continue;
+    }
+    const alvo = efeito.get(l.desfaz_lote);
+    if (!alvo) {
+      vigente = null; // compensa um lote fora da cadeia (não acontece pela pilha): nada a inverter com segurança
+      continue;
+    }
+    const e = { original: alvo.original, desfeito: !alvo.desfeito };
+    efeito.set(l.n, e);
+    if (e.desfeito) vigente = anterior.get(l.desfaz_lote) ?? null;
+    else {
+      anterior.set(l.n, vigente);
+      vigente = e.original;
+    }
+  }
+  if (vigente === null) return null;
+  const leva = instrucao(banco, "SELECT 1 AS x FROM evento WHERE lote = ? AND alvo = ? AND tipo = 'verificar.responder' AND depois = ?").get(
+    vigente,
+    alvoDoGrupo(grupo),
+    JSON.stringify(g.resposta_atual),
+  );
+  return leva ? vigente : null;
 }
 
 /** Eventos de dados depois do `verificar.responder` do grupo no lote dado (as operações daquela resposta), na ordem. */
@@ -121,17 +161,15 @@ export function responderGrupo(
       alvos: [],
     };
   const guardadas = lerRespostas(grupo, g.respostas);
-  // o "sim" das ampliações é composto na hora: Confiável para os membros (só os nao_revisado, pelo pularForaDaOrigem)
-  const operacoes: Operacao[] =
-    resposta === null
-      ? []
-      : resposta === 'nao'
-        ? guardadas.nao
-        : [...guardadas.sim, ...membrosDoGrupo(banco, grupo).map((alvo): Operacao => ({ tipo: 'estado.mudar', alvo, valor: 'confiavel' }))];
+  // o "sim" das ampliações é composto na hora: Confiável para os membros, só os nao_revisado (`soNaoRevisados`); as
+  // operações guardadas seguem a regra comum
+  const doSim: Operacao[] = resposta === 'sim' ? membrosDoGrupo(banco, grupo).map((alvo): Operacao => ({ tipo: 'estado.mudar', alvo, valor: 'confiavel' })) : [];
+  const operacoes: Operacao[] = resposta === null ? [] : resposta === 'nao' ? guardadas.nao : [...guardadas.sim, ...doSim];
 
   return comporLote(banco, { descricao: descricaoDaResposta(g.titulo, resposta), operacoes }, ctx, {
     admin: 'dispensar',
     pularForaDaOrigem: true,
+    soNaoRevisados: new Set(doSim),
     antes: (emitir) => {
       // (a) inversos das operações da resposta vigente, em ordem inversa, cada alvo conferido antes (contrato 3.3)
       const lote = loteDaRespostaVigente(banco, grupo);

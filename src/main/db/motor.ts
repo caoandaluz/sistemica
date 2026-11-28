@@ -90,10 +90,15 @@ export type OpcoesComposicao = {
    */
   antes?: (emitir: Emissor) => void;
   /**
-   * Respostas de Verificar (contrato 1.3): `codigo.remover` só se a aplicação está ativa, `atores.mudar` só se a lista
-   * atual é a de origem (2.3) e `estado.mudar` só se o estado é `nao_revisado`; senão a operação é pulada com aviso.
+   * Respostas de Verificar (contrato 1.3): `codigo.remover` só se a aplicação existe, é daquele comentário e está
+   * ativa, e `atores.mudar` só se a lista atual é a de origem (2.3); senão a operação é pulada com aviso.
    */
   pularForaDaOrigem?: boolean;
+  /**
+   * `estado.mudar` compostos na hora pelo "sim" (pela identidade do objeto): só se aplicam a comentário em
+   * `nao_revisado`; os outros são pulados com aviso. As demais operações seguem a regra comum.
+   */
+  soNaoRevisados?: ReadonlySet<Operacao>;
 };
 
 const rotuloVideo = (a: Alvo) => `${ROTULO_VIDEO[a.video]} ${a.id}`;
@@ -196,12 +201,16 @@ export function comporLote(banco: Banco, entrada: { descricao: string; operacoes
         case 'codigo.remover':
         case 'codigo.reativar': {
           exigirComentario(op.alvo);
-          const l = aplicacaoDoAlvo(op.alvo, op.aplicacaoId);
           const remover = op.tipo === 'codigo.remover';
-          if (pular && remover && l.ativa !== 1) {
-            avisos.push(avisoForaDaOrigem(op.alvo));
-            break;
+          if (pular && remover) {
+            // aplicação que não existe, é de outro comentário ou já saiu: o comentário não está como na origem
+            const a = lerAplicacao(banco, op.aplicacaoId);
+            if (!a || a.video !== op.alvo.video || a.comentario !== op.alvo.id || a.ativa !== 1) {
+              avisos.push(avisoForaDaOrigem(op.alvo));
+              break;
+            }
           }
+          const l = aplicacaoDoAlvo(op.alvo, op.aplicacaoId);
           if ((l.ativa === 1) !== remover) {
             avisos.push(`${rotulo(op.alvo)}: a aplicação ${op.aplicacaoId} já estava ${remover ? 'removida' : 'ativa'}`);
             break;
@@ -221,7 +230,7 @@ export function comporLote(banco: Banco, entrada: { descricao: string; operacoes
         case 'comentario_rapido.mudar': {
           exigirComentario(op.alvo);
           const atual = lerColuna(banco, op.tipo, op.alvo.video, op.alvo.id)!;
-          if (pular && op.tipo === 'estado.mudar' && atual !== 'nao_revisado') {
+          if (opcoes.soNaoRevisados?.has(op) && atual !== 'nao_revisado') {
             avisos.push(avisoJaRevisado(op.alvo));
             break;
           }
