@@ -536,6 +536,40 @@ test('com mudanças não gravadas, o "x" e o Pular perguntam antes; "Abrir ficha
   }
 });
 
+test('fechar o programa com a janela da revisão rápida suja: o rascunho (estado e comentário) grava como um lote e está lá ao reabrir', async () => {
+  let { app, page, dadosApp } = await lancar({ pacote: await pacoteFicticio() });
+  let alvo: Alvo;
+  let estadoAntes: string;
+  try {
+    await entrarNoProjeto(page, 'Pesquisador Teste');
+    await page.getByRole('tab', { name: 'Revisão', exact: true }).click();
+    await expect(page.getByTestId('revisao-lista')).toBeVisible();
+    [alvo] = (await primeirasLinhas(page, 1)) as [Alvo];
+    estadoAntes = (await fichaDe(page, alvo)).linha.estado;
+    await linhaDaLista(page, alvo).getByRole('button', { name: /^Revisar/ }).click();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(alvo));
+    await janela(page).getByRole('radio', { name: estadoAntes === 'confiavel' ? 'Analisado' : 'Confiável', exact: true }).check();
+    await janela(page).getByLabel('Comentário da revisão (opcional)').fill('rascunho que o fechar não pode perder');
+    expect(await n(app, 'lote.aplicar')).toBe(0); // nada gravou ainda
+  } finally {
+    await app.close(); // o caminho de fechar do programa: app.antesDeFechar, a descarga e só então fecha
+  }
+
+  ({ app, page } = await lancar({ dadosApp }));
+  try {
+    await entrarNoProjeto(page);
+    const depois = await fichaDe(page, alvo!);
+    expect(depois.linha.estado).toBe(estadoAntes! === 'confiavel' ? 'analisado' : 'confiavel');
+    expect(depois.anotacoes.map((x) => x.texto)).toEqual(['rascunho que o fechar não pode perder']);
+    const eventos = (await page.evaluate(() => window.sistemica.historico.consultar({ pagina: 0 }))) as { descricaoLote: string; lote: number }[];
+    const doRascunho = eventos.filter((e) => e.descricaoLote === `Revisão rápida de ${alvo!.video} ${alvo!.id}`);
+    expect(doRascunho.length).toBeGreaterThan(0);
+    expect(new Set(doRascunho.map((e) => e.lote)).size).toBe(1); // um lote só
+  } finally {
+    await app.close();
+  }
+});
+
 test('Ctrl+Z com a janela aberta: o estado que ninguém tocou acompanha a ficha, e Salvar e próximo não regrava o estado velho', async () => {
   const { app, page } = await abrir();
   try {

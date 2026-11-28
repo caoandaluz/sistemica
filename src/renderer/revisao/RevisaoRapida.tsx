@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ROTULO_ESTADO, ROTULO_POSICAO, ROTULO_VIDEO } from '../../compartilhado/rotulos';
 import { chaveAlvo, type Alvo, type EstadoRevisao, type Ficha, type Posicao } from '../../compartilhado/tipos';
+import { aoDescarregar } from '../casca/descargaAoFechar';
 import { AVISO_MODO_ADMIN, EditorCodigos } from '../componentes/EditorCodigos';
 import { Info } from '../componentes/Info';
 import { lojaApp, mostrarAviso } from '../estado/app';
@@ -196,6 +197,26 @@ function Janela({ alvo }: { alvo: Alvo }) {
     fecharRapida();
     abrirFichaPelaRevisao(alvo);
   };
+  // fechar o programa (ou a descarga antes de restaurar) com o rascunho sujo grava o rascunho como um lote só, pelo mesmo
+  // caminho de "Abrir ficha completa", e fecha a janela (o rascunho gravado não grava de novo). Uma gravação já em
+  // andamento é esperada antes pela descarga (os lotes em andamento).
+  const descarregar = useRef<() => Promise<void>>(async () => undefined);
+  descarregar.current = async () => {
+    if (ocupadoRef.current) return;
+    const ops = operacoesAgora();
+    if (ops.length === 0) return;
+    ocupadoRef.current = true;
+    setOcupado(true);
+    try {
+      if ((await aplicarLoteDetalhado(descricaoDoRascunho(alvo, ops), ops)) === 'falhou') return;
+    } finally {
+      ocupadoRef.current = false;
+      setOcupado(false);
+    }
+    const aberta = lojaRevisao.obter().rapida;
+    if (aberta && chaveAlvo(aberta) === chave) fecharRapida();
+  };
+  useEffect(() => aoDescarregar(() => descarregar.current()), []);
 
   // teclado: Esc fecha sem gravar; Enter grava e avança (Ctrl+Enter também no campo de texto, onde Enter é quebra de linha);
   // Tab fica preso na janela. Quem está num botão, lista ou campo de procura mantém o Enter de sempre.
