@@ -2,11 +2,12 @@
 // inteira (nomes, quantidade, tamanhos declarados) antes de extrair qualquer coisa; a extração conta os bytes reais e
 // calcula o SHA-256 de cada arquivo; nenhum caminho é montado a partir do nome de uma entrada, só pela lista fechada.
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import yauzl from 'yauzl';
+import { renomearComTentativas } from '../backup/backups';
 import { Manifesto } from '../../origem/manifesto';
 import { sincronizarArquivo, sincronizarPasta } from '../db/abrir';
 import { criarBancoDaOrigem } from '../db/criar';
@@ -318,7 +319,7 @@ async function instalarDe(z: yauzl.ZipFile, raiz: string, criarBanco: (pasta: st
     gravarInstalacao(provisoria, { formato: 1, videos: { L: videoInstalado(provisoria, 'L'), E: videoInstalado(provisoria, 'E') } });
 
     if (existsSync(final)) return jaInstalado;
-    renameSync(provisoria, final);
+    renomearComTentativas(provisoria, final); // antivírus ou indexador segurando a pasta recém-criada (EPERM/EBUSY)
     sincronizarPasta(raiz);
     pronto = true;
     return { idProjeto: m.idProjeto };
