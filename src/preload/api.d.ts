@@ -3,7 +3,7 @@
 // do canal. Canal de dados sem projeto aberto devolve `{ erro: 'sem-projeto' }`.
 import type { EntradaLote } from '../compartilhado/operacoes';
 import type {
-  Alvo, BackupInfo, CodigoInfo, EstadoEmbutido, EventoResumo, Ficha, GrupoResumo, LinhaTabela, PilhaEstado, Preferencias, Recusa, RespostaAbrirProjeto,
+  Alvo, BackupInfo, CodigoInfo, EstadoEmbutido, EventoResumo, Ficha, GrupoResumo, LinhaTabela, PilhaEstado, PontoInfo, Preferencias, Recusa, RespostaAbrirProjeto,
   ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto, VideoId,
 } from '../compartilhado/tipos';
 
@@ -80,6 +80,22 @@ export interface ApiSistemica {
   revisao: {
     /** Comentários distintos cujo último `estado.mudar` de hoje (fuso local) levou a um estado revisado. */
     revisadosHoje(): Promise<number | SemProjeto>;
+  };
+  /** Pontos de salvamento (contrato 3.4, v1.6). */
+  ponto: {
+    /**
+     * Marca o estado atual com um nome (1 a 120 caracteres depois de trim), no modo comum; não entra na pilha. Nome
+     * fora do tamanho, só leitura ou sem o nome de quem usa voltam como `Recusa`.
+     */
+    criar(p: { nome: string }): Promise<{ id: number } | Recusa | SemProjeto>;
+    /** Mais recentes primeiro (os automáticos "antes de restaurar …" com `automatico: true`). */
+    listar(): Promise<PontoInfo[] | SemProjeto>;
+    /**
+     * Modo administrador. Cria antes o ponto "antes de restaurar <nome>" e grava um lote, fora da pilha, que reverte as
+     * mudanças feitas depois do ponto; a pilha zera. A interface descarrega as edições pendentes antes de chamar. Ponto
+     * inexistente ou registro que não confere com o estado ("... Use Reconstruir.") voltam como `Recusa`, sem gravar nada.
+     */
+    restaurar(p: { id: number }): Promise<ResultadoLote | Recusa | SemProjeto>;
   };
   /** Backups do projeto aberto (contrato 3.5). Nenhum caminho passa por aqui: os diálogos são do principal. */
   backup: {

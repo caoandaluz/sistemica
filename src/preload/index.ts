@@ -54,6 +54,11 @@ const api: ApiSistemica = {
     responder: chamar('verificar.responder'),
   },
   revisao: { revisadosHoje: () => ipcRenderer.invoke('revisao.revisadosHoje') as Promise<never> },
+  ponto: {
+    criar: chamar('ponto.criar'),
+    listar: () => ipcRenderer.invoke('ponto.listar') as Promise<never>,
+    restaurar: chamar('ponto.restaurar'),
+  },
   backup: {
     criar: () => ipcRenderer.invoke('backup.criar') as Promise<never>,
     listar: () => ipcRenderer.invoke('backup.listar') as Promise<never>,

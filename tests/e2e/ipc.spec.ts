@@ -370,3 +370,50 @@ test('Verificar pelo IPC: sem o gancho recusa; com SISTEMICA_CONFERIDAS responde
     await com.app.close();
   }
 });
+
+test('pontos de salvamento pelo IPC: criar no modo comum, restaurar só no modo administrador, a pilha zera', async () => {
+  const { app, page } = await lancar({ pacote: await pacoteFicticio() });
+  try {
+    expect(await page.evaluate(() => window.sistemica.ponto.listar())).toEqual({ erro: 'sem-projeto' });
+    expect(await page.evaluate(() => window.sistemica.ponto.criar({ nome: 'P' }))).toEqual({ erro: 'sem-projeto' });
+    await instalarEAbrir(page);
+    // sem o nome de quem usa, recusado
+    expect(await page.evaluate(() => window.sistemica.ponto.criar({ nome: 'P' }))).toMatchObject({ recusado: true, motivo: 'Informe seu nome em Configurações.' });
+    await page.evaluate(() => window.sistemica.preferencias.mudar({ chave: 'nome', valor: 'Pesquisador Teste' }));
+    const nomeInvalido = 'O nome do ponto de salvamento precisa ter de 1 a 120 caracteres.';
+    expect(await page.evaluate(() => window.sistemica.ponto.criar({ nome: '   ' }))).toMatchObject({ recusado: true, motivo: nomeInvalido });
+    expect(await page.evaluate((n) => window.sistemica.ponto.criar({ nome: n }), 'x'.repeat(121))).toMatchObject({ recusado: true, motivo: nomeInvalido });
+    expect(await page.evaluate(() => window.sistemica.ponto.criar({ nome: 1 } as never))).toMatchObject({ recusado: true, motivo: 'A ação pedida não está num formato válido.' });
+
+    const estado = async () => ((await page.evaluate((a) => window.sistemica.tabela.linhas({ alvos: [a] }), L1)) as LinhaTabela[])[0]!.estado;
+    const antes = await estado();
+    expect(await page.evaluate(() => window.sistemica.ponto.criar({ nome: '  Antes da revisão ' }))).toEqual({ id: 1 });
+    const novo: 'analisar' | 'confiavel' = antes === 'confiavel' ? 'analisar' : 'confiavel';
+    expect(await page.evaluate(({ alvo, valor }) => window.sistemica.lote.aplicar({ descricao: 'Mudar estado', operacoes: [{ tipo: 'estado.mudar', alvo, valor }] }), { alvo: L1, valor: novo })).toMatchObject({ lote: 3 });
+    expect(await page.evaluate(() => window.sistemica.ponto.listar())).toEqual([
+      { id: 1, nome: 'Antes da revisão', evento: 1, autor: 'Pesquisador Teste', criadoEm: expect.any(String), automatico: false },
+    ]);
+
+    // restaurar: só no modo administrador; id fora do formato e ponto inexistente recusados; a pilha fica
+    expect(await page.evaluate(() => window.sistemica.ponto.restaurar({ id: 1 }))).toMatchObject({
+      recusado: true, motivo: 'Ligue o modo administrador em Configurações para restaurar um ponto de salvamento.', pilha: { desfazer: 'Mudar estado' },
+    });
+    await page.evaluate(() => window.sistemica.preferencias.mudar({ chave: 'modoAdministrador', valor: true }));
+    expect(await page.evaluate(() => window.sistemica.ponto.restaurar({ id: -1 }))).toMatchObject({ recusado: true, motivo: 'A ação pedida não está num formato válido.' });
+    expect(await page.evaluate(() => window.sistemica.ponto.restaurar({ id: 9 }))).toMatchObject({
+      recusado: true, motivo: 'Ponto de salvamento não encontrado.', pilha: { desfazer: 'Mudar estado' },
+    });
+    expect(await page.evaluate(() => window.sistemica.ponto.restaurar({ id: 1 }))).toEqual({
+      lote: 5, avisos: [], alvos: [L1], pilha: { desfazer: null, refazer: null, ultimoLoteEm: expect.any(String) },
+    });
+    expect(await estado()).toBe(antes);
+    expect(await page.evaluate(() => window.sistemica.desfazer())).toMatchObject({ recusado: true, motivo: 'Não há nada para desfazer.' });
+    const pontos = await page.evaluate(() => window.sistemica.ponto.listar());
+    expect(Array.isArray(pontos) && pontos.map((p) => [p.id, p.nome, p.automatico])).toEqual([
+      [2, 'antes de restaurar Antes da revisão', true], [1, 'Antes da revisão', false],
+    ]);
+    expect(await page.evaluate(() => window.sistemica.reconstruir.conferir())).toEqual({ igual: true, diferencas: [] });
+  } finally {
+    await app.close();
+  }
+});

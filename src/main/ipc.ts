@@ -7,7 +7,8 @@
 // projeto aberto para escrita renova a trava a cada 30 s; a restauração guiada (`projeto.restaurarGuiado`) só vale
 // para o projeto cuja última abertura nesta sessão deu banco danificado, ausente ou cadeia quebrada. Verificar
 // (contrato 1.3 e 3.2): responder a um grupo é um lote só, um passo de desfazer, no modo comum, só para grupo cujas
-// respostas estão conferidas (`RESPOSTAS_CONFERIDAS`, ou o gancho de teste `SISTEMICA_CONFERIDAS`).
+// respostas estão conferidas (`RESPOSTAS_CONFERIDAS`, ou o gancho de teste `SISTEMICA_CONFERIDAS`). Pontos de salvamento
+// (contrato 3.4): criar é comum; restaurar exige o modo administrador e zera a pilha da sessão.
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -24,6 +25,7 @@ import {
 import { RESPOSTAS_CONFERIDAS } from './db/conferidas';
 import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela, revisadosHoje } from './db/consultas';
 import { aplicarLote, ErroOperacao, ErroPermissao, type Contexto } from './db/motor';
+import { criarPonto, listarPontos, MENSAGEM_ADMIN_PONTO, restaurarPonto } from './db/pontos';
 import { conferirReconstrucao } from './db/reconstruir';
 import { membrosDoGrupo, responderGrupo, resumoGrupos, todasConferidas } from './db/verificar';
 import { ErroPreferencia, gravarPastaCopias, gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
@@ -122,6 +124,9 @@ const RestaurarGuiadoZ = z.object({ idProjeto: z.string().regex(/^[a-z0-9-]{8,64
 const IdGrupo = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const GrupoZ = z.object({ grupo: IdGrupo }).strict();
 const ResponderZ = z.object({ grupo: IdGrupo, resposta: z.union([z.literal('sim'), z.literal('nao'), z.null()]) }).strict();
+// o nome do ponto (1 a 120 caracteres depois do trim) é conferido em criarPonto; aqui só um teto para a entrada
+const CriarPontoZ = z.object({ nome: z.string().max(10_000) }).strict();
+const RestaurarPontoZ = z.object({ id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict();
 
 /** Resolve com a promessa ou depois de `ms`, o que vier primeiro (nunca rejeita). */
 function comPrazo(p: Promise<unknown>, ms: number): Promise<void> {
@@ -382,8 +387,8 @@ export function registrarCanais(o: OpcoesIpc): Canais {
   }
 
   /** Canal que grava: projeto aberto, não só leitura, com nome; toda falha vira `Recusa`, com a pilha. */
-  function gravacao(nome: string, fn: (p: ProjetoAberto, ctx: Contexto, entrada: unknown) => ResultadoLote | ResultadoDesfazer | Recusa): void {
-    canal(nome, z.unknown(), (entrada): ResultadoLote | ResultadoDesfazer | Recusa | SemProjeto => {
+  function gravacao(nome: string, fn: (p: ProjetoAberto, ctx: Contexto, entrada: unknown) => ResultadoLote | ResultadoDesfazer | Recusa | { id: number }): void {
+    canal(nome, z.unknown(), (entrada): ResultadoLote | ResultadoDesfazer | Recusa | { id: number } | SemProjeto => {
       const p = atual;
       if (!p) return SEM_PROJETO;
       const recusa = (motivo: string): Recusa => ({ recusado: true, motivo, pilha: p.pilha.estado(p.banco) });
@@ -545,6 +550,41 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     return { ...r, pilha: p.pilha.estado(p.banco) };
   });
   dados('revisao.revisadosHoje', Nada, (p) => revisadosHoje(p.banco, new Date()));
+
+  // Pontos de salvamento (contrato 3.4 e 4, v1.6). Criar é comum (lote só de registro, fora da pilha); restaurar exige
+  // o modo administrador, grava um lote fora da pilha e zera a pilha da sessão. A descarga das edições pendentes antes
+  // de restaurar é da interface.
+  const entradaInvalida = (nome: string, p: ProjetoAberto, erro: z.ZodError): Recusa => {
+    console.error(`[${nome}] entrada inválida em ${erro.issues.map((i) => i.path.join('.') || '(raiz)').join(', ')}`);
+    return { recusado: true, motivo: 'A ação pedida não está num formato válido.', pilha: p.pilha.estado(p.banco) };
+  };
+  gravacao('ponto.criar', (p, ctx, entrada) => {
+    const lida = CriarPontoZ.safeParse(entrada);
+    if (!lida.success) return entradaInvalida('ponto.criar', p, lida.error);
+    try {
+      return { id: criarPonto(p.banco, lida.data.nome, ctx).id };
+    } catch (e) {
+      // nome vazio ou longo demais: a mensagem do motor já é a frase para a interface
+      if (e instanceof ErroOperacao) return { recusado: true, motivo: curto(e.message), pilha: p.pilha.estado(p.banco) };
+      throw e;
+    }
+  });
+  dados('ponto.listar', Nada, (p) => listarPontos(p.banco));
+  gravacao('ponto.restaurar', (p, ctx, entrada) => {
+    const lida = RestaurarPontoZ.safeParse(entrada);
+    if (!lida.success) return entradaInvalida('ponto.restaurar', p, lida.error);
+    if (!ctx.admin) return { recusado: true, motivo: MENSAGEM_ADMIN_PONTO, pilha: p.pilha.estado(p.banco) };
+    let r: ReturnType<typeof restaurarPonto>;
+    try {
+      r = restaurarPonto(p.banco, lida.data.id, ctx);
+    } catch (e) {
+      // ponto inexistente ou conflito ("... Use Reconstruir."): nada foi gravado e a pilha fica como estava
+      if (e instanceof ErroOperacao) return { recusado: true, motivo: curto(e.message), pilha: p.pilha.estado(p.banco) };
+      throw e;
+    }
+    p.pilha.zerar(); // contrato 3.3: a pilha zera depois de restaurar ponto
+    return { lote: r.lote, avisos: [], alvos: r.alvos, pilha: p.pilha.estado(p.banco) };
+  });
 
   // Backups (contrato 3.5 e 4, v1.6). Nenhum caminho vem da interface: os diálogos são do principal.
   canal('backup.criar', Nada, async (): Promise<{ ok: true; id: string } | { erro: string }> => {
