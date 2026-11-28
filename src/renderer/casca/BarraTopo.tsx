@@ -88,7 +88,7 @@ export function BarraTopo() {
         <button type="button" className="botao-icone" aria-label="Criar ponto de salvamento" title="Criar ponto de salvamento" disabled>
           <IconeSalvar />
         </button>
-        <Info texto="Criar ponto de salvamento: chega na etapa 2." />
+        <Info texto="Criar ponto de salvamento: chega numa próxima versão." />
         {nome && (
           <span className="usuario" title={nome}>
             <span className="usuario-sigla" aria-hidden="true">

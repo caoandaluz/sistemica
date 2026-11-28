@@ -242,9 +242,9 @@ export function FaixaCategorias({ ficha, alvo, codigos, admin, somenteLeitura, h
         <button type="button" className="botao" aria-expanded={historicoAberto} onClick={aoAlternarHistorico}>
           Histórico da ficha
         </button>
-        <BotaoDesligado rotulo="Ver no livro de códigos" motivo="Chega na etapa 4." />
+        <BotaoDesligado rotulo="Ver no livro de códigos" motivo="Chega numa próxima versão." />
         <span className="faixa-espaco" />
-        <BotaoDesligado rotulo="Criar ponto de salvamento" motivo="Chega na etapa 2." />
+        <BotaoDesligado rotulo="Criar ponto de salvamento" motivo="Chega numa próxima versão." />
       </div>
     </section>
   );

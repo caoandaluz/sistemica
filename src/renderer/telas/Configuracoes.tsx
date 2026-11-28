@@ -72,7 +72,7 @@ export function Configuracoes() {
         </label>
       </fieldset>
 
-      <p className="suave">As demais configurações chegam na etapa 4.</p>
+      <p className="suave">As demais configurações chegam numa próxima versão.</p>
       <p className="suave">
         Versão <Versao />
       </p>

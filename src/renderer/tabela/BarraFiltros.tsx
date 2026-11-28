@@ -281,7 +281,7 @@ export function BarraFiltros(p: Props) {
           Exportar esta vista
         </button>
         <span id="info-exportar">
-          <Info texto="Chega na etapa 4." />
+          <Info texto="Chega numa próxima versão." />
         </span>
       </div>
       <div className="barra-linha etiquetas">
