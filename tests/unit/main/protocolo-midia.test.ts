@@ -1,9 +1,12 @@
-import { copyFileSync, mkdirSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterEach, expect, test } from 'vitest';
+import { afterAll, afterEach, expect, test } from 'vitest';
 import { fluxosAbertos, limparRegistro, registrarMidia } from '../../../src/main/midia-registro';
 import { tratarPedido } from '../../../src/main/protocolo';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 const fixture = resolve('tests/fixtures/midia/teste-20s.mp4');
 const TAM = statSync(fixture).size;
@@ -49,7 +52,7 @@ test('faixa inválida = 416', async () => {
 });
 
 test('vídeo de zero bytes = 200 vazio, sem exceção', async () => {
-  const vazio = join(mkdtempSync(join(tmpdir(), 'sistemica-vazio-')), 'v.mp4');
+  const vazio = join(temporaria(join(tmpdir(), 'sistemica-vazio-')), 'v.mp4');
   writeFileSync(vazio, '');
   registrarMidia('V', vazio);
   const r = await tratarPedido(new Request('sistemica://midia/video/V'));
@@ -82,7 +85,7 @@ test('pedido abortado fecha o fluxo de leitura', async () => {
 });
 
 test("caminho com acento, apóstrofo e espaço (Review Focus 2)", async () => {
-  const pasta = join(mkdtempSync(join(tmpdir(), 'sistemica-')), "João D'Ávila", 'Área de Trabalho – teste');
+  const pasta = join(temporaria(join(tmpdir(), 'sistemica-')), "João D'Ávila", 'Área de Trabalho – teste');
   mkdirSync(pasta, { recursive: true });
   const destino = join(pasta, 'vídeo L.mp4');
   copyFileSync(fixture, destino);

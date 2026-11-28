@@ -1,12 +1,15 @@
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test } from 'vitest';
 import { tratarApp } from '../../../src/main/rota-app';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 let raizTmp = '';
 beforeAll(() => {
-  const base = mkdtempSync(join(tmpdir(), 'sistemica-rota-'));
+  const base = temporaria(join(tmpdir(), 'sistemica-rota-'));
   raizTmp = join(base, 'renderer');
   mkdirSync(join(raizTmp, 'assets'), { recursive: true });
   writeFileSync(join(raizTmp, 'index.html'), '<!doctype html><title>t</title>');

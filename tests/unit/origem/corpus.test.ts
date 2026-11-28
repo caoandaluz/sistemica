@@ -1,10 +1,13 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { lerCorpus } from '../../../src/origem/corpus';
 import { lerCsv } from '../../../src/origem/csv';
 import { fixture } from './fixture';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 describe('lerCsv', () => {
   test('remove BOM, aspas com "" e quebra de linha dentro do campo', () => {
@@ -58,7 +61,7 @@ describe('lerCorpus (fictício)', () => {
     expect(corpus.find((c) => c.video === 'L' && c.id === 'C0002')!.curtidas).toBe(37);
   });
   test('id de vídeo desconhecido é erro', () => {
-    const pasta = mkdtempSync(path.join(os.tmpdir(), 'sis-corpus-'));
+    const pasta = temporaria(path.join(os.tmpdir(), 'sis-corpus-'));
     const arq = path.join(pasta, 'c.csv');
     writeFileSync(arq, 'video,id,tipo,autor,data,curtidas,respostas,parte,arquivo,n_palavras,exclusao,possivel_acao_coordenada,autores_mesmo_texto,amostra,texto\nXXXX,C1,comentario,a,d,0,0,1,f,1,,,1,,t\n');
     expect(() => lerCorpus(arq)).toThrow(/vídeo/);

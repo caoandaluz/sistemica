@@ -1,9 +1,12 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { lerMestre } from '../../../src/origem/mestre';
 import { fixture } from './fixture';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 describe('lerMestre', () => {
   const registros = lerMestre(fixture('mestre.jsonl'));
@@ -22,7 +25,7 @@ describe('lerMestre', () => {
     expect(registros.find((r) => r.video === 'L' && r.id === 'C0020')!.codigos).toEqual([]));
 
   const gravar = (linha: string): string => {
-    const arq = path.join(mkdtempSync(path.join(os.tmpdir(), 'sis-mestre-')), 'm.jsonl');
+    const arq = path.join(temporaria(path.join(os.tmpdir(), 'sis-mestre-')), 'm.jsonl');
     writeFileSync(arq, linha + '\n');
     return arq;
   };

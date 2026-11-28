@@ -14,6 +14,6 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["electron.vite.config.mts", "vitest.config.mts", "tests/rodada-temporaria.ts", "src/main/**/*", "src/preload/**/*", "src/origem/**/*", "src/compartilhado/**/*", "src/exportar/**/*", "tests/unit/**/*", "tests/paridade/**/*", "scripts/**/*"],
+  "include": ["electron.vite.config.mts", "vitest.config.mts", "tests/rodada-temporaria.ts", "tests/temporarias.ts", "src/main/**/*", "src/preload/**/*", "src/origem/**/*", "src/compartilhado/**/*", "src/exportar/**/*", "tests/unit/**/*", "tests/paridade/**/*", "scripts/**/*"],
   "exclude": ["tests/unit/renderer/**/*"]
 }

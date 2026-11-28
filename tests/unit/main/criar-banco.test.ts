@@ -1,7 +1,7 @@
-import { copyFileSync, cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { abrirBanco, type Banco } from '../../../src/main/db/abrir';
 import { criarBancoDaOrigem } from '../../../src/main/db/criar';
 import { HASH_INICIAL, hashEvento } from '../../../src/main/db/eventos';
@@ -9,12 +9,15 @@ import { lerMestre } from '../../../src/origem/mestre';
 import { numerarAplicacoes } from '../../../src/origem/numerar';
 import { prepararProjeto } from '../../../src/origem/preparar';
 import { fixture, RAIZ_FICTICIO, VIDEO_TESTE } from '../origem/fixture';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 const um = <T>(b: Banco, sql: string, ...p: (string | number | null)[]) => b.prepare(sql).get(...p) as T;
 const conta = (b: Banco, sql: string, ...p: (string | number | null)[]) => um<{ n: number }>(b, sql, ...p).n;
 
 describe('criarBancoDaOrigem (fictício)', () => {
-  const pasta = join(mkdtempSync(join(tmpdir(), 'sis-banco-')), "Projeto D'Ávila – teste");
+  const pasta = join(temporaria(join(tmpdir(), 'sis-banco-')), "Projeto D'Ávila – teste");
   let b: Banco;
   beforeAll(() => {
     prepararProjeto(
@@ -36,6 +39,7 @@ describe('criarBancoDaOrigem (fictício)', () => {
     criarBancoDaOrigem(pasta, '2026-11-26T12:00:00.000Z');
     b = abrirBanco(join(pasta, 'projeto.sqlite'), { somenteLeitura: true });
   });
+  afterAll(() => b.fechar()); // banco aberto prende o arquivo no Windows e a pasta não sai
 
   test('user_version 1 e todos os comentários do corpus, inclusive excluídos', () => {
     expect(b.pragma('user_version')).toBe(1);
@@ -128,7 +132,7 @@ describe('criarBancoDaOrigem (fictício)', () => {
   });
 
   test('falha no meio não deixa banco e não impede nova tentativa', () => {
-    const outra = join(mkdtempSync(join(tmpdir(), 'sis-banco-falha-')), 'p');
+    const outra = join(temporaria(join(tmpdir(), 'sis-banco-falha-')), 'p');
     cpSync(join(pasta, 'origem'), join(outra, 'origem'), { recursive: true });
     copyFileSync(join(pasta, 'manifesto.json'), join(outra, 'manifesto.json'));
     // sobra de uma tentativa anterior interrompida

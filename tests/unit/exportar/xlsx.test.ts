@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { abrirBanco, type Banco } from '../../../src/main/db/abrir';
 import { criarBancoDaOrigem } from '../../../src/main/db/criar';
 import { exportarCsv } from '../../../src/exportar/csv';
@@ -10,6 +10,9 @@ import { exportarXlsx } from '../../../src/exportar/xlsx';
 import { prepararProjeto } from '../../../src/origem/preparar';
 import { fixture, RAIZ_FICTICIO, VIDEO_TESTE } from '../origem/fixture';
 import { lerPlanilha } from './ler';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 const CABECALHO_BASE = [
   'Vídeo', 'ID', 'Tipo', 'Autor (anonimizado)', 'Data', 'Curtidas', 'Texto original', 'Comentário-pai (respostas)', 'Códigos (literais)',
@@ -26,7 +29,7 @@ const TEXTOS = {
 };
 
 describe('exportação (banco fictício)', () => {
-  const raiz = mkdtempSync(join(tmpdir(), 'sis-exportar-'));
+  const raiz = temporaria(join(tmpdir(), 'sis-exportar-'));
   const pasta = join(raiz, "Projeto D'Ávila – teste");
   let banco: Banco;
   let ids: string[]; // comentários L editados, na ordem de TEXTOS
@@ -60,6 +63,7 @@ describe('exportação (banco fictício)', () => {
     w.fechar();
     banco = abrirBanco(join(pasta, 'projeto.sqlite'), { somenteLeitura: true });
   });
+  afterAll(() => banco.fechar()); // banco aberto prende o arquivo no Windows e a pasta não sai
 
   const marca = { idProjeto: 'projeto-ficticio-1', ultimoEvento: 1, hashUltimoEvento: 'a'.repeat(64) };
   const gerar = async () => {

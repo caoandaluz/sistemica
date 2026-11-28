@@ -1,9 +1,12 @@
-import { cpSync, copyFileSync, existsSync, mkdtempSync } from 'node:fs';
+import { cpSync, copyFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { abrirBanco, type Banco } from '../../src/main/db/abrir';
 import { criarBancoDaOrigem } from '../../src/main/db/criar';
+import { limparTemporarias, temporaria } from '../temporarias';
+
+afterAll(limparTemporarias);
 
 // Paridade lida do banco, a partir da pasta de projeto gerada por scripts/preparar-projeto.ts (fora do repositório).
 const R = process.env.SISTEMICA_DADOS_REAIS;
@@ -15,7 +18,7 @@ describe.skipIf(!pronto)('banco criado da origem real', () => {
   const n = (sql: string) => (b.prepare(sql).get() as { n: number }).n;
 
   test('cria o banco (cópia da origem, sem os vídeos)', () => {
-    const pasta = join(mkdtempSync(join(tmpdir(), 'sis-paridade-')), 'projeto');
+    const pasta = join(temporaria(join(tmpdir(), 'sis-paridade-')), 'projeto');
     cpSync(join(PROJETO, 'origem'), join(pasta, 'origem'), { recursive: true });
     copyFileSync(join(PROJETO, 'manifesto.json'), join(pasta, 'manifesto.json'));
     const r = criarBancoDaOrigem(pasta);

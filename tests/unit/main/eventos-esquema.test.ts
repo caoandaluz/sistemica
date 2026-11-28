@@ -1,9 +1,12 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { expect, test } from 'vitest';
+import { afterAll, expect, test } from 'vitest';
 import { abrirBanco } from '../../../src/main/db/abrir';
 import { HASH_INICIAL, hashEvento, type CamposEvento } from '../../../src/main/db/eventos';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 const e1: CamposEvento = {
   n: 1, lote: 1, autor: 'programa', criado_em: '2026-11-26T12:00:00.000Z', desfaz_lote: null,
@@ -38,7 +41,7 @@ test('esquema.sql é cópia literal do bloco SQL do contrato', () => {
 });
 
 test('esquema cria as 15 tabelas e as chaves estrangeiras valem', () => {
-  const b = abrirBanco(join(mkdtempSync(join(tmpdir(), 'sistemica-esquema-')), 'p.sqlite'));
+  const b = abrirBanco(join(temporaria(join(tmpdir(), 'sistemica-esquema-')), 'p.sqlite'));
   b.exec(readFileSync(resolve('src/main/db/esquema.sql'), 'utf8'));
   const tabelas = b.prepare("SELECT count(*) n FROM sqlite_schema WHERE type='table'").get() as { n: number };
   expect(tabelas.n).toBe(15);

@@ -1,18 +1,21 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { Manifesto } from '../../../src/origem/manifesto';
 import { lerMestre } from '../../../src/origem/mestre';
 import { numerarAplicacoes } from '../../../src/origem/numerar';
 import { prepararProjeto } from '../../../src/origem/preparar';
 import { fixture, RAIZ_FICTICIO, VIDEO_TESTE } from './fixture';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 const lerJson = (arq: string): any => JSON.parse(readFileSync(arq, 'utf8'));
 
 describe('prepararProjeto (fictício)', () => {
-  const destino = path.join(mkdtempSync(path.join(os.tmpdir(), 'sis-prep-')), "Área D'Ávila – projeto");
+  const destino = path.join(temporaria(path.join(os.tmpdir(), 'sis-prep-')), "Área D'Ávila – projeto");
   const relatorio = prepararProjeto(
     {
       pesquisa: RAIZ_FICTICIO,

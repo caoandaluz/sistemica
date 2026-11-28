@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, expect, test } from 'vitest';
+import { afterAll, beforeEach, expect, test } from 'vitest';
 import { abrirBanco, backupPara, copiaInstantanea, type Banco } from '../../../src/main/db/abrir';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 let base = '';
 const tmp = (rel: string) => join(base, rel);
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), 'sistemica-banco-'));
+  base = temporaria(join(tmpdir(), 'sistemica-banco-'));
 });
 
 const novo = (): Banco => {

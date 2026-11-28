@@ -1,14 +1,17 @@
-import { copyFileSync, cpSync, existsSync, mkdtempSync, statSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { exportarCsv } from '../../src/exportar/csv';
 import { exportarOds } from '../../src/exportar/ods';
 import { exportarXlsx } from '../../src/exportar/xlsx';
 import { abrirBanco, type Banco } from '../../src/main/db/abrir';
 import { criarBancoDaOrigem } from '../../src/main/db/criar';
 import { lerPlanilha, type CelulaLida, type PlanilhaLida } from '../unit/exportar/ler';
+import { limparTemporarias, temporaria } from '../temporarias';
+
+afterAll(limparTemporarias);
 
 // Paridade com a planilha v1.4 entregue ao especialista. Só roda localmente (SISTEMICA_DADOS_REAIS) e nunca imprime texto de comentário.
 const R = process.env.SISTEMICA_DADOS_REAIS;
@@ -63,7 +66,7 @@ describe.skipIf(!pronto)('exportação do banco real contra a v1.4', () => {
   let xlsx: string;
 
   beforeAll(async () => {
-    pasta = join(mkdtempSync(join(tmpdir(), 'sis-paridade-xlsx-')), 'projeto');
+    pasta = join(temporaria(join(tmpdir(), 'sis-paridade-xlsx-')), 'projeto');
     cpSync(join(PROJETO, 'origem'), join(pasta, 'origem'), { recursive: true });
     copyFileSync(join(PROJETO, 'manifesto.json'), join(pasta, 'manifesto.json'));
     criarBancoDaOrigem(pasta);

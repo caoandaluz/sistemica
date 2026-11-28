@@ -1,16 +1,19 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { calcularManifesto, Manifesto } from '../../../src/origem/manifesto';
 import { fixture, VIDEO_TESTE } from './fixture';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 const sha = (arq: string) => createHash('sha256').update(readFileSync(arq)).digest('hex');
 
 // Review Focus 2: acento, apóstrofo, espaço, travessão e nome longo no caminho do projeto.
 function montarProjeto(): string {
-  const base = mkdtempSync(path.join(os.tmpdir(), 'sis-man-'));
+  const base = temporaria(path.join(os.tmpdir(), 'sis-man-'));
   const raiz = path.join(base, "João D'Ávila", 'Área de Trabalho', 'Projeto Sistemica – teste ' + 'longo '.repeat(8).trim());
   mkdirSync(path.join(raiz, 'origem'), { recursive: true });
   mkdirSync(path.join(raiz, 'midia'), { recursive: true });

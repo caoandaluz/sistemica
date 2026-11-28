@@ -1,9 +1,12 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 import { lerTranscricao } from '../../../src/origem/transcricao';
 import { fixture } from './fixture';
+import { limparTemporarias, temporaria } from '../../temporarias';
+
+afterAll(limparTemporarias);
 
 describe('lerTranscricao (fictício)', () => {
   const L = lerTranscricao(fixture('transcricoes/L.md'), 'L');
@@ -33,7 +36,7 @@ describe('lerTranscricao (fictício)', () => {
 
 describe('lerTranscricao (sintético)', () => {
   const ler = (md: string) => {
-    const arq = path.join(mkdtempSync(path.join(os.tmpdir(), 'sis-tr-')), 't.md');
+    const arq = path.join(temporaria(path.join(os.tmpdir(), 'sis-tr-')), 't.md');
     writeFileSync(arq, md);
     return lerTranscricao(arq, 'E');
   };
