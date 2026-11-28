@@ -36,11 +36,11 @@ export function Casca() {
 
   let tela;
   if (nav.lateral === 'configuracoes') tela = <Configuracoes />;
-  else if (nav.lateral) tela = <EmBreve titulo={ROTULOS_LATERAIS[nav.lateral]} etapa={3} />;
+  else if (nav.lateral) tela = <EmBreve titulo={ROTULOS_LATERAIS[nav.lateral]} />;
   else
     switch (nav.aba) {
       case 'painel':
-        tela = <EmBreve titulo="Painel" etapa={3} />;
+        tela = <EmBreve titulo="Painel" />;
         break;
       case 'tabela':
         tela = <TabelaMestre />;
@@ -49,19 +49,19 @@ export function Casca() {
         tela = <Ficha />;
         break;
       case 'revisao':
-        tela = <EmBreve titulo="Revisão" etapa={2} />;
+        tela = <EmBreve titulo="Revisão" />;
         break;
       case 'graficos':
-        tela = <EmBreve titulo="Tabelas e gráficos" etapa={3} />;
+        tela = <EmBreve titulo="Tabelas e gráficos" />;
         break;
       case 'importar':
-        tela = <EmBreve titulo="Importar e exportar" etapa={4} />;
+        tela = <EmBreve titulo="Importar e exportar" />;
         break;
       case 'historico':
-        tela = <EmBreve titulo="Histórico" etapa={4} />;
+        tela = <EmBreve titulo="Histórico" />;
         break;
       case 'livro':
-        tela = <EmBreve titulo="Livro de códigos" etapa={4} />;
+        tela = <EmBreve titulo="Livro de códigos" />;
         break;
     }
 
