@@ -8,6 +8,18 @@ const chamar =
     ipcRenderer.invoke(canal, entrada) as Promise<never>;
 
 const antesDeFechar = new Set<() => Promise<void>>();
+const avisosBackup = new Set<(msg: string) => void>();
+// avisos que chegam antes de a interface se inscrever (o backup de abertura falha logo ao abrir) esperam aqui
+const avisosPendentes: string[] = [];
+
+ipcRenderer.on('backup.aviso', (_e, msg: unknown) => {
+  if (typeof msg !== 'string') return;
+  if (avisosBackup.size === 0) {
+    if (avisosPendentes.length < 20) avisosPendentes.push(msg);
+    return;
+  }
+  for (const fn of avisosBackup) fn(msg);
+});
 
 // o principal avisa que a janela vai fechar: roda as descargas registradas e responde (ele espera no máximo 3 s)
 ipcRenderer.on('app.antesDeFechar', () => {
@@ -35,6 +47,21 @@ const api: ApiSistemica = {
   pilha: { obter: chamar('pilha.obter') },
   historico: { consultar: chamar('historico.consultar') },
   reconstruir: { conferir: chamar('reconstruir.conferir') },
+  backup: {
+    criar: () => ipcRenderer.invoke('backup.criar') as Promise<never>,
+    listar: () => ipcRenderer.invoke('backup.listar') as Promise<never>,
+    restaurar: chamar('backup.restaurar'),
+    exportar: chamar('backup.exportar'),
+    escolherPasta: () => ipcRenderer.invoke('backup.escolherPasta') as Promise<never>,
+    aoAvisar(fn) {
+      if (typeof fn !== 'function') throw new TypeError('aoAvisar precisa de uma função');
+      avisosBackup.add(fn);
+      for (const msg of avisosPendentes.splice(0)) fn(msg);
+      return () => {
+        avisosBackup.delete(fn);
+      };
+    },
+  },
   aoAntesDeFechar(fn) {
     if (typeof fn !== 'function') throw new TypeError('aoAntesDeFechar precisa de uma função');
     antesDeFechar.add(fn);

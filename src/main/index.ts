@@ -1,5 +1,7 @@
 import { app, BrowserWindow, protocol, session } from 'electron';
 import { join, resolve } from 'node:path';
+import { usarTrabalhadorBackup } from './backup/backups';
+import trabalhadorBackup from './backup/trabalhador-backup?modulePath';
 import { criarBancoDaOrigem } from './db/criar';
 import { criadorEmTrabalhador } from './db/criar-em-trabalhador';
 import trabalhadorCriarBanco from './db/criar-trabalhador?modulePath';
@@ -83,11 +85,14 @@ function descarregarAoFechar(w: BrowserWindow, canais: Canais): void {
     e.preventDefault();
     if (descarregando) return;
     descarregando = true;
-    void canais.descarregar(w).finally(() => {
-      canais.fecharProjetoAtual();
-      liberada = true;
-      if (!w.isDestroyed()) w.close();
-    });
+    // fechar o projeto espera o backup em andamento (até 10 s)
+    void canais
+      .descarregar(w)
+      .then(() => canais.fecharProjetoAtual())
+      .finally(() => {
+        liberada = true;
+        if (!w.isDestroyed()) w.close();
+      });
   });
 }
 
@@ -126,6 +131,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     // instalar um pacote cria o banco numa thread à parte: com o projeto real, segurava o processo principal ~3 s
     const criarBanco = criadorEmTrabalhador(trabalhadorCriarBanco, criarBancoDaOrigem);
+    // a conferência de cada backup (integrity_check e SHA-256) roda numa thread à parte (contrato 3.5)
+    usarTrabalhadorBackup(trabalhadorBackup);
     const embutido = prepararEmbutido(
       {
         pasta: pastaDoEmbutido(),
@@ -146,7 +153,19 @@ if (!app.requestSingleInstanceLock()) {
       pacoteDeTeste: TESTE && process.env.SISTEMICA_PACOTE ? resolve(process.env.SISTEMICA_PACOTE) : undefined,
       contarChamadas: TESTE,
     });
-    app.on('will-quit', () => canais.fecharProjetoAtual());
+    // sair espera o backup em andamento terminar (fecharProjetoAtual espera no máximo 10 s) e só então deixa sair
+    let saidaLiberada = false;
+    let saindo = false;
+    app.on('will-quit', (e) => {
+      if (saidaLiberada) return;
+      e.preventDefault();
+      if (saindo) return;
+      saindo = true;
+      void canais.fecharProjetoAtual().finally(() => {
+        saidaLiberada = true;
+        app.quit();
+      });
+    });
     janela = criarJanela(canais);
     janela.once('show', () => setTimeout(janelaVisivel, 300)); // um instante para a primeira tela ser desenhada
     janela.on('closed', () => (janela = null));

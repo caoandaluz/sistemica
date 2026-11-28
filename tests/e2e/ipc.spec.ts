@@ -1,7 +1,8 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import type { BackupInfo, LinhaTabela } from '../../src/compartilhado/tipos';
 import { lancar, pacoteFicticio } from './ajuda';
 
-// Catálogo IPC da Etapa 1 pelo preload real (window.sistemica), sem passar pela interface.
+// Catálogo IPC da Etapa 1 pelo preload real (window.sistemica), sem passar pela interface; e os backups da Etapa 2.
 
 const MENSAGEM_ADMIN = 'Ligue o modo administrador em Configurações para editar códigos.';
 const L1 = { video: 'L' as const, id: 'C0001' };
@@ -34,6 +35,12 @@ test('canais de dados: tabela, ficha, transcrição, livro, lote com zod e modo 
       window.sistemica.preferencias.mudar({ chave: 'naoExiste' as 'nome', valor: 'x' }).then(() => 'gravou', (e: Error) => e.message),
     );
     expect(chave).toContain('Pedido inválido');
+    // a pasta de cópias de segurança (v1.6) só vem do diálogo do principal: preferencias.mudar sempre recusa
+    const copias = await page.evaluate(() =>
+      window.sistemica.preferencias.mudar({ chave: 'pastaCopias', valor: 'C:\\Copias' }).then(() => 'gravou', (e: Error) => e.message),
+    );
+    expect(copias).toContain('A pasta de cópias de segurança só pode ser escolhida');
+    expect((await page.evaluate(() => window.sistemica.preferencias.obter())).pastaCopias).toBeNull();
 
     const idProjeto = await instalarEAbrir(page);
     expect(await page.evaluate(() => window.sistemica.projeto.abrirPacote())).toMatchObject({ erro: 'ja-instalado' });
@@ -187,4 +194,48 @@ test('descarga ao fechar: o que a interface grava em aoAntesDeFechar fica no ban
   }
   expect(ms).toBeGreaterThanOrEqual(2500);
   expect(ms).toBeLessThan(8000);
+});
+
+test('backups pelo IPC: o de abertura, o manual, restaurar só no modo administrador e a reabertura com a pilha vazia', async () => {
+  const { app, page } = await lancar({ pacote: await pacoteFicticio() });
+  try {
+    expect(await page.evaluate(() => window.sistemica.backup.listar())).toEqual({ erro: 'sem-projeto' });
+    expect(await page.evaluate(() => window.sistemica.backup.criar())).toEqual({ erro: 'sem-projeto' });
+    await page.evaluate(() => window.sistemica.preferencias.mudar({ chave: 'nome', valor: 'Pesquisador Teste' }));
+    await instalarEAbrir(page);
+    const listar = () => page.evaluate(() => window.sistemica.backup.listar()) as Promise<BackupInfo[]>;
+
+    // o backup de abertura sai logo depois de abrir para escrita
+    await expect.poll(listar).toEqual([expect.objectContaining({ motivo: 'abertura', evento: 1, protegido: false })]);
+    const manual = await page.evaluate(() => window.sistemica.backup.criar());
+    expect(manual).toEqual({ ok: true, id: expect.stringMatching(/^\d{8}-\d{6}-e1-manual(-\d+)?$/) });
+    const id = (manual as { id: string }).id;
+    expect((await listar()).map((b) => b.motivo)).toEqual(['manual', 'abertura']);
+
+    const estado = async () => ((await page.evaluate((a) => window.sistemica.tabela.linhas({ alvos: [a] }), L1)) as LinhaTabela[])[0]!.estado;
+    const antes = await estado();
+    const novo: 'analisar' | 'confiavel' = antes === 'confiavel' ? 'analisar' : 'confiavel';
+    expect(await page.evaluate(({ alvo, valor }) => window.sistemica.lote.aplicar({ descricao: 'Mudar estado', operacoes: [{ tipo: 'estado.mudar', alvo, valor }] }), { alvo: L1, valor: novo })).toMatchObject({ lote: 2 });
+    expect(await estado()).toBe(novo);
+
+    // sem o modo administrador, recusado; id fora da regex nem chega ao principal; id desconhecido recusado sem fechar
+    expect(await page.evaluate((x) => window.sistemica.backup.restaurar({ id: x }), id)).toMatchObject({
+      recusado: true, motivo: 'Ligue o modo administrador em Configurações para restaurar um backup.', pilha: { desfazer: 'Mudar estado' },
+    });
+    await page.evaluate(() => window.sistemica.preferencias.mudar({ chave: 'modoAdministrador', valor: true }));
+    expect(await page.evaluate(() => window.sistemica.backup.restaurar({ id: '../projeto' }).then(() => 'aceitou', (e: Error) => e.message))).toContain('Pedido inválido');
+    expect(await page.evaluate(() => window.sistemica.backup.restaurar({ id: '20990101-000000-e1-manual' }))).toMatchObject({
+      recusado: true, motivo: 'Backup não encontrado.', pilha: { desfazer: 'Mudar estado' },
+    });
+
+    // restaurar: fecha, restaura, reabre; o estado volta, a pilha zera e o antes-restauracao (protegido) aparece na lista
+    expect(await page.evaluate((x) => window.sistemica.backup.restaurar({ id: x }), id)).toEqual({ somenteLeitura: false, videoDisponivel: { L: true, E: true } });
+    expect(await estado()).toBe(antes);
+    expect(await page.evaluate(() => window.sistemica.pilha.obter())).toMatchObject({ desfazer: null, refazer: null });
+    await expect.poll(async () => (await listar()).map((b) => b.motivo).sort()).toEqual(['abertura', 'abertura', 'antes-restauracao', 'manual']);
+    expect((await listar()).find((b) => b.motivo === 'antes-restauracao')).toMatchObject({ evento: 2, protegido: true });
+    expect(await page.evaluate(() => window.sistemica.reconstruir.conferir())).toEqual({ igual: true, diferencas: [] });
+  } finally {
+    await app.close();
+  }
 });

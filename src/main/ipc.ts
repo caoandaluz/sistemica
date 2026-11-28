@@ -2,16 +2,22 @@
 // esquema próprio), valida a entrada com zod e não devolve texto de comentário em mensagem de erro nem o grava no
 // registro do console. Os canais de dados exigem projeto aberto; os que gravam (lote, desfazer, refazer) exigem
 // também o nome de quem usa e um projeto que não esteja só em leitura. O modo administrador é conferido no motor.
+// Etapa 2 (contrato 3.5): o projeto aberto para escrita tem a agenda de backups (abertura e periódico); fechar,
+// restaurar e sair esperam o backup em andamento.
 import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { AlvoZ, EntradaLoteZ } from '../compartilhado/operacoes';
-import type { Preferencias, Recusa, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto } from '../compartilhado/tipos';
+import type {
+  BackupInfo, MotivoBackup, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto,
+} from '../compartilhado/tipos';
+import { AgendaBackup } from './backup/agenda';
+import { conferirBackup, criarBackup, ErroBackup, exportarBackup, ID_BACKUP, limparSobras, listarBackups, restaurarBackup, ultimoEvento } from './backup/backups';
 import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela } from './db/consultas';
 import { aplicarLote, ErroOperacao, ErroPermissao, type Contexto } from './db/motor';
 import { conferirReconstrucao } from './db/reconstruir';
-import { ErroPreferencia, gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
+import { ErroPreferencia, gravarPastaCopias, gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
 import type { PreparoEmbutido } from './projeto/embutido';
 import { instalarPacote } from './projeto/pacote';
 import { abrirProjeto, fecharProjeto, listarProjetos, type ProjetoAberto } from './projeto/projetos';
@@ -37,8 +43,12 @@ export type OpcoesIpc = {
 
 export const MENSAGEM_GENERICA = 'Não foi possível concluir a ação.';
 export const MENSAGEM_SEM_NOME = 'Informe seu nome em Configurações.';
+export const MENSAGEM_ADMIN_RESTAURAR = 'Ligue o modo administrador em Configurações para restaurar um backup.';
+const MENSAGEM_SO_LEITURA_BACKUP = 'Este projeto está aberto só para leitura: nada é gravado na pasta dele.';
 const SEM_PROJETO: SemProjeto = { erro: 'sem-projeto' };
 const PRAZO_DESCARGA_MS = 3000;
+/** Fechar o projeto (e sair) espera o backup em andamento por no máximo isto. */
+export const PRAZO_BACKUP_MS = 10_000;
 
 /** Chamadas por canal (gancho de teste `__sistemicaChamadas`). */
 export const chamadas: Record<string, number> = {};
@@ -84,10 +94,26 @@ const PreferenciaZ = z.object({ chave: PreferenciasZ.keyof(), valor: z.unknown()
 const LinhasZ = z.object({ alvos: z.array(AlvoZ).max(5000) }).strict();
 const TranscricaoZ = z.object({ video: z.enum(['L', 'E']) }).strict();
 const HistoricoZ = z.object({ alvo: AlvoZ.optional(), pagina: z.number().int().min(0).max(1_000_000) }).strict();
+// ids de backup só pela regex do contrato (3.5) e depois resolvidos contra listarBackups, nunca concatenados crus
+const IdBackupZ = z.object({ id: z.string().max(120).regex(ID_BACKUP) }).strict();
+
+/** Resolve com a promessa ou depois de `ms`, o que vier primeiro (nunca rejeita). */
+function comPrazo(p: Promise<unknown>, ms: number): Promise<void> {
+  return new Promise<void>((pronto) => {
+    const relogio = setTimeout(pronto, ms);
+    void p.then(
+      () => undefined,
+      () => undefined,
+    ).finally(() => {
+      clearTimeout(relogio);
+      pronto();
+    });
+  });
+}
 
 export type Canais = {
-  /** Fecha o banco do projeto aberto (ao fechar a janela ou sair). */
-  fecharProjetoAtual(): void;
+  /** Fecha o projeto aberto (ao fechar a janela ou sair): para a agenda de backups, espera o backup em andamento (até 10 s) e fecha o banco. */
+  fecharProjetoAtual(): Promise<void>;
   /** Descarga ao fechar: manda `app.antesDeFechar` e espera `app.prontoParaFechar` por até 3 s. */
   descarregar(janela: BrowserWindow): Promise<void>;
 };
@@ -95,17 +121,123 @@ export type Canais = {
 export function registrarCanais(o: OpcoesIpc): Canais {
   let atual: ProjetoAberto | null = null;
   let aoFicarPronto: (() => void) | null = null;
+  // backups do projeto aberto (contrato 3.5): um por vez, pela fila; a agenda só existe com o projeto aberto para escrita
+  let agenda: AgendaBackup | null = null;
+  let filaBackup: Promise<unknown> = Promise.resolve();
+  let eventoDoUltimoBackup = -1;
+  // `backup.aviso`: uma vez por mensagem nesta sessão do projeto (desde a abertura)
+  const avisosDados = new Set<string>();
 
-  const fecharProjetoAtual = () => {
+  const avisar = (msg: string) => {
+    if (avisosDados.has(msg)) return;
+    avisosDados.add(msg);
+    const j = o.janela();
+    if (!j || j.isDestroyed()) return;
+    try {
+      j.webContents.send('backup.aviso', msg);
+    } catch {
+      /* janela fechando */
+    }
+  };
+
+  function naFila<T>(fn: () => Promise<T>): Promise<T> {
+    const r = filaBackup.then(fn, fn);
+    filaBackup = r.then(
+      () => undefined,
+      () => undefined,
+    );
+    return r;
+  }
+
+  // abrir e restaurar não se cruzam: no meio de uma restauração o projeto está fechado, e uma abertura pegaria o
+  // banco que a restauração vai substituir
+  let serieAbertura: Promise<unknown> = Promise.resolve();
+  function emSerie<T>(fn: () => Promise<T>): Promise<T> {
+    const r = serieAbertura.then(fn, fn);
+    serieAbertura = r.then(
+      () => undefined,
+      () => undefined,
+    );
+    return r;
+  }
+
+  /** Backup do projeto `p` se ele ainda for o aberto para escrita (pode ter fechado enquanto esperava na fila). */
+  async function backupDoProjeto(p: ProjetoAberto, motivo: MotivoBackup): Promise<BackupInfo | null> {
+    if (atual !== p || p.somenteLeitura) return null;
+    let pastaCopias: string | null = null;
+    try {
+      pastaCopias = lerPreferencias(o.arquivoPreferencias).pastaCopias;
+    } catch (e) {
+      registrar('backup', e); // preferências presas: o backup sai sem o espelho
+    }
+    const r = await criarBackup(p.banco, p.pasta, motivo, { pastaCopias, idProjeto: p.idProjeto });
+    if (atual === p) eventoDoUltimoBackup = Math.max(eventoDoUltimoBackup, r.info.evento);
+    if (r.avisoEspelho) avisar(r.avisoEspelho);
+    return r.info;
+  }
+
+  /** Projeto aberto para escrita: limpa as sobras de queda, liga a agenda e faz o backup de abertura. */
+  function iniciarBackups(p: ProjetoAberto): void {
+    avisosDados.clear();
+    eventoDoUltimoBackup = -1;
+    if (p.somenteLeitura) return; // só leitura nunca grava na pasta
+    try {
+      limparSobras(p.pasta);
+    } catch (e) {
+      registrar('backup.limparSobras', e);
+    }
+    const ag = new AgendaBackup({
+      fazer: async (motivo) => {
+        await naFila(() => backupDoProjeto(p, motivo));
+      },
+      houveLoteDesde: () => atual === p && ultimoEvento(p.banco) > eventoDoUltimoBackup,
+    });
+    ag.aoAvisar(avisar);
+    ag.iniciar();
+    agenda = ag;
+    void ag.fazerAgora('abertura');
+  }
+
+  const fecharProjetoAtual = async (): Promise<void> => {
     const p = atual;
     atual = null;
+    const ag = agenda;
+    agenda = null;
     if (!p) return;
+    // o backup em andamento termina antes de o banco fechar (no máximo 10 s; depois disso, fecha do mesmo jeito)
+    await comPrazo(Promise.all([ag ? ag.parar() : undefined, filaBackup]), PRAZO_BACKUP_MS);
     try {
       fecharProjeto(p);
     } catch (e) {
       registrar('projeto.fechar', e);
     }
   };
+
+  /** Abre o projeto (fechando antes o que estiver aberto), zera a pilha e liga os backups. */
+  async function abrirEPreparar(idProjeto: string): Promise<RespostaAbrirProjeto> {
+    await fecharProjetoAtual(); // um projeto aberto por vez: o banco anterior fecha antes
+    let r: ReturnType<typeof abrirProjeto>;
+    try {
+      r = abrirProjeto(o.raiz, idProjeto);
+    } catch (e) {
+      registrar('projeto.abrir', e);
+      return { erro: 'banco-danificado', backups: [] };
+    }
+    if ('erro' in r) {
+      console.error(`[projeto.abrir] ${r.erro}: ${r.detalhe}`);
+      return { erro: 'banco-danificado', backups: [] };
+    }
+    r.pilha.zerar();
+    atual = r;
+    try {
+      const prefs = lerPreferencias(o.arquivoPreferencias);
+      gravarPreferencias(o.arquivoPreferencias, { ...prefs, ultimoProjeto: idProjeto, abertoEm: { ...prefs.abertoEm, [idProjeto]: new Date().toISOString() } });
+    } catch (e) {
+      registrar('projeto.abrir', e); // a data de abertura não impede abrir
+    }
+    iniciarBackups(r);
+    return { somenteLeitura: r.somenteLeitura, ...(r.motivo ? { motivo: r.motivo } : {}), videoDisponivel: { ...r.videoDisponivel } };
+  }
 
   function canal<E>(nome: string, esquema: z.ZodType<E>, fn: (entrada: E) => unknown): void {
     ipcMain.handle(nome, async (e, entrada: unknown) => {
@@ -195,29 +327,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     !o.embutido ? { estado: 'nenhum' } : entrada?.esperar ? o.embutido.esperar() : o.embutido.estado(),
   );
   canal('projeto.listar', Nada, () => listarProjetos(o.raiz, lerPreferencias(o.arquivoPreferencias)));
-  canal('projeto.abrir', IdProjetoZ, ({ idProjeto }) => {
-    fecharProjetoAtual(); // um projeto aberto por vez: o banco anterior fecha antes
-    let r: ReturnType<typeof abrirProjeto>;
-    try {
-      r = abrirProjeto(o.raiz, idProjeto);
-    } catch (e) {
-      registrar('projeto.abrir', e);
-      return { erro: 'banco-danificado', backups: [] };
-    }
-    if ('erro' in r) {
-      console.error(`[projeto.abrir] ${r.erro}: ${r.detalhe}`);
-      return { erro: 'banco-danificado', backups: [] };
-    }
-    r.pilha.zerar();
-    atual = r;
-    try {
-      const prefs = lerPreferencias(o.arquivoPreferencias);
-      gravarPreferencias(o.arquivoPreferencias, { ...prefs, ultimoProjeto: idProjeto, abertoEm: { ...prefs.abertoEm, [idProjeto]: new Date().toISOString() } });
-    } catch (e) {
-      registrar('projeto.abrir', e); // a data de abertura não impede abrir
-    }
-    return { somenteLeitura: r.somenteLeitura, ...(r.motivo ? { motivo: r.motivo } : {}), videoDisponivel: { ...r.videoDisponivel } };
-  });
+  canal('projeto.abrir', IdProjetoZ, ({ idProjeto }) => emSerie(() => abrirEPreparar(idProjeto)));
   dados('projeto.mostrarPasta', Nada, async (p) => {
     const falha = await shell.openPath(p.pasta);
     if (falha) console.error('[projeto.mostrarPasta] o sistema não abriu a pasta');
@@ -251,6 +361,90 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       return 'recusado' in r ? { ...r, pilha } : { lote: r.lote, resumo: r.resumo, avisos: [], alvos: r.alvos, pilha };
     });
   }
+
+  // Backups (contrato 3.5 e 4, v1.6). Nenhum caminho vem da interface: os diálogos são do principal.
+  canal('backup.criar', Nada, async (): Promise<{ ok: true; id: string } | { erro: string }> => {
+    const p = atual;
+    if (!p) return SEM_PROJETO;
+    if (p.somenteLeitura) return { erro: MENSAGEM_SO_LEITURA_BACKUP };
+    try {
+      const info = await naFila(() => backupDoProjeto(p, 'manual'));
+      return info ? { ok: true, id: info.id } : SEM_PROJETO;
+    } catch (e) {
+      if (e instanceof ErroBackup) {
+        if (e.codigo === 'espaco') avisar(e.message);
+        return { erro: e.message };
+      }
+      registrar('backup.criar', e);
+      return { erro: MENSAGEM_GENERICA };
+    }
+  });
+  dados('backup.listar', Nada, (p) => listarBackups(p.pasta));
+  canal('backup.restaurar', IdBackupZ, ({ id }) => emSerie(() => restaurarDoProjeto(id)));
+  async function restaurarDoProjeto(id: string): Promise<RespostaAbrirProjeto | Recusa | SemProjeto> {
+    const p = atual;
+    if (!p) return SEM_PROJETO;
+    const recusa = (motivo: string, q: ProjetoAberto = p): Recusa => ({ recusado: true, motivo, pilha: q.pilha.estado(q.banco) });
+    let prefs: Preferencias;
+    try {
+      prefs = lerPreferencias(o.arquivoPreferencias);
+    } catch (e) {
+      registrar('backup.restaurar', e);
+      return recusa(MENSAGEM_GENERICA);
+    }
+    if (!prefs.modoAdministrador) return recusa(MENSAGEM_ADMIN_RESTAURAR);
+    const autor = prefs.nome.trim();
+    if (!autor) return recusa(MENSAGEM_SEM_NOME);
+    if (p.somenteLeitura) return recusa(MENSAGEM_SO_LEITURA_BACKUP);
+    // recusa antes de fechar o projeto o que já se sabe que não vai dar (id desconhecido, danificado, SHA-256 diferente)
+    try {
+      await conferirBackup(p.pasta, id);
+    } catch (e) {
+      if (e instanceof ErroBackup) return recusa(e.message);
+      registrar('backup.restaurar', e);
+      return recusa(MENSAGEM_GENERICA);
+    }
+    // para a agenda e espera o backup em andamento, fecha o projeto, restaura e reabre (pilha zerada)
+    await fecharProjetoAtual();
+    let falha: string | null = null;
+    try {
+      await restaurarBackup(p.pasta, id, autor);
+    } catch (e) {
+      if (e instanceof ErroBackup) falha = e.message;
+      else {
+        registrar('backup.restaurar', e);
+        falha = MENSAGEM_GENERICA;
+      }
+    }
+    // até a Tarefa 3, reabre por abrirProjeto (sem a sequência de checagens)
+    const aberto = await abrirEPreparar(p.idProjeto);
+    if (falha === null || 'erro' in aberto || !atual) return aberto;
+    return recusa(falha, atual);
+  }
+  dados('backup.exportar', IdBackupZ, async (p, { id }): Promise<{ ok: true } | { erro: string }> => {
+    const info = listarBackups(p.pasta).find((b) => b.id === id);
+    if (!info) return { erro: 'Backup não encontrado.' };
+    const j = o.janela();
+    const opcoes = { title: 'Exportar backup', defaultPath: `${info.id}.sqlite`, filters: [{ name: 'Banco do Sistemica', extensions: ['sqlite'] }] };
+    const r = j ? await dialog.showSaveDialog(j, opcoes) : await dialog.showSaveDialog(opcoes);
+    if (r.canceled || !r.filePath) return { erro: 'cancelado' };
+    try {
+      exportarBackup(p.pasta, info.id, r.filePath);
+      return { ok: true };
+    } catch (e) {
+      registrar('backup.exportar', e);
+      return { erro: e instanceof ErroBackup ? e.message : MENSAGEM_GENERICA };
+    }
+  });
+  canal('backup.escolherPasta', Nada, async (): Promise<{ pasta: string } | { erro: 'cancelado' }> => {
+    const j = o.janela();
+    const opcoes = { title: 'Pasta de cópias de segurança', properties: ['openDirectory' as const, 'createDirectory' as const] };
+    const r = j ? await dialog.showOpenDialog(j, opcoes) : await dialog.showOpenDialog(opcoes);
+    const pasta = r.filePaths[0];
+    if (r.canceled || !pasta) return { erro: 'cancelado' };
+    gravarPastaCopias(o.arquivoPreferencias, pasta);
+    return { pasta };
+  });
 
   canal('app.prontoParaFechar', Nada, () => {
     aoFicarPronto?.();

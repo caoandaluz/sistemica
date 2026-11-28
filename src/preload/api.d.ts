@@ -3,8 +3,11 @@
 // do canal. Canal de dados sem projeto aberto devolve `{ erro: 'sem-projeto' }`.
 import type { EntradaLote } from '../compartilhado/operacoes';
 import type {
-  Alvo, CodigoInfo, EstadoEmbutido, EventoResumo, Ficha, LinhaTabela, PilhaEstado, Preferencias, Recusa, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto, VideoId,
+  Alvo, BackupInfo, CodigoInfo, EstadoEmbutido, EventoResumo, Ficha, LinhaTabela, PilhaEstado, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoLote,
+  Segmento, SemProjeto, VideoId,
 } from '../compartilhado/tipos';
+
+export type { RespostaAbrirProjeto } from '../compartilhado/tipos';
 
 export type ProvaBanco = { motor: 'node:sqlite'; versaoSqlite: string; pragmas: Record<string, unknown>; ok: boolean; erro?: string };
 
@@ -17,9 +20,6 @@ export type RespostaAbrirPacote =
   | { idProjeto: string }
   | { erro: 'ja-instalado'; detalhe: string; idProjeto: string }
   | { erro: 'cancelado' | 'invalido' | 'falha'; detalhe?: string };
-export type RespostaAbrirProjeto =
-  | { somenteLeitura: boolean; motivo?: string; videoDisponivel: Record<VideoId, boolean> }
-  | { erro: 'banco-danificado'; backups: unknown[] };
 export type RespostaReconstruir = { igual: boolean; diferencas: string[] };
 
 export interface ApiSistemica {
@@ -28,7 +28,7 @@ export interface ApiSistemica {
   provaBanco(): Promise<ProvaBanco>;
   preferencias: {
     obter(): Promise<Preferencias>;
-    /** Valor fora do esquema é recusado (a promessa rejeita) e nada é gravado. */
+    /** Valor fora do esquema é recusado (a promessa rejeita) e nada é gravado. `pastaCopias` sempre é recusada (só `backup.escolherPasta`). */
     mudar<K extends keyof Preferencias>(p: { chave: K; valor: Preferencias[K] }): Promise<void>;
   };
   projeto: {
@@ -58,6 +58,21 @@ export interface ApiSistemica {
   /** 50 eventos por página, mais recentes primeiro; `pagina` começa em 0. */
   historico: { consultar(p: { alvo?: Alvo; pagina: number }): Promise<EventoResumo[] | SemProjeto> };
   reconstruir: { conferir(): Promise<RespostaReconstruir | SemProjeto> };
+  /** Backups do projeto aberto (contrato 3.5). Nenhum caminho passa por aqui: os diálogos são do principal. */
+  backup: {
+    /** Backup `manual` agora. */
+    criar(): Promise<{ ok: true; id: string } | { erro: string }>;
+    /** Mais recentes primeiro. */
+    listar(): Promise<BackupInfo[] | SemProjeto>;
+    /** Modo administrador. Fecha o projeto, restaura e reabre (a pilha zera): a interface recarrega tudo. */
+    restaurar(p: { id: string }): Promise<RespostaAbrirProjeto | Recusa | SemProjeto>;
+    /** Diálogo de salvar; `{ erro: 'cancelado' }` se fechado sem escolher. */
+    exportar(p: { id: string }): Promise<{ ok: true } | { erro: string }>;
+    /** Diálogo de pasta; grava a preferência `pastaCopias`. */
+    escolherPasta(): Promise<{ pasta: string } | { erro: 'cancelado' }>;
+    /** Evento `backup.aviso` (uma vez por motivo e sessão); avisos de antes da inscrição chegam na hora. Devolve a função que desfaz a inscrição. */
+    aoAvisar(fn: (msg: string) => void): () => void;
+  };
   /**
    * Descarga ao fechar: `fn` roda quando o principal avisa que a janela vai fechar (ele espera até 3 s por todas).
    * Devolve a função que desfaz o registro.
