@@ -305,8 +305,23 @@ test('teclado: Enter salva e avança, Enter no campo de comentário quebra a lin
     await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(a!));
     expect(await n(app, 'lote.aplicar')).toBe(0);
 
-    // Esc fecha sem gravar nada
+    // Esc com o comentário escrito pergunta antes; "Continuar revisando" (o padrão, com o foco) mantém o texto
     await page.keyboard.press('Escape');
+    const pergunta = page.getByTestId('rapida-descartar');
+    await expect(pergunta).toContainText('Descartar o que você mudou neste comentário?');
+    await expect(pergunta.getByRole('button', { name: 'Continuar revisando' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(pergunta).toHaveCount(0);
+    await expect(janela(page)).toBeVisible();
+    await expect(campo).toHaveValue('linha 1\nlinha 2');
+    // Esc de novo e, agora, "Descartar": fecha sem gravar nada
+    await page.keyboard.press('Escape');
+    await expect(pergunta).toBeVisible();
+    await page.keyboard.press('Escape'); // Esc na pergunta = continuar revisando
+    await expect(pergunta).toHaveCount(0);
+    await expect(janela(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await pergunta.getByRole('button', { name: 'Descartar', exact: true }).click();
     await expect(janela(page)).toHaveCount(0);
     expect(await n(app, 'lote.aplicar')).toBe(0);
     expect((await fichaDe(page, a!)).anotacoes).toEqual([]);
@@ -473,16 +488,119 @@ test('a Ficha aberta pela Revisão (pela lista ou pela janela) anda na ordem da 
   }
 });
 
+test('com mudanças não gravadas, o "x" e o Pular perguntam antes; "Abrir ficha completa" grava um lote e a anotação aparece na Ficha', async () => {
+  const { app, page } = await abrir();
+  try {
+    const [a, b] = await primeirasLinhas(page, 2);
+    const pergunta = page.getByTestId('rapida-descartar');
+    await linhaDaLista(page, a!).getByRole('button', { name: /^Revisar/ }).click();
+    const campo = janela(page).getByLabel('Comentário da revisão (opcional)');
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(a!));
+
+    // sem mudança nenhuma, o "x" fecha direto
+    await janela(page).getByRole('button', { name: 'Fechar sem salvar' }).click();
+    await expect(janela(page)).toHaveCount(0);
+    await expect(pergunta).toHaveCount(0);
+
+    // com mudança: o "x" e o Pular perguntam; "Continuar revisando" mantém tudo
+    await linhaDaLista(page, a!).getByRole('button', { name: /^Revisar/ }).click();
+    await janela(page).getByRole('radio', { name: 'Analisar', exact: true }).check();
+    await campo.fill('texto que não pode se perder');
+    await janela(page).getByRole('button', { name: 'Fechar sem salvar' }).click();
+    await expect(pergunta).toBeVisible();
+    await pergunta.getByRole('button', { name: 'Continuar revisando' }).click();
+    await expect(campo).toHaveValue('texto que não pode se perder');
+    await janela(page).getByRole('button', { name: 'Pular' }).click();
+    await expect(pergunta).toBeVisible();
+    await pergunta.getByRole('button', { name: 'Continuar revisando' }).click();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(a!));
+    // "Descartar" no Pular avança sem gravar
+    await janela(page).getByRole('button', { name: 'Pular' }).click();
+    await pergunta.getByRole('button', { name: 'Descartar', exact: true }).click();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(b!));
+    expect(await n(app, 'lote.aplicar')).toBe(0);
+    expect((await fichaDe(page, a!)).anotacoes).toEqual([]);
+
+    // "Abrir ficha completa" com rascunho sujo: grava um lote e a Ficha já mostra a anotação
+    await janela(page).getByRole('radio', { name: 'Confiável', exact: true }).check();
+    await campo.fill('anotação feita na revisão rápida');
+    await janela(page).getByRole('button', { name: 'Abrir ficha completa' }).click();
+    await expect(janela(page)).toHaveCount(0);
+    await expect(page.getByTestId('ficha-id')).toHaveText(`${NOME_VIDEO[b!.video]} · ${b!.id}`);
+    await expect(page.getByTestId('ficha')).toContainText('anotação feita na revisão rápida');
+    expect(await n(app, 'lote.aplicar')).toBe(1);
+    expect((await fichaDe(page, b!)).linha.estado).toBe('confiavel');
+    expect((await pilhaDe(page)).desfazer).toBe(`Revisão rápida de ${b!.video} ${b!.id}`);
+  } finally {
+    await app.close();
+  }
+});
+
+test('Ctrl+Z com a janela aberta: o estado que ninguém tocou acompanha a ficha, e Salvar e próximo não regrava o estado velho', async () => {
+  const { app, page } = await abrir();
+  try {
+    const l = (await todasAsLinhas(page)).find((x) => x.grupos.length > 0 && x.estado === 'nao_revisado')!;
+    expect(l).toBeDefined();
+    const alvo: Alvo = { video: l.video, id: l.id };
+    // outra tela muda o estado para Analisar antes de a janela abrir
+    await page.evaluate((a) => window.sistemica.lote.aplicar({ descricao: 'Estado pela Tabela', operacoes: [{ tipo: 'estado.mudar', alvo: a, valor: 'analisar' }] }), alvo);
+    await so(page).uncheck();
+    await page.getByLabel('Buscar no texto ou no ID').fill(alvo.id);
+    await linhaDaLista(page, alvo).getByRole('button', { name: /^Revisar/ }).click();
+    await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(alvo));
+    const estado = janela(page).getByRole('radiogroup', { name: 'Estado' });
+    await expect(estado.getByRole('radio', { name: 'Analisar', exact: true })).toBeChecked();
+
+    // Ctrl+Z (foco fora de campo de texto) desfaz a mudança feita por fora: as pílulas voltam a "não revisado"
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => n(app, 'desfazer')).toBe(1);
+    await expect(estado.getByRole('radio', { checked: true })).toHaveCount(0);
+    expect((await fichaDe(page, alvo)).linha.estado).toBe('nao_revisado');
+
+    // Salvar e próximo não grava estado nenhum: o rascunho não tocou no estado
+    const lotes = await n(app, 'lote.aplicar');
+    await janela(page).getByRole('button', { name: 'Salvar e próximo' }).click();
+    await expect(page.getByTestId('rapida-titulo')).not.toHaveText(tituloDe(alvo));
+    expect(await n(app, 'lote.aplicar')).toBe(lotes);
+    expect((await fichaDe(page, alvo)).linha.estado).toBe('nao_revisado');
+  } finally {
+    await app.close();
+  }
+});
+
 test('com um grupo aberto, a lista ainda mostra pelo menos 8 linhas', async () => {
   const { app, page } = await abrir('*');
   try {
     await so(page).uncheck();
+    const altura = () => page.evaluate(() => window.innerHeight);
+    const borda = async () => {
+      const caixa = (await page.getByTestId('revisao-lista').boundingBox())!;
+      return { caixa, dentro: caixa.y + caixa.height <= (await altura()) + 1 };
+    };
+    // o painel mais alto (R10-H4, com a resposta em bloco): a lista tem altura para 8 linhas e o fundo dela está na janela
     await page.getByTestId('chip-r10-h4').click();
     await expect(page.getByTestId('painel-verificar')).toBeVisible();
-    const caixa = (await page.getByTestId('revisao-lista').boundingBox())!;
-    expect(Math.floor((caixa.height - 32) / 48)).toBeGreaterThanOrEqual(8);
-    // o painel continua ali: dá para responder ao grupo
-    await expect(page.getByRole('button', { name: 'Aprovar todos (sim)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Aprovar todos (sim)' })).toBeVisible(); // dá para responder ao grupo
+    const r10 = await borda();
+    expect(Math.floor((r10.caixa.height - 32) / 48)).toBeGreaterThanOrEqual(8);
+    expect(r10.dentro).toBe(true);
+
+    // um grupo com muitas linhas: conta as linhas desenhadas que estão de fato à vista (dentro da lista e da janela)
+    const grande = (await grupos(page)).filter((g) => g.membros >= 8).sort((x, y) => y.membros - x.membros)[0]!;
+    await page.getByTestId(`chip-${grande.id}`).click();
+    await expect(page.getByTestId('painel-verificar')).toBeVisible();
+    await expect.poll(() => total(page)).toBe(grande.membros);
+    const aVista = await page.evaluate(() => {
+      const lista = document.querySelector('[data-testid=revisao-lista]')!.getBoundingClientRect();
+      const topo = lista.top + 32; // o cabeçalho da lista
+      const fundo = Math.min(lista.bottom, window.innerHeight);
+      return [...document.querySelectorAll('[data-testid=linha-revisao]')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.top >= topo - 1 && r.bottom <= fundo + 1;
+      }).length;
+    });
+    expect(aVista).toBeGreaterThanOrEqual(8);
+    expect((await borda()).dentro).toBe(true);
   } finally {
     await app.close();
   }

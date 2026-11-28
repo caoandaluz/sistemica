@@ -26,3 +26,16 @@ describe('fila da Ficha', () => {
     expect(lojaFila.obter().alvos).toEqual([]);
   });
 });
+
+describe('Ficha aberta por outro caminho que não a Tabela nem a Revisão', () => {
+  it('o "Abrir" do aviso de desfazer esquece a fila guardada (nunca usa uma fila velha da Revisão)', async () => {
+    const { abrirDestino } = await import('../../../src/renderer/estado/app');
+    definirFila('revisao', [a('C0001'), a('C0002')]);
+    abrirDestino({ aba: 'ficha', alvo: a('C0001') });
+    expect(lojaFila.obter()).toEqual({ origem: 'tabela', alvos: [] });
+    // outros destinos não mexem na fila
+    definirFila('revisao', [a('C0001')]);
+    abrirDestino({ aba: 'revisao' });
+    expect(lojaFila.obter().alvos).toEqual([a('C0001')]);
+  });
+});

@@ -11,9 +11,11 @@ import { fatiasDestacadas } from '../ficha/destaques';
 import { nomeDoCodigo } from '../tabela/colunas';
 import { lojaTabela } from '../tabela/lojaTabela';
 import { abrirFichaPelaRevisao, abrirRapida, fecharRapida, lojaRevisao, proximoDaVista } from './lojaRevisao';
-import { codigosMarcados, comCodigosMarcados, descricaoDoRascunho, operacoesDoRascunho, rascunhoInicial, type Rascunho } from './rascunhoRevisao';
+import { codigosMarcados, comCodigosMarcados, comEstado, comPosicao, descricaoDoRascunho, operacoesDoRascunho, rascunhoInicial, rebasear, type Rascunho } from './rascunhoRevisao';
 
 export const AVISO_FIM_DA_LISTA = 'Fim da lista';
+export const AVISO_SO_LEITURA = 'Este projeto está aberto só para leitura.';
+export const PERGUNTA_DESCARTAR = 'Descartar o que você mudou neste comentário?';
 
 const POSICOES: Posicao[] = ['A', 'I', 'C']; // alinhado, indeterminado, contrário (a ordem do desenho)
 const ESTADOS: EstadoRevisao[] = ['confiavel', 'nao_confiavel', 'analisar', 'analisado'];
@@ -65,12 +67,15 @@ function Janela({ alvo }: { alvo: Alvo }) {
   const [rascunho, setRascunho] = useState<Rascunho | null>(null);
   const [editorAberto, setEditorAberto] = useState(false);
   const [ocupado, setOcupado] = useState(false);
+  const [descartar, setDescartar] = useState<'fechar' | 'pular' | null>(null);
   const rascunhoDe = useRef<string | null>(null);
+  const fichaRef = useRef<Ficha | null>(null);
+  const botaoContinuar = useRef<HTMLButtonElement>(null);
   const ocupadoRef = useRef(false);
 
   const podeEditarCodigos = admin && !somenteLeitura;
 
-  // a ficha do comentário aberto; o rascunho recomeça a cada comentário novo (e não quando a pilha muda por outro caminho)
+  // a ficha do comentário aberto; o rascunho recomeça a cada comentário novo e, quando a pilha muda, é refeito sobre a ficha nova
   useEffect(() => {
     let vivo = true;
     const a = apiReal();
@@ -86,11 +91,17 @@ function Janela({ alvo }: { alvo: Alvo }) {
           return;
         }
         setCarga({ chave, ficha: r });
+        const velha = fichaRef.current;
         if (rascunhoDe.current !== chave) {
           rascunhoDe.current = chave;
           setRascunho(rascunhoInicial(r));
           setEditorAberto(false);
+          setDescartar(null);
+        } else if (velha) {
+          // a ficha mudou por baixo da janela (Ctrl+Z, outra tela): o que o usuário não tocou acompanha a ficha nova
+          setRascunho((atual) => (atual ? rebasear(velha, r, atual) : atual));
         }
+        fichaRef.current = r;
       },
       () => vivo && setCarga({ chave, erro: true }),
     );
@@ -125,12 +136,17 @@ function Janela({ alvo }: { alvo: Alvo }) {
     }
   };
 
+  // o que o rascunho grava agora: só o que o usuário tocou, e sem código quando não há modo administrador
+  const operacoesAgora = () => (ficha && rascunho ? operacoesDoRascunho(alvo, ficha, rascunho, { codigos: podeEditarCodigos }) : []);
+  const sujo = operacoesAgora().length > 0;
+
   const salvar = async () => {
     if (ocupadoRef.current || !ficha || !rascunho) return;
     ocupadoRef.current = true;
     setOcupado(true);
+    setDescartar(null);
     try {
-      const ops = operacoesDoRascunho(alvo, ficha, rascunho);
+      const ops = operacoesAgora();
       // sem mudança, só avança (sem o aviso de "nada para mudar"); com mudança, um lote só e, se falhar, a janela fica como está
       if (ops.length > 0 && (await aplicarLoteDetalhado(descricaoDoRascunho(alvo, ops), ops)) === 'falhou') return;
       avancar();
@@ -140,11 +156,43 @@ function Janela({ alvo }: { alvo: Alvo }) {
     }
   };
 
-  const pular = () => {
-    if (!ocupadoRef.current) avancar();
-  };
-  const abrirFicha = () => {
+  // com mudanças não gravadas, fechar e pular perguntam antes (o padrão é continuar revisando)
+  const pedirFechar = () => {
     if (ocupadoRef.current) return;
+    if (sujo) setDescartar('fechar');
+    else fecharRapida();
+  };
+  const pedirPular = () => {
+    if (ocupadoRef.current) return;
+    if (sujo) setDescartar('pular');
+    else avancar();
+  };
+  const continuarRevisando = () => {
+    setDescartar(null);
+    caixa.current?.focus();
+  };
+  const descartarMudancas = () => {
+    const o = descartar;
+    setDescartar(null);
+    if (o === 'fechar') fecharRapida();
+    else if (o === 'pular') avancar();
+  };
+  // "Abrir ficha completa" grava antes o que há no rascunho, como um lote só; se o principal recusar, fica aqui (o aviso traz o motivo)
+  const abrirFicha = async () => {
+    if (ocupadoRef.current) return;
+    const ops = operacoesAgora();
+    if (ops.length > 0) {
+      ocupadoRef.current = true;
+      setOcupado(true);
+      try {
+        if ((await aplicarLoteDetalhado(descricaoDoRascunho(alvo, ops), ops)) === 'falhou') return;
+      } finally {
+        ocupadoRef.current = false;
+        setOcupado(false);
+      }
+    }
+    const aberta = lojaRevisao.obter().rapida;
+    if (!aberta || chaveAlvo(aberta) !== chave) return;
     fecharRapida();
     abrirFichaPelaRevisao(alvo);
   };
@@ -155,14 +203,19 @@ function Janela({ alvo }: { alvo: Alvo }) {
   aoTeclar.current = (e) => {
     const el = e.target instanceof Element ? e.target : null;
     if (e.key === 'Escape') {
+      if (descartar !== null) {
+        e.preventDefault();
+        continuarRevisando();
+        return;
+      }
       if (document.querySelector('.rapida-caixa [role="tooltip"]')) return; // o "i" aberto fecha primeiro (ele mesmo trata o Esc)
       e.preventDefault();
       if (editorAberto) setEditorAberto(false);
-      else fecharRapida();
+      else pedirFechar();
       return;
     }
     if (e.key === 'Enter') {
-      if (e.isComposing || e.shiftKey || e.altKey) return;
+      if (e.isComposing || e.shiftKey || e.altKey || descartar !== null) return;
       if (el?.closest('textarea')) {
         if (e.ctrlKey || e.metaKey) {
           e.preventDefault();
@@ -205,6 +258,9 @@ function Janela({ alvo }: { alvo: Alvo }) {
   }, []);
 
   const mudar = (parte: Partial<Rascunho>) => setRascunho((r) => (r ? { ...r, ...parte } : r));
+  useEffect(() => {
+    if (descartar !== null) botaoContinuar.current?.focus();
+  }, [descartar]);
   const temas = ficha?.aplicacoes.filter((a) => a.camada === 'r17') ?? [];
   const semCodigo = ficha?.aplicacoes.some((a) => a.camada === 'literal' && a.codigo === 'SEM') ?? false;
   const tirarCodigo = (codigo: string) => {
@@ -228,7 +284,7 @@ function Janela({ alvo }: { alvo: Alvo }) {
           )}
           <span className="faixa-espaco" />
           <Info texto="Revise o comentário sem sair da lista. “Salvar e próximo” grava tudo o que você mudou aqui como uma ação só (Ctrl+Z desfaz tudo de uma vez) e abre o seguinte da lista. Enter salva e avança; Esc fecha sem gravar. No campo de comentário, Enter quebra a linha e Ctrl+Enter salva." />
-          <button type="button" className="botao botao-icone" aria-label="Fechar sem salvar" title="Fechar sem salvar (Esc)" onClick={() => fecharRapida()}>
+          <button type="button" className="botao botao-icone" aria-label="Fechar sem salvar" title="Fechar sem salvar (Esc)" onClick={pedirFechar}>
             ×
           </button>
         </header>
@@ -301,8 +357,8 @@ function Janela({ alvo }: { alvo: Alvo }) {
                 )}
               </ul>
               {!podeEditarCodigos && (
-                <p className="rapida-aviso-admin" role="note" data-testid="rapida-aviso-admin">
-                  {AVISO_MODO_ADMIN}
+                <p className="rapida-aviso-admin" role="note" data-testid={somenteLeitura ? 'rapida-aviso-leitura' : 'rapida-aviso-admin'}>
+                  {somenteLeitura ? AVISO_SO_LEITURA : AVISO_MODO_ADMIN}
                 </p>
               )}
             </div>
@@ -315,7 +371,7 @@ function Janela({ alvo }: { alvo: Alvo }) {
                 valor={rascunho.posicao}
                 opcoes={POSICOES.map((p) => ({ valor: p, rotulo: ROTULO_POSICAO[p] }))}
                 desligado={somenteLeitura}
-                aoEscolher={(posicao) => mudar({ posicao })}
+                aoEscolher={(posicao) => setRascunho((r) => (r ? comPosicao(r, posicao) : r))}
               />
               <span className="rapida-rotulo rapida-rotulo-estado">Estado:</span>
               <Opcoes
@@ -324,7 +380,7 @@ function Janela({ alvo }: { alvo: Alvo }) {
                 valor={rascunho.estado}
                 opcoes={ESTADOS.map((e) => ({ valor: e, rotulo: ROTULO_ESTADO[e] }))}
                 desligado={somenteLeitura}
-                aoEscolher={(estado) => mudar({ estado })}
+                aoEscolher={(estado) => setRascunho((r) => (r ? comEstado(r, estado) : r))}
               />
               <Info texto="Não revisado: ninguém olhou ainda (nenhuma opção marcada). Confiável: conferido e certo. Não confiável: a codificação tem problema. Analisar: precisa de uma segunda olhada. Analisado: já entrou na análise." />
             </div>
@@ -346,12 +402,25 @@ function Janela({ alvo }: { alvo: Alvo }) {
           </>
         )}
 
+        {descartar !== null && (
+          <div className="rapida-descartar" role="alertdialog" aria-label={PERGUNTA_DESCARTAR} data-testid="rapida-descartar">
+            <strong>{PERGUNTA_DESCARTAR}</strong>
+            <span className="faixa-espaco" />
+            <button type="button" className="botao" onClick={descartarMudancas}>
+              Descartar
+            </button>
+            <button type="button" className="botao botao-principal" ref={botaoContinuar} onClick={continuarRevisando}>
+              Continuar revisando
+            </button>
+          </div>
+        )}
+
         <footer className="rapida-rodape">
-          <button type="button" className="botao" onClick={abrirFicha}>
+          <button type="button" className="botao" onClick={() => void abrirFicha()}>
             Abrir ficha completa
           </button>
           <span className="faixa-espaco" />
-          <button type="button" className="botao" onClick={pular}>
+          <button type="button" className="botao" onClick={pedirPular}>
             Pular
           </button>
           <button type="button" className="botao botao-principal" aria-busy={ocupado} onClick={() => void salvar()}>

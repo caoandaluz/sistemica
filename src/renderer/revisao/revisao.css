@@ -95,3 +95,4 @@ body.tema-escuro .rapida-texto mark { background: color-mix(in srgb, #f2c94c 38%
 .rapida-comentario { display: grid; gap: 4px; }
 .rapida-comentario textarea { width: 100%; box-sizing: border-box; resize: vertical; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--borda); background: var(--superficie); color: var(--texto); font: inherit; }
 .rapida-rodape { display: flex; align-items: center; gap: 8px; }
+.rapida-descartar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 12px; border-radius: 8px; border: 1px solid #b3362f; }

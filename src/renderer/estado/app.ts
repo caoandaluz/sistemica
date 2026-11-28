@@ -212,6 +212,8 @@ export const desfazer = () => acompanhar(passo('desfazer'));
 export const refazer = () => acompanhar(passo('refazer'));
 
 export function abrirDestino(d: Destino): void {
+  // a Ficha que o aviso abre não veio da Tabela nem da Revisão: vale a vista atual da Tabela, nunca uma fila velha
+  if (d.aba === 'ficha') reiniciarFila();
   ir(d);
   mostrarAviso(null);
 }

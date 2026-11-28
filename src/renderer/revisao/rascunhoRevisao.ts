@@ -13,11 +13,42 @@ export type Rascunho = {
   estado: EstadoRevisao;
   /** "Comentário da revisão": vira uma anotação (decisão registrada em docs/decisoes/revisao-etapa2.md). */
   comentario: string;
+  /**
+   * O que o usuário mexeu. Só campo tocado gera operação: um campo que ninguém tocou acompanha a ficha, mesmo que ela
+   * mude por baixo da janela (Ctrl+Z, outra tela), e nunca desfaz uma mudança feita por fora.
+   */
+  tocados: { posicao: boolean; estado: boolean; codigos: boolean };
 };
 
-/** O rascunho de quem acabou de abrir a janela: nada mudado. */
+/** O rascunho de quem acabou de abrir a janela: nada mudado, nada tocado. */
 export function rascunhoInicial(ficha: Ficha): Rascunho {
-  return { remover: [], adicionar: [], posicao: ficha.linha.posicao, estado: ficha.linha.estado, comentario: '' };
+  return {
+    remover: [],
+    adicionar: [],
+    posicao: ficha.linha.posicao,
+    estado: ficha.linha.estado,
+    comentario: '',
+    tocados: { posicao: false, estado: false, codigos: false },
+  };
+}
+
+export const comPosicao = (r: Rascunho, posicao: Posicao): Rascunho => ({ ...r, posicao, tocados: { ...r.tocados, posicao: true } });
+export const comEstado = (r: Rascunho, estado: EstadoRevisao): Rascunho => ({ ...r, estado, tocados: { ...r.tocados, estado: true } });
+
+/**
+ * A ficha de partida mudou (a janela a leu de novo): o que o usuário tocou continua como ele deixou (os códigos, como
+ * conjunto escolhido, refeitos sobre as aplicações da ficha nova); o que ele não tocou passa a ser o da ficha nova.
+ */
+export function rebasear(velha: Ficha, nova: Ficha, r: Rascunho): Rascunho {
+  const base = rascunhoInicial(nova);
+  const parcial: Rascunho = {
+    ...base,
+    comentario: r.comentario,
+    tocados: r.tocados,
+    ...(r.tocados.posicao ? { posicao: r.posicao } : {}),
+    ...(r.tocados.estado ? { estado: r.estado } : {}),
+  };
+  return r.tocados.codigos ? comCodigosMarcados(nova, parcial, new Set(codigosMarcados(velha, r))) : parcial;
 }
 
 /** Os códigos que o rascunho deixa marcados: os da ficha que não saíram, na ordem dela, e depois os acrescentados. */
@@ -38,30 +69,32 @@ export function comCodigosMarcados(inicial: Ficha, r: Rascunho, marcados: Set<st
   const daFicha = new Set(editaveis.map((a) => a.codigo));
   return {
     ...r,
+    tocados: { ...r.tocados, codigos: true },
     remover: editaveis.filter((a) => !marcados.has(a.codigo)).map((a) => a.aplicacaoId),
     adicionar: [...marcados].filter((c) => c !== SEM && !daFicha.has(c)),
   };
 }
 
 /**
- * Só o que mudou em relação à ficha de partida, nesta ordem: códigos tirados, códigos acrescentados, posição, estado e,
+ * Só o que o usuário tocou e difere da ficha de agora (a última lida), nesta ordem: códigos tirados, códigos acrescentados, posição, estado e,
  * se o comentário não é vazio, a anotação. O SEM e os temas do vídeo (R17) nunca se editam aqui, e um código já presente
  * não é acrescentado de novo.
  */
-export function operacoesDoRascunho(alvo: Alvo, inicial: Ficha, r: Rascunho): Operacao[] {
+export function operacoesDoRascunho(alvo: Alvo, inicial: Ficha, r: Rascunho, opcoes: { codigos?: boolean } = {}): Operacao[] {
   const a: Alvo = { video: alvo.video, id: alvo.id };
   const editaveis = codigosEditaveis(inicial.aplicacoes);
   const ids = new Set(editaveis.map((x) => x.aplicacaoId));
   const presentes = new Set(editaveis.map((x) => x.codigo));
   const ops: Operacao[] = [];
 
-  for (const id of new Set(r.remover)) if (ids.has(id)) ops.push({ tipo: 'codigo.remover', alvo: a, aplicacaoId: id });
-  for (const codigo of new Set(r.adicionar)) {
+  const comCodigos = r.tocados.codigos && opcoes.codigos !== false;
+  for (const id of comCodigos ? new Set(r.remover) : []) if (ids.has(id)) ops.push({ tipo: 'codigo.remover', alvo: a, aplicacaoId: id });
+  for (const codigo of comCodigos ? new Set(r.adicionar) : []) {
     if (codigo === SEM || presentes.has(codigo)) continue;
     ops.push({ tipo: 'codigo.adicionar', alvo: a, codigo, citacao: '', fonte: 'especialista', camada: 'literal' });
   }
-  if (r.posicao !== inicial.linha.posicao) ops.push({ tipo: 'posicao.mudar', alvo: a, valor: r.posicao });
-  if (r.estado !== inicial.linha.estado) ops.push({ tipo: 'estado.mudar', alvo: a, valor: r.estado });
+  if (r.tocados.posicao && r.posicao !== inicial.linha.posicao) ops.push({ tipo: 'posicao.mudar', alvo: a, valor: r.posicao });
+  if (r.tocados.estado && r.estado !== inicial.linha.estado) ops.push({ tipo: 'estado.mudar', alvo: a, valor: r.estado });
   const texto = r.comentario.trim();
   if (texto !== '') ops.push({ tipo: 'anotacao.criar', alvo: a, texto });
   return ops;
