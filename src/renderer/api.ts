@@ -23,6 +23,13 @@ export type ApiCasca = Pick<ApiSistemica, 'preferencias' | 'pilha' | 'desfazer' 
   /** Pontos de salvamento e backups (Tarefa 8). */
   ponto?: ApiSistemica['ponto'];
   backup?: ApiSistemica['backup'];
+  /** Histórico de eventos (o número do último evento vai no recorte das exportações). */
+  historico?: ApiSistemica['historico'];
+  /** Esquema ativo e atores (análise, Etapa 3). */
+  esquema?: ApiSistemica['esquema'];
+  atores?: ApiSistemica['atores'];
+  /** Exportar tabela e gráfico (contrato 4, v1.8). */
+  exportar?: ApiSistemica['exportar'];
   /** Descarga ao fechar a janela (só o preload real tem). */
   aoAntesDeFechar?: ApiSistemica['aoAntesDeFechar'];
 };

@@ -2,8 +2,9 @@
 // `<AAAAMMDD-HHMMSS>-e<n>-<motivo>` (hora local, `n` = último evento, `-<k>` quando repete no mesmo segundo). A cópia
 // sai da conexão de escrita (`VACUUM INTO`) para `<id>.sqlite.parcial`; `integrity_check` e SHA-256 rodam numa thread à
 // parte (`trabalhador-backup.ts`) e só então o arquivo ganha o nome final. Depois vêm o `.json`, a rotação e o espelho
-// na pasta de cópias. Nada é apagado antes de o novo passar na conferência; `antes-restauracao`, `danificado` e `manual`
-// nunca são apagados. A restauração roda com o projeto fechado. Nenhuma mensagem leva texto de comentário.
+// na pasta de cópias. Nada é apagado antes de o novo passar na conferência; `antes-restauracao`, `danificado`, `manual`
+// e (v1.8) `antes-migracao` nunca são apagados. A restauração roda com o projeto fechado. Nenhuma mensagem leva texto
+// de comentário.
 import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -17,14 +18,17 @@ export const ID_BACKUP = /^\d{8}-\d{6}-e\d+-[a-z-]+(-\d+)?$/;
 const PARTES_ID = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-e(\d+)-([a-z-]+?)(?:-(\d+))?$/;
 
 export const MOTIVOS_BACKUP = [
-  'abertura', 'periodico', 'antes-importacao', 'antes-esquema', 'antes-restauracao', 'manual', 'danificado',
+  'abertura', 'periodico', 'antes-importacao', 'antes-esquema', 'antes-restauracao', 'manual', 'danificado', 'antes-migracao',
 ] as const satisfies readonly MotivoBackup[];
 // todos os motivos do tipo estão na lista (o `satisfies` acima confere o outro lado)
 const _todosOsMotivos: [Exclude<MotivoBackup, (typeof MOTIVOS_BACKUP)[number]>] extends [never] ? true : never = true;
 void _todosOsMotivos;
 
-/** Protegidos pelo nome, não só pelo `.json`: nunca saem na rotação. O `manual` foi pedido pelo usuário (contrato 3.5, v1.7). */
-const PROTEGIDOS_PELO_NOME: ReadonlySet<MotivoBackup> = new Set<MotivoBackup>(['antes-restauracao', 'danificado', 'manual']);
+/**
+ * Protegidos pelo nome, não só pelo `.json`: nunca saem na rotação. O `manual` foi pedido pelo usuário (contrato 3.5,
+ * v1.7); o `antes-migracao` (v1.8) é o banco v1 de antes da migração, o único caminho de volta se ela der errado.
+ */
+const PROTEGIDOS_PELO_NOME: ReadonlySet<MotivoBackup> = new Set<MotivoBackup>(['antes-restauracao', 'danificado', 'manual', 'antes-migracao']);
 
 const PASTA_BACKUPS = 'backups';
 const ARQUIVO_BANCO = 'projeto.sqlite';

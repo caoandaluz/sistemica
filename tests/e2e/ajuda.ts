@@ -34,14 +34,32 @@ export function pacoteFicticio(): Promise<string> {
   return pacote;
 }
 
+let pacoteGrande_: Promise<string> | null = null;
+
+/**
+ * Zip do projeto sintético grande (4.335 comentários fictícios, Tarefa 3b), feito uma vez por execução por
+ * `fazer-pacote-grande.ts` (rodado pelo tsx, pelo mesmo motivo de `fazer-pacote.ts`).
+ */
+export function pacoteGrande(): Promise<string> {
+  pacoteGrande_ ??= (async () => {
+    const zip = join(pastaTemporaria('sistemica-e2e-pacote-grande-'), 'pacote-grande.zip');
+    await promisify(execFile)(process.execPath, [require.resolve('tsx/cli'), join(__dirname, 'fazer-pacote-grande.ts'), zip], { timeout: 240_000 });
+    return zip;
+  })();
+  return pacoteGrande_;
+}
+
 /**
  * Lança o app com `SISTEMICA_TESTE=1` e `SISTEMICA_DADOS_APP` (uma pasta nova, ou `dadosApp` para reabrir os mesmos
  * dados); com `pacote`, `SISTEMICA_PACOTE` substitui o diálogo de "Abrir pacote"; com `embutido`,
  * `SISTEMICA_PROJETO_EMBUTIDO` faz essa pasta valer como a `resources/projeto` do instalador "com projeto"; com
- * `conferidas` (`grupo=sha256,...` ou `*`), `SISTEMICA_CONFERIDAS` substitui `RESPOSTAS_CONFERIDAS`.
+ * `conferidas` (`grupo=sha256,...` ou `*`), `SISTEMICA_CONFERIDAS` substitui `RESPOSTAS_CONFERIDAS`; com
+ * `sugestaoAtores` (um JSON de ator → `{ pais, tipo }`, com atores fictícios), `SISTEMICA_SUGESTAO_ATORES` substitui
+ * `SUGESTAO_ATORES`; com `exportarPara` (uma pasta), `SISTEMICA_EXPORTAR_PARA` substitui o diálogo de `exportar.tabela` e
+ * `exportar.grafico`.
  */
 export async function lancar(
-  opcoes: { pacote?: string; dadosApp?: string; embutido?: string; conferidas?: string } = {},
+  opcoes: { pacote?: string; dadosApp?: string; embutido?: string; conferidas?: string; sugestaoAtores?: string; exportarPara?: string } = {},
 ): Promise<{ app: ElectronApplication; page: Page; dadosApp: string }> {
   const dadosApp = opcoes.dadosApp ?? pastaTemporaria('sistemica-e2e-dados-');
   const env: Record<string, string> = {};
@@ -52,6 +70,8 @@ export async function lancar(
     opcoes.pacote ? { SISTEMICA_PACOTE: opcoes.pacote } : {},
     opcoes.embutido ? { SISTEMICA_PROJETO_EMBUTIDO: opcoes.embutido } : {},
     opcoes.conferidas ? { SISTEMICA_CONFERIDAS: opcoes.conferidas } : {},
+    opcoes.sugestaoAtores ? { SISTEMICA_SUGESTAO_ATORES: opcoes.sugestaoAtores } : {},
+    opcoes.exportarPara ? { SISTEMICA_EXPORTAR_PARA: opcoes.exportarPara } : {},
   );
   const app = await electron.launch({ args: ['.'], env });
   repassarRegistro(app);

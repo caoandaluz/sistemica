@@ -1,4 +1,4 @@
-import type { Alvo, BackupInfo, PilhaEstado, Preferencias, RespostaAbrirProjeto, SemProjeto } from '../../compartilhado/tipos';
+import type { Alvo, BackupInfo, Mudou, PilhaEstado, Preferencias, RespostaAbrirProjeto, SemProjeto } from '../../compartilhado/tipos';
 import { api, type RespostaDesfazer } from '../api';
 import { reiniciarFila } from './fila';
 import { criarLoja } from './loja';
@@ -41,10 +41,31 @@ export function aoRecarregarTudo(fn: () => void | Promise<void>): () => void {
   };
 }
 
+const ouvintesDeMudou = new Set<(mudou: Mudou[]) => void | Promise<void>>();
+
+/**
+ * Quem guarda o esquema ativo ou os atores (a análise) se registra aqui: depois de um lote, desfazer, refazer ou
+ * restaurar ponto recebe o `mudou` do resultado (contrato 3.2, v1.8) e relê só o que ele lista.
+ */
+export function aoMudar(fn: (mudou: Mudou[]) => void | Promise<void>): () => void {
+  ouvintesDeMudou.add(fn);
+  return () => {
+    ouvintesDeMudou.delete(fn);
+  };
+}
+
+/** Avisa quem guarda esquema ativo e atores o que um lote mudou e espera a releitura. Vazio não avisa ninguém. */
+export async function avisarMudou(mudou: readonly Mudou[] | undefined): Promise<void> {
+  if (!mudou || mudou.length === 0) return;
+  const lista = [...new Set(mudou)];
+  await Promise.allSettled([...ouvintesDeMudou].map((f) => f(lista)));
+}
+
 /**
  * Depois de restaurar um ponto ou um backup quase tudo pode ter mudado, e a lista `alvos` do resultado só traz
  * comentários: relê a pilha, manda a Tabela mestre (linhas e códigos), a Ficha aberta e o livro de códigos recarregarem
- * (`atualizar`) e avisa quem guarda grupos de Verificar e contagens.
+ * (`atualizar`), avisa quem guarda grupos de Verificar e contagens e relê sempre o esquema ativo e os atores (contrato
+ * 3.2, `mudou`).
  */
 export async function recarregarTudo(): Promise<void> {
   const a = api();
@@ -57,7 +78,7 @@ export async function recarregarTudo(): Promise<void> {
     }
   }
   atualizar();
-  await Promise.allSettled([...ouvintesDeRecarga].map((f) => f()));
+  await Promise.allSettled([...[...ouvintesDeRecarga].map((f) => f()), avisarMudou(['esquema', 'atores'])]);
 }
 
 export async function carregarPreferencias(): Promise<void> {
@@ -280,6 +301,7 @@ export function tratarResposta(rotulo: 'Desfeito' | 'Refeito', r: RespostaDesfaz
     return;
   }
   void avisarAlvosMudados(r.alvos);
+  void avisarMudou(r.mudou);
   const primeiro = r.alvos[0];
   if (primeiro && !alvoEstaNaTela(lojaNavegacao.obter().atual, r.alvos)) {
     mostrarAviso({ texto: `${rotulo}: ${r.resumo}`, acao: { rotulo: 'Abrir', destino: { aba: 'ficha', alvo: primeiro } } });

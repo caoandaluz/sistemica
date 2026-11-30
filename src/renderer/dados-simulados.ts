@@ -81,6 +81,7 @@ function fabricar(i: number): LinhaTabela {
     regras: i % 3 === 0 ? ['R9'] : [],
     duvida: i % 12 === 0 ? 'trecho ambíguo' : '',
     momentos: elegivel ? [`[00:0${i % 10}:1${i % 10}–00:0${i % 10}:2${i % 10}]`] : [],
+    momentosSeg: elegivel ? [{ inicio: (i % 10) * 60 + 10 + (i % 10), fim: (i % 10) * 60 + 20 + (i % 10) }] : [],
     nAnotacoes: i % 13 === 0 ? 1 : 0,
     coordenada: false,
     grupos: gruposDaLinha(i),

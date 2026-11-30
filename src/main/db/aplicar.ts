@@ -113,6 +113,25 @@ export function alvoGrupo(alvo: string): string {
 export type RespostaGrupo = 'sim' | 'nao' | null;
 const ehResposta = (v: unknown): v is RespostaGrupo => v === 'sim' || v === 'nao' || v === null;
 
+/** `ator:<nome>` → nome do ator (v1.8); recusa outro formato. */
+export function alvoAtor(alvo: string): string {
+  if (!alvo.startsWith('ator:') || alvo.length === 'ator:'.length) throw new Error(`alvo de ator inválido: ${alvo}`);
+  return alvo.slice('ator:'.length);
+}
+
+function alvoEsquema(ev: EventoGravado): void {
+  if (ev.alvo !== 'projeto:esquema_ativo') throw new Error(`evento ${ev.n}: alvo de esquema inválido`);
+}
+
+/** Valor de `ator.classificar` (v1.8): `{ pais, tipo, fonte }`. */
+export type ValorAtor = { pais: string; tipo: string; fonte: 'sugestao' | 'pesquisador' };
+const TIPOS_ATOR = new Set(['', 'pessoa', 'partido', 'governo', 'instituicao', 'outro']);
+function ehValorAtor(v: unknown): v is ValorAtor {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const x = v as Record<string, unknown>;
+  return typeof x.pais === 'string' && typeof x.tipo === 'string' && TIPOS_ATOR.has(x.tipo) && (x.fonte === 'sugestao' || x.fonte === 'pesquisador');
+}
+
 function alvoCodigo(alvo: string): string {
   if (!alvo.startsWith('codigo:') || alvo.length === 'codigo:'.length) throw new Error(`alvo de código inválido: ${alvo}`);
   return alvo.slice('codigo:'.length);
@@ -252,6 +271,32 @@ export function aplicarEvento(banco: Banco, ev: EventoGravado, sentido: 'frente'
       umaLinha(instrucao(banco, 'UPDATE grupo_verificar SET resposta_atual = ? WHERE id = ?').run(para, id), ev, 'grupo');
       return;
     }
+    case 'esquema.ativar': {
+      // v1.8: o valor guarda os bytes do JSON do evento como estão, sem nova serialização (contrato 3.2)
+      alvoEsquema(ev);
+      const texto = sentido === 'frente' ? ev.depois : ev.antes;
+      if (para === null) {
+        instrucao(banco, "DELETE FROM projeto_config WHERE chave = 'esquema_ativo'").run();
+        return;
+      }
+      if (typeof para !== 'object' || Array.isArray(para)) throw new Error(`evento ${ev.n}: o esquema não é um objeto`);
+      instrucao(banco, "INSERT INTO projeto_config (chave, valor) VALUES ('esquema_ativo', ?) ON CONFLICT (chave) DO UPDATE SET valor = excluded.valor").run(texto);
+      return;
+    }
+    case 'ator.classificar': {
+      // v1.8: a linha de ator_info do ator vira `para`; `null` apaga a linha
+      const ator = alvoAtor(ev.alvo);
+      if (para === null) {
+        instrucao(banco, 'DELETE FROM ator_info WHERE ator = ?').run(ator);
+        return;
+      }
+      if (!ehValorAtor(para)) throw new Error(`evento ${ev.n}: classificação de ator inválida`);
+      instrucao(
+        banco,
+        'INSERT INTO ator_info (ator, pais, tipo, fonte) VALUES (?, ?, ?, ?) ON CONFLICT (ator) DO UPDATE SET pais = excluded.pais, tipo = excluded.tipo, fonte = excluded.fonte',
+      ).run(ator, para.pais, para.tipo, para.fonte);
+      return;
+    }
     default:
       throw new Error(`evento ${ev.n}: tipo de dados desconhecido: ${ev.tipo}`);
   }
@@ -301,6 +346,10 @@ function estadoAtual(banco: Banco, ev: EventoGravado): unknown {
       if (!l) throw new Error(`evento ${ev.n}: grupo ${ev.alvo} inexistente`);
       return l.resposta_atual;
     }
+    case 'ator.classificar': {
+      const l = instrucao(banco, 'SELECT pais, tipo, fonte FROM ator_info WHERE ator = ?').get(alvoAtor(ev.alvo)) as ValorAtor | undefined;
+      return l ? { pais: l.pais, tipo: l.tipo, fonte: l.fonte } : null;
+    }
     default:
       throw new Error(`evento ${ev.n}: tipo de dados desconhecido: ${ev.tipo}`);
   }
@@ -317,8 +366,17 @@ export function canonico(v: unknown): string {
   return JSON.stringify(v);
 }
 
-/** O estado atual do alvo é igual ao `antes` (ou ao `depois`) do evento? Eventos de registro não têm estado. */
+/**
+ * O estado atual do alvo é igual ao `antes` (ou ao `depois`) do evento? Eventos de registro não têm estado. Para
+ * `esquema.ativar` (v1.8, contrato 3.3) a comparação é entre cadeias: o texto guardado em `projeto_config` (ou `'null'`
+ * sem linha) contra o texto do evento.
+ */
 export function conferirAlvo(banco: Banco, ev: EventoGravado, esperado: 'antes' | 'depois'): boolean {
   if (ev.classe === 'registro') return true;
+  if (ev.tipo === 'esquema.ativar') {
+    alvoEsquema(ev);
+    const l = instrucao(banco, "SELECT valor FROM projeto_config WHERE chave = 'esquema_ativo'").get() as { valor: string } | undefined;
+    return (l?.valor ?? 'null') === ev[esperado];
+  }
   return canonico(estadoAtual(banco, ev)) === canonico(lerJson(ev[esperado], ev));
 }

@@ -279,8 +279,11 @@ describe('avisos do principal', () => {
 
 describe('rótulos e formatos', () => {
   it('todo motivo de backup tem rótulo em português', () => {
-    expect(Object.keys(ROTULO_MOTIVO_BACKUP).sort()).toEqual(['abertura', 'antes-esquema', 'antes-importacao', 'antes-restauracao', 'danificado', 'manual', 'periodico']);
+    expect(Object.keys(ROTULO_MOTIVO_BACKUP).sort()).toEqual([
+      'abertura', 'antes-esquema', 'antes-importacao', 'antes-migracao', 'antes-restauracao', 'danificado', 'manual', 'periodico',
+    ]);
     expect(ROTULO_MOTIVO_BACKUP['antes-importacao']).toBe('Antes de importar');
+    expect(ROTULO_MOTIVO_BACKUP['antes-migracao']).toBe('Antes de atualizar o banco');
     expect(ROTULO_MOTIVO_BACKUP['antes-esquema']).toBe('Antes de aplicar esquema');
     expect(ROTULO_MOTIVO_BACKUP['antes-restauracao']).toBe('Antes de restaurar');
   });

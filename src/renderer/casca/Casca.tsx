@@ -3,12 +3,24 @@ import { desfazer, refazer } from '../estado/app';
 import { alvoEhCampoDeTexto, alvoEmConfirmacao } from '../estado/atalhos';
 import { Voltar } from '../componentes/Voltar';
 import { useLoja } from '../estado/loja';
-import { lojaNavegacao } from '../estado/navegacao';
+import { lojaNavegacao, type Lateral } from '../estado/navegacao';
 import { ConviteCopias } from '../componentes/ConviteCopias';
 import { DialogoPonto } from '../componentes/DialogoPonto';
+import { FaixaSimulacao } from '../componentes/FaixaSimulacao';
 import { FaixaSoLeitura } from '../componentes/FaixaSoLeitura';
 import { Ficha } from '../ficha/Ficha';
+import { Agrupar } from '../agrupar/Agrupar';
+import { Atores } from '../lateral/Atores';
+import { Bolhas } from '../lateral/Bolhas';
+import { Datas } from '../lateral/Datas';
+import { Juntos } from '../lateral/Juntos';
+import { LxE } from '../lateral/LxE';
+import { Origem } from '../lateral/Origem';
+import { Posicao } from '../lateral/Posicao';
+import { Video } from '../lateral/Video';
 import { Salvamentos } from '../historico/Salvamentos';
+import { TabelasGraficos } from '../graficos/TabelasGraficos';
+import { Painel } from '../painel/Painel';
 import { Revisao } from '../revisao/Revisao';
 import { TabelaMestre } from '../tabela/TabelaMestre';
 import { Configuracoes } from '../telas/Configuracoes';
@@ -51,17 +63,43 @@ function Historico() {
   );
 }
 
+/** A janela de um painel da coluna lateral. */
+function janelaLateral(lateral: Exclude<Lateral, 'configuracoes'>) {
+  switch (lateral) {
+    case 'bolhas':
+      return <Bolhas />;
+    case 'agrupar':
+      return <Agrupar />;
+    case 'lxe':
+      return <LxE />;
+    case 'posicao':
+      return <Posicao />;
+    case 'origem':
+      return <Origem />;
+    case 'datas':
+      return <Datas />;
+    case 'video':
+      return <Video />;
+    case 'juntos':
+      return <Juntos />;
+    case 'atores':
+      return <Atores />;
+    default:
+      return <EmBreve titulo={ROTULOS_LATERAIS[lateral]} />;
+  }
+}
+
 export function Casca() {
   const nav = useLoja(lojaNavegacao, (s) => s.atual);
   useAtalhos();
 
   let tela;
   if (nav.lateral === 'configuracoes') tela = <Configuracoes />;
-  else if (nav.lateral) tela = <EmBreve titulo={ROTULOS_LATERAIS[nav.lateral]} />;
+  else if (nav.lateral) tela = janelaLateral(nav.lateral);
   else
     switch (nav.aba) {
       case 'painel':
-        tela = <EmBreve titulo="Painel" />;
+        tela = <Painel />;
         break;
       case 'tabela':
         tela = <TabelaMestre />;
@@ -73,7 +111,7 @@ export function Casca() {
         tela = <Revisao />;
         break;
       case 'graficos':
-        tela = <EmBreve titulo="Tabelas e gráficos" />;
+        tela = <TabelasGraficos />;
         break;
       case 'importar':
         tela = <EmBreve titulo="Importar e exportar" />;
@@ -92,6 +130,7 @@ export function Casca() {
       <div className="casca-corpo">
         <BarraTopo />
         <FaixaSoLeitura />
+        <FaixaSimulacao />
         <ConviteCopias />
         <main className="conteudo">{tela}</main>
       </div>

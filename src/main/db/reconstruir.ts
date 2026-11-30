@@ -1,13 +1,17 @@
 // Reconstrução (contrato 3.3 e seção 4, `reconstruir.conferir`): monta, numa pasta temporária, o banco a partir
 // da origem do projeto, aplica de frente todos os eventos de dados do banco vivo, em ordem, e compara as
 // tabelas de estado linha a linha. Só lê o banco vivo e a pasta do projeto. `grupo_verificar` é copiado do banco
-// vivo com `resposta_atual = NULL` antes dos eventos, e a coluna é comparada depois (contrato 2.3, v1.6).
+// vivo com `resposta_atual = NULL` antes dos eventos, e a coluna é comparada depois (contrato 2.3, v1.6); os esquemas
+// salvos (`esquema_agrupamento`, fora do registro) são copiados como estão. (v1.8) O banco reconstruído nasce v2; o vivo
+// pode ser v1, aberto só para leitura sem migrar: a tabela `ator_info` ausente nele vale vazia na comparação, e a coluna
+// ausente `esquema_agrupamento.atualizado_em` vale `''` na cópia (contrato 1.8 e 2.3).
 import { copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { abrirBanco, type Banco } from './abrir';
 import { aplicarEvento, type EventoGravado } from './aplicar';
 import { criarBancoDaOrigem } from './criar';
+import { colunaExiste, tabelaExiste } from './migracoes';
 
 const LIMITE = 50;
 /** Prefixo da pasta temporária da reconstrução (tem uma cópia da origem, com os textos dos comentários). */
@@ -24,6 +28,8 @@ const TABELAS: Tabela[] = [
   { nome: 'anotacao', chave: ['id'], descrever: (l) => `anotacao ${l.id} (${l.video}:${l.comentario})` },
   { nome: 'codigo', chave: ['id'], descrever: (l) => `codigo ${l.id}` },
   { nome: 'projeto_config', chave: ['chave'], descrever: (l) => `projeto_config ${l.chave}` },
+  // v1.8: vem dos eventos ator.classificar; ausente no banco v1 (só leitura, sem migrar), vale vazia
+  { nome: 'ator_info', chave: ['ator'], descrever: (l) => `ator_info ${String(l.ator)}` },
 ];
 
 function mostrar(v: unknown): string {
@@ -39,6 +45,17 @@ function copiarGrupos(vivo: Banco, novo: Banco): void {
   );
   for (const g of vivo.prepare('SELECT id, titulo, explicacao, respostas FROM grupo_verificar ORDER BY rowid').all() as Linha[])
     ins.run(g.id as string, g.titulo as string, g.explicacao as string, g.respostas as string | null);
+}
+
+/**
+ * Copia os esquemas salvos (`esquema_agrupamento`, fora do registro; contrato 2.3) do banco vivo para o reconstruído,
+ * com o mesmo `id`. Do banco v1, sem a coluna `atualizado_em`, ela vale `''` (contrato 1.8, v1.8).
+ */
+export function copiarEsquemas(vivo: Banco, novo: Banco): void {
+  const atualizado = colunaExiste(vivo, 'esquema_agrupamento', 'atualizado_em') ? 'atualizado_em' : "'' AS atualizado_em";
+  const ins = novo.prepare('INSERT INTO esquema_agrupamento (id, nome, modo, conteudo, situacao, atualizado_em) VALUES (?, ?, ?, ?, ?, ?)');
+  for (const e of vivo.prepare(`SELECT id, nome, modo, conteudo, situacao, ${atualizado} FROM esquema_agrupamento ORDER BY id`).all() as Linha[])
+    ins.run(e.id as number, e.nome as string, e.modo as string, e.conteudo as string, e.situacao as string, e.atualizado_em as string);
 }
 
 /** `resposta_atual` de cada grupo do banco vivo, contra a que os eventos deram na reconstrução. */
@@ -57,7 +74,9 @@ function comparar(vivo: Banco, novo: Banco, diferencas: string[]): void {
     const sql = `SELECT * FROM ${t.nome} ORDER BY ${t.chave.join(', ')}`;
     const chaveDe = (l: Linha) => JSON.stringify(t.chave.map((k) => l[k]));
     const doNovo = new Map((novo.prepare(sql).all() as Linha[]).map((l) => [chaveDe(l), l]));
-    for (const l of vivo.prepare(sql).all() as Linha[]) {
+    // tabela que o banco vivo não tem (banco v1 aberto só para leitura): vale vazia
+    const doVivo = tabelaExiste(vivo, t.nome) ? (vivo.prepare(sql).all() as Linha[]) : [];
+    for (const l of doVivo) {
       const k = chaveDe(l);
       const r = doNovo.get(k);
       if (!r) diferencas.push(`${t.descrever(l)}: só no banco, falta na reconstrução`);
@@ -87,6 +106,7 @@ export function conferirReconstrucao(pastaProjeto: string, banco: Banco): { igua
       const eventos = banco.prepare("SELECT n, tipo, classe, alvo, antes, depois FROM evento WHERE n > 1 AND classe = 'dados' ORDER BY n").all() as EventoGravado[];
       const falha = novo.transacao((): string | null => {
         copiarGrupos(banco, novo);
+        copiarEsquemas(banco, novo);
         for (const ev of eventos) {
           try {
             aplicarEvento(novo, ev, 'frente');

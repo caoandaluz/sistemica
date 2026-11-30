@@ -1,9 +1,11 @@
 // A fila da Ficha: a ordem em que "Anterior" e "Próximo da fila" andam. Quem abre a Ficha a define: a Tabela mestre com a
-// vista dela, a Revisão com a vista dela. Fica guardada até outra tela definir uma nova (ou o projeto ser aberto de novo).
+// vista dela, a Revisão com a vista dela, a lista aberta de um gráfico (`ListaComentarios`) com os comentários dela.
+// Fica guardada até outra tela definir uma nova (ou o projeto ser aberto de novo).
 import type { Alvo } from '../../compartilhado/tipos';
 import { criarLoja } from './loja';
 
-export type OrigemFila = 'tabela' | 'revisao';
+/** `grafico`: a lista de comentários aberta de um gráfico ou quadro de análise (`ListaComentarios`). */
+export type OrigemFila = 'tabela' | 'revisao' | 'grafico';
 
 export const lojaFila = criarLoja<{ origem: OrigemFila; alvos: Alvo[] }>({ origem: 'tabela', alvos: [] });
 

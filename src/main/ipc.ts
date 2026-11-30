@@ -8,34 +8,51 @@
 // para o projeto cuja última abertura nesta sessão deu banco danificado, ausente ou cadeia quebrada. Verificar
 // (contrato 1.3 e 3.2): responder a um grupo é um lote só, um passo de desfazer, no modo comum, só para grupo cujas
 // respostas estão conferidas (`RESPOSTAS_CONFERIDAS`, ou o gancho de teste `SISTEMICA_CONFERIDAS`). Pontos de salvamento
-// (contrato 3.4): criar é comum; restaurar exige o modo administrador e zera a pilha da sessão.
-import { app, dialog, ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
+// (contrato 3.4): criar é comum; restaurar exige o modo administrador e zera a pilha da sessão. Etapa 3 (contrato 1.8,
+// v1.8): o banco v1 aberto para escrita é migrado para a v2 (`abrirComMigracao`); depois vêm o lote da sugestão de
+// atores e o esquema proposto (`gravarNaAbertura`) e só então o backup de abertura. Esquemas (contrato 2.5 e 4): salvar e
+// apagar ficam fora do registro (recusados em só leitura); ativar é evento, no modo administrador, com o backup
+// `antes-esquema` antes, pela fila de backups (falha recusa). Atores (contrato 2.7): classificar é evento, no modo
+// comum. Os resultados de lote, desfazer, refazer e restaurar ponto levam `mudou` (contrato 3.2). Exportar (contrato 4,
+// v1.8): `exportar.tabela` e `exportar.grafico` não exigem projeto; o nome é saneado no principal e o destino vem do
+// diálogo de salvar (ou do gancho de teste `SISTEMICA_EXPORTAR_PARA`); o PNG é conferido e regravado por `nativeImage`.
+import { app, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { z } from 'zod';
 import { AlvoZ, EntradaLoteZ } from '../compartilhado/operacoes';
 import { ROTULO_VIDEO } from '../compartilhado/rotulos';
 import type {
-  BackupInfo, MotivoBackup, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto, VideoId,
+  BackupInfo, MotivoBackup, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoExportar, ResultadoLote, Segmento, SemProjeto,
+  VideoId,
 } from '../compartilhado/tipos';
+import { SUGESTAO_ATORES } from '../origem/atores-sugestao';
+import { ESQUEMA_PROPOSTO } from '../origem/esquema-proposta';
 import { AgendaBackup } from './backup/agenda';
 import {
   conferirBackup, criarBackup, ErroBackup, exportarBackup, ID_BACKUP, limparSobras, listarBackups, MENSAGENS_BACKUP, restaurarBackup, ultimoEvento,
 } from './backup/backups';
+import { gravarNaAbertura } from './db/abertura';
+import { classificarAtor, listarAtores, type MapaSugestao } from './db/atores';
 import { RESPOSTAS_CONFERIDAS } from './db/conferidas';
 import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela, revisadosHoje } from './db/consultas';
+import { apagarEsquema, ativarEsquema, ErroBackupEsquema, esquemaAtivo, listarEsquemas, salvarEsquema } from './db/esquemas';
 import { aplicarLote, ErroOperacao, ErroPermissao, type Contexto } from './db/motor';
 import { criarPonto, listarPontos, MENSAGEM_ADMIN_PONTO, restaurarPonto } from './db/pontos';
 import { conferirReconstrucao } from './db/reconstruir';
 import { membrosDoGrupo, responderGrupo, resumoGrupos, todasConferidas } from './db/verificar';
+import {
+  destinoDoDialogo, destinoNaPasta, exportarGrafico, ExportarGraficoZ, exportarTabela, ExportarTabelaZ, FILTROS, type EscolherDestino,
+} from './exportar/canais';
 import { ErroPreferencia, gravarPastaCopias, gravarPreferencias, lerPreferencias, mudarPreferencia, PreferenciasZ } from './preferencias';
 import type { PreparoEmbutido } from './projeto/embutido';
 import { instalarPacote } from './projeto/pacote';
 import { classificarErroAbertura } from './projeto/checagens';
 import { pastaEmNuvem } from './projeto/nuvem';
-import { abrirProjeto, fecharProjeto, listarProjetos, type ErroAbertura, type ProjetoAberto } from './projeto/projetos';
+import { abrirComMigracao, fecharProjeto, listarProjetos, type ErroAbertura, type ProjetoAberto } from './projeto/projetos';
 import { adquirirTrava, RENOVAR_TRAVA_MS } from './projeto/trava';
 import { provaBanco } from './prova';
+import { recusaDoProjeto } from './recusa';
 
 export type OpcoesIpc = {
   janela: () => BrowserWindow | null;
@@ -58,9 +75,20 @@ export type OpcoesIpc = {
    * `RESPOSTAS_CONFERIDAS`; `'todos'` vale para todos os grupos com respostas do projeto aberto.
    */
   conferidas?: ReadonlyMap<string, string> | 'todos' | undefined;
+  /**
+   * Gancho de teste `SISTEMICA_SUGESTAO_ATORES` (contrato 4.1, v1.8; só com `SISTEMICA_TESTE`, fora do instalador):
+   * substitui `SUGESTAO_ATORES`.
+   */
+  sugestaoAtores?: MapaSugestao | undefined;
+  /**
+   * Gancho de teste `SISTEMICA_EXPORTAR_PARA` (contrato 4.1, v1.8; só com `SISTEMICA_TESTE`, fora do instalador): uma
+   * pasta que substitui o diálogo de `exportar.tabela` e `exportar.grafico`.
+   */
+  exportarPara?: string | undefined;
 };
 
 export const MENSAGEM_GENERICA = 'Não foi possível concluir a ação.';
+export const MENSAGEM_EXPORTAR = 'Não foi possível gravar o arquivo exportado. Confira a pasta escolhida e tente de novo.';
 export const MENSAGEM_SEM_NOME = 'Informe seu nome em Configurações.';
 export const MENSAGEM_ADMIN_RESTAURAR = 'Ligue o modo administrador em Configurações para restaurar um backup.';
 const MENSAGEM_SO_LEITURA_BACKUP = 'Este projeto está aberto só para leitura: nada é gravado na pasta dele.';
@@ -127,6 +155,11 @@ const ResponderZ = z.object({ grupo: IdGrupo, resposta: z.union([z.literal('sim'
 // o nome do ponto (1 a 120 caracteres depois do trim) é conferido em criarPonto; aqui só um teto para a entrada
 const CriarPontoZ = z.object({ nome: z.string().max(10_000) }).strict();
 const RestaurarPontoZ = z.object({ id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict();
+const IdEsquema = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+// o conteúdo (zod estrito e conferido com o livro) é validado em salvarEsquema
+const SalvarEsquemaZ = z.object({ id: IdEsquema.optional(), conteudo: z.unknown() }).strict();
+const ApagarEsquemaZ = z.object({ id: IdEsquema }).strict();
+const AtivarEsquemaZ = z.object({ id: z.union([IdEsquema, z.null()]) }).strict();
 
 /** Resolve com a promessa ou depois de `ms`, o que vier primeiro (nunca rejeita). */
 function comPrazo(p: Promise<unknown>, ms: number): Promise<void> {
@@ -166,6 +199,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
   // projetos cuja última abertura nesta sessão deu banco danificado, ausente ou cadeia quebrada (restauração guiada)
   const restauraveis = new Set<string>();
   let relogioTrava: ReturnType<typeof setInterval> | null = null;
+  const sugestao: MapaSugestao = o.sugestaoAtores ?? SUGESTAO_ATORES;
 
   const avisar = (msg: string) => {
     if (avisosDados.has(msg)) return;
@@ -203,13 +237,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
   /** Backup do projeto `p` se ele ainda for o aberto para escrita (pode ter fechado enquanto esperava na fila). */
   async function backupDoProjeto(p: ProjetoAberto, motivo: MotivoBackup): Promise<BackupInfo | null> {
     if (atual !== p || p.somenteLeitura) return null;
-    let pastaCopias: string | null = null;
-    try {
-      pastaCopias = lerPreferencias(o.arquivoPreferencias).pastaCopias;
-    } catch (e) {
-      registrar('backup', e); // preferências presas: o backup sai sem o espelho
-    }
-    const r = await criarBackup(p.banco, p.pasta, motivo, { pastaCopias, idProjeto: p.idProjeto });
+    const r = await criarBackup(p.banco, p.pasta, motivo, { pastaCopias: pastaCopiasAtual(), idProjeto: p.idProjeto });
     if (atual === p) eventoDoUltimoBackup = Math.max(eventoDoUltimoBackup, r.info.evento);
     if (r.avisoEspelho) avisar(r.avisoEspelho);
     return r.info;
@@ -296,16 +324,29 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     }
   }
 
+  /** Pasta de cópias das preferências, para o espelho do backup; preferências presas: o backup sai sem o espelho. */
+  function pastaCopiasAtual(): string | null {
+    try {
+      return lerPreferencias(o.arquivoPreferencias).pastaCopias;
+    } catch (e) {
+      registrar('backup', e);
+      return null;
+    }
+  }
+
   /**
-   * Abre o projeto pelas checagens do contrato 1.8 (fechando antes o que estiver aberto), zera a pilha, liga a trava e
-   * os backups (só para escrita) e acompanha a conferência dos vídeos. Guarda se o projeto pode ter a restauração
-   * guiada. Exceção inesperada é classificada como os erros do banco (nunca vira "danificado" sem ser).
+   * Abre o projeto pelas checagens do contrato 1.8 (fechando antes o que estiver aberto), migra o banco v1 aberto para
+   * escrita (v1.8: com o backup `antes-migracao` antes; se não dá, o projeto volta só para leitura, com o motivo), zera
+   * a pilha, liga a trava e os backups (só para escrita; o de abertura vem depois da migração) e acompanha a
+   * conferência dos vídeos. Guarda se o projeto pode ter a restauração guiada. Exceção inesperada é classificada como
+   * os erros do banco (nunca vira "danificado" sem ser).
    */
   async function abrirEPreparar(idProjeto: string): Promise<RespostaAbrirProjeto> {
     await fecharProjetoAtual(); // um projeto aberto por vez: o banco anterior fecha antes
     let r: ProjetoAberto | ErroAbertura;
     try {
-      r = abrirProjeto(o.raiz, idProjeto);
+      // nada mais grava no banco enquanto a migração espera o backup: `atual` só aponta o projeto depois dela
+      r = await abrirComMigracao(o.raiz, idProjeto, { backup: { pastaCopias: pastaCopiasAtual() } });
     } catch (e) {
       registrar('projeto.abrir', e);
       const tipo = classificarErroAbertura(e);
@@ -323,6 +364,9 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     if (r.backups) restauraveis.add(idProjeto);
     else restauraveis.delete(idProjeto);
     r.pilha.zerar();
+    // contrato 1.8 (v1.8): depois da migração, o lote da sugestão de atores e o esquema proposto; uma falha vai para
+    // diario/erros.log e o projeto continua aberto para escrita. O backup de abertura vem depois (iniciarBackups).
+    if (!r.somenteLeitura) gravarNaAbertura(r.banco, r.pasta, r.idProjeto, { sugestao, proposto: ESQUEMA_PROPOSTO, versao: app.getVersion() });
     atual = r;
     try {
       // as preferências ficam fora da pasta do projeto: a data de abertura vale também em só leitura
@@ -332,6 +376,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       registrar('projeto.abrir', e); // a data de abertura não impede abrir
     }
     iniciarBackups(r);
+    if (r.migracao?.avisoEspelho) avisar(r.migracao.avisoEspelho); // depois de iniciarBackups, que zera os avisos dados
     iniciarTrava(r);
     acompanharVideos(r);
     return {
@@ -386,12 +431,14 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     canal(nome, esquema, (entrada) => (atual ? fn(atual, entrada) : SEM_PROJETO));
   }
 
+  type SaidaGravacao = ResultadoLote | ResultadoDesfazer | Recusa | { id: number };
   /** Canal que grava: projeto aberto, não só leitura, com nome; toda falha vira `Recusa`, com a pilha. */
-  function gravacao(nome: string, fn: (p: ProjetoAberto, ctx: Contexto, entrada: unknown) => ResultadoLote | ResultadoDesfazer | Recusa | { id: number }): void {
-    canal(nome, z.unknown(), (entrada): ResultadoLote | ResultadoDesfazer | Recusa | { id: number } | SemProjeto => {
+  function gravacao(nome: string, fn: (p: ProjetoAberto, ctx: Contexto, entrada: unknown) => SaidaGravacao | Promise<SaidaGravacao>): void {
+    canal(nome, z.unknown(), async (entrada): Promise<SaidaGravacao | SemProjeto> => {
       const p = atual;
       if (!p) return SEM_PROJETO;
-      const recusa = (motivo: string): Recusa => ({ recusado: true, motivo, pilha: p.pilha.estado(p.banco) });
+      // a pilha só se o projeto ainda é o aberto: um canal que esperou (backup) pode terminar com ele fechado
+      const recusa = (motivo: string): Recusa => recusaDoProjeto(motivo, p, atual === p);
       if (p.somenteLeitura) return recusa(p.motivo ? `Este projeto está aberto só para leitura: ${p.motivo}` : 'Este projeto está aberto só para leitura.');
       let prefs: Preferencias;
       try {
@@ -404,7 +451,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       if (!autor) return recusa(MENSAGEM_SEM_NOME);
       const ctx: Contexto = { autor, agora: () => new Date().toISOString(), admin: prefs.modoAdministrador };
       try {
-        return fn(p, ctx, entrada);
+        return await fn(p, ctx, entrada);
       } catch (e) {
         if (e instanceof ErroPermissao) return recusa(e.message);
         if (e instanceof ErroOperacao) return recusa(curto(`Não foi possível aplicar: ${e.message}`));
@@ -520,7 +567,7 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       if (entrada !== undefined) return { recusado: true, motivo: 'A ação pedida não está num formato válido.', pilha: p.pilha.estado(p.banco) };
       const r = nome === 'desfazer' ? p.pilha.desfazer(p.banco, ctx) : p.pilha.refazer(p.banco, ctx);
       const pilha = p.pilha.estado(p.banco);
-      return 'recusado' in r ? { ...r, pilha } : { lote: r.lote, resumo: r.resumo, avisos: [], alvos: r.alvos, pilha };
+      return 'recusado' in r ? { ...r, pilha } : { lote: r.lote, resumo: r.resumo, avisos: [], alvos: r.alvos, pilha, mudou: r.mudou };
     });
   }
 
@@ -583,7 +630,76 @@ export function registrarCanais(o: OpcoesIpc): Canais {
       throw e;
     }
     p.pilha.zerar(); // contrato 3.3: a pilha zera depois de restaurar ponto
-    return { lote: r.lote, avisos: [], alvos: r.alvos, pilha: p.pilha.estado(p.banco) };
+    return { lote: r.lote, avisos: [], alvos: r.alvos, pilha: p.pilha.estado(p.banco), mudou: r.mudou };
+  });
+
+  // Esquemas (contrato 2.5 e 4, v1.8). Salvar e apagar ficam fora do registro: só exigem o projeto aberto para escrita
+  // (não gravam lote, então não pedem o nome). Ativar é evento (modo administrador) com o backup antes-esquema antes.
+  /** Canal que muda uma tabela fora do registro: projeto aberto, não só leitura; recusa do motor vira `Recusa`. */
+  function edicao<E, S>(nome: string, esquema: z.ZodType<E>, fn: (p: ProjetoAberto, entrada: E) => S): void {
+    canal(nome, z.unknown(), (entrada): S | Recusa | SemProjeto => {
+      const p = atual;
+      if (!p) return SEM_PROJETO;
+      const recusa = (motivo: string): Recusa => ({ recusado: true, motivo, pilha: p.pilha.estado(p.banco) });
+      if (p.somenteLeitura) return recusa(p.motivo ? `Este projeto está aberto só para leitura: ${p.motivo}` : 'Este projeto está aberto só para leitura.');
+      const lida = esquema.safeParse(entrada);
+      if (!lida.success) return entradaInvalida(nome, p, lida.error);
+      try {
+        return fn(p, lida.data);
+      } catch (e) {
+        if (e instanceof ErroOperacao) return recusa(curto(e.message));
+        throw e;
+      }
+    });
+  }
+  dados('esquema.listar', Nada, (p) => listarEsquemas(p.banco));
+  dados('esquema.ativo', Nada, (p) => esquemaAtivo(p.banco));
+  edicao('esquema.salvar', SalvarEsquemaZ, (p, e) => salvarEsquema(p.banco, { id: e.id, conteudo: e.conteudo }, new Date().toISOString()));
+  edicao('esquema.apagar', ApagarEsquemaZ, (p, { id }) => {
+    apagarEsquema(p.banco, id);
+    return { ok: true as const };
+  });
+  gravacao('esquema.ativar', async (p, ctx, entrada) => {
+    const lida = AtivarEsquemaZ.safeParse(entrada);
+    if (!lida.success) return entradaInvalida('esquema.ativar', p, lida.error);
+    // o backup espera na fila: se o projeto fechou no meio, a recusa vai sem ler a conexão fechada
+    const recusa = (motivo: string): Recusa => recusaDoProjeto(motivo, p, atual === p);
+    let r: Awaited<ReturnType<typeof ativarEsquema>>;
+    try {
+      // o backup antes-esquema entra na fila dos backups (nunca cruza com outro); projeto fechado no meio recusa
+      r = await ativarEsquema(p.banco, lida.data.id, ctx, async () => {
+        try {
+          if (!(await naFila(() => backupDoProjeto(p, 'antes-esquema')))) throw new Error('o projeto foi fechado durante o backup');
+        } catch (e) {
+          if (e instanceof ErroBackup && e.codigo === 'espaco') avisar(e.message);
+          throw e;
+        }
+      });
+    } catch (e) {
+      if (e instanceof ErroBackupEsquema) {
+        if (!(e.causa instanceof ErroBackup)) registrar('esquema.ativar', e.causa); // criarBackup já registrou os seus
+        return recusa(e.message);
+      }
+      if (e instanceof ErroOperacao) return recusa(curto(e.message)); // esquema inexistente ou que não confere com o livro
+      throw e;
+    }
+    p.pilha.registrar(r.lote, r.descricao, p.banco);
+    return { lote: r.lote, avisos: r.avisos, alvos: [], pilha: p.pilha.estado(p.banco), mudou: r.mudou };
+  });
+
+  // Atores (contrato 2.7 e 4, v1.8): classificar é evento, um passo de desfazer, no modo comum
+  dados('atores.listar', Nada, (p) => listarAtores(p.banco, sugestao));
+  gravacao('atores.classificar', (p, ctx, entrada) => {
+    let r: ReturnType<typeof classificarAtor>;
+    try {
+      r = classificarAtor(p.banco, entrada, ctx, sugestao);
+    } catch (e) {
+      // "Ator desconhecido." ou entrada fora dos limites: a mensagem do motor já é a frase para a interface
+      if (e instanceof ErroOperacao) return { recusado: true, motivo: curto(e.message), pilha: p.pilha.estado(p.banco) };
+      throw e;
+    }
+    p.pilha.registrar(r.lote, r.descricao, p.banco);
+    return { lote: r.lote, avisos: r.avisos, alvos: [], pilha: p.pilha.estado(p.banco), mudou: r.mudou };
   });
 
   // Backups (contrato 3.5 e 4, v1.6). Nenhum caminho vem da interface: os diálogos são do principal.
@@ -674,6 +790,43 @@ export function registrarCanais(o: OpcoesIpc): Canais {
     gravarPastaCopias(o.arquivoPreferencias, pasta);
     return { pasta };
   });
+
+  /**
+   * Destino de um arquivo exportado: a pasta do gancho de teste (sem pergunta) ou o diálogo de salvar (com a extensão
+   * forçada e, se ela levar a um arquivo que já existe, a pergunta de substituir).
+   */
+  const escolherDestino: EscolherDestino = async (nomeArquivo, formato) => {
+    if (o.exportarPara) return destinoNaPasta(o.exportarPara)(nomeArquivo, formato);
+    const j = o.janela();
+    const opcoes = { title: 'Exportar', defaultPath: nomeArquivo, filters: [FILTROS[formato]] };
+    const r = j ? await dialog.showSaveDialog(j, opcoes) : await dialog.showSaveDialog(opcoes);
+    if (r.canceled || !r.filePath) return null;
+    // a extensão forçada pode apontar para um arquivo que o diálogo não perguntou se substitui
+    return destinoDoDialogo(r.filePath, formato, async () => {
+      const pergunta = {
+        type: 'question' as const,
+        message: 'Já existe um arquivo com este nome. Substituir?',
+        buttons: ['Substituir', 'Cancelar'],
+        defaultId: 1,
+        cancelId: 1,
+      };
+      const q = j ? await dialog.showMessageBox(j, pergunta) : await dialog.showMessageBox(pergunta);
+      return q.response === 0;
+    });
+  };
+  /** Falha ao gravar vira `{ erro }` (o registro leva só a classe, o código e a mensagem do erro). */
+  const exportando = async (nome: string, fn: () => Promise<ResultadoExportar>): Promise<ResultadoExportar> => {
+    try {
+      return await fn();
+    } catch (e) {
+      registrar(nome, e);
+      return { erro: MENSAGEM_EXPORTAR };
+    }
+  };
+  canal('exportar.tabela', ExportarTabelaZ, (t) => exportando('exportar.tabela', () => exportarTabela(t, escolherDestino)));
+  canal('exportar.grafico', ExportarGraficoZ, (g) =>
+    exportando('exportar.grafico', () => exportarGrafico(g, escolherDestino, (bytes) => nativeImage.createFromBuffer(bytes))),
+  );
 
   canal('app.prontoParaFechar', Nada, () => {
     aoFicarPronto?.();

@@ -9,8 +9,8 @@ import { lerTempoMomento, resolverMomentos } from '../../origem/momentos';
 import { numerarAplicacoes } from '../../origem/numerar';
 import type { Segmento, VideoId } from '../../origem/tipos';
 import { abrirBanco, sincronizarArquivo, sincronizarPasta } from './abrir';
-import ESQUEMA from './esquema.sql?raw';
 import { gravarLote } from './eventos';
+import { aplicarMigracoes, VERSAO_BANCO } from './migracoes';
 
 type ManifestoLido = { formato: number; idProjeto: string; numeros: Record<string, unknown> };
 
@@ -21,9 +21,10 @@ export type ResultadoCriacao = { eventos: number; aplicacoes: number; comentario
 
 /**
  * Cria `projeto.sqlite` a partir de `origem/` (contrato 2.1): tudo numa transação, sem normalizar a origem,
- * com o evento 1 `projeto.criar`. Recusa se o banco já existir.
+ * com o evento 1 `projeto.criar`. O banco nasce na versão atual (v1.8: v2, com `ator_info` vazia); `versao` = 1 fabrica
+ * o banco das Etapas 0 a 2, para os testes da migração. Recusa se o banco já existir.
  */
-export function criarBancoDaOrigem(pastaProjeto: string, agora: string = new Date().toISOString()): ResultadoCriacao {
+export function criarBancoDaOrigem(pastaProjeto: string, agora: string = new Date().toISOString(), versao: number = VERSAO_BANCO): ResultadoCriacao {
   const o = (arq: string) => join(pastaProjeto, 'origem', arq);
   const caminhoBanco = join(pastaProjeto, 'projeto.sqlite');
   if (existsSync(caminhoBanco)) throw new Error(`o banco já existe: ${caminhoBanco}`);
@@ -49,8 +50,7 @@ export function criarBancoDaOrigem(pastaProjeto: string, agora: string = new Dat
   try {
     let nAplic = 0, nMomentos = 0;
     b.transacao(() => {
-      b.exec(ESQUEMA);
-      b.exec('PRAGMA user_version = 1');
+      aplicarMigracoes(b, versao);
 
       const insCom = b.prepare(
         'INSERT INTO comentario (video,id,tipo,pai,autor,data,curtidas,texto,exclusao,coordenada,autores_mesmo_texto,amostra) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',

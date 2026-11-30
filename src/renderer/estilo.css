@@ -1,6 +1,7 @@
 /* Sem fontes nem imagens externas (a CSP bloqueia rede). Contraste de texto >= 4,5:1 nas duas aparências. */
 :root,
-body.tema-claro {
+body.tema-claro,
+.tema-claro-fixo {
   --fundo: #f4f6f8;
   --superficie: #ffffff;
   --texto: #1b2430;
@@ -30,6 +31,8 @@ body.tema-escuro {
   --amarelo-borda: #c9a227;
   --amarelo-texto: #fdf1c2;
 }
+/* o gráfico exportado em PNG calcula os estilos aqui dentro: as cores do tema claro, mesmo com o escuro ligado */
+.tema-claro-fixo { color: var(--texto); }
 
 * { box-sizing: border-box; }
 html { font-size: 15px; }
@@ -284,6 +287,12 @@ body.tema-escuro .pill-estado-nao_confiavel { color: #f09a94; }
   background: var(--amarelo-fundo); color: var(--amarelo-texto); border-bottom: 1px solid var(--amarelo-borda);
 }
 .faixa-convite .botao { padding: 4px 12px; }
+/* simulação de um esquema (Agrupar): fica acima da tela, fora da rolagem, enquanto estiver ligada */
+.faixa-simulacao {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 16px;
+  background: var(--amarelo-fundo); color: var(--amarelo-texto); border-bottom: 2px solid var(--amarelo-borda);
+}
+.faixa-simulacao .botao { padding: 4px 12px; }
 .salvamentos h3 { font-size: 1rem; margin: 1.2em 0 0.4em; }
 .salvamentos .linha { flex-wrap: wrap; }
 .tabela-salvamentos { width: 100%; border-collapse: collapse; margin: 4px 0 12px; }

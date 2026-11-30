@@ -1,0 +1,40 @@
+/* Painel: cartões, três colunas de quadros e a lista de comentários aberta abaixo. */
+.tela-painel { position: absolute; inset: 0; overflow: auto; padding: 12px 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+.painel-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.painel-cab h1 { margin: 0; font-size: 1.2rem; }
+
+.painel-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.painel-cartao { background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.painel-cartao-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 0.85rem; }
+.painel-cartao-valor { font-size: 1.9rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.painel-cartao-legenda { font-size: 0.85rem; }
+.painel-cartao-legenda .ponto-video { display: inline-block; vertical-align: baseline; }
+
+.painel-grade { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(280px, 0.75fr); gap: 12px; align-items: start; }
+.painel-coluna { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+.painel-estados { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.painel-estados li { display: flex; align-items: center; gap: 8px; }
+.painel-estado-nome { flex: 1; }
+.painel-estado-n { font-variant-numeric: tabular-nums; font-weight: 600; }
+.painel-ponto { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1px solid var(--texto); }
+.painel-ponto-nao_revisado { background: #8c97a4; }
+.painel-ponto-analisar { background: #d98a1d; }
+.painel-ponto-nao_confiavel { background: #c0392b; }
+.painel-ponto-confiavel { background: #3f8a2a; }
+.painel-ponto-analisado { background: #2f7fd0; }
+
+.painel-atores { display: flex; flex-wrap: wrap; gap: 6px; }
+.painel-atores .chip { max-width: 100%; }
+.painel-ator-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14em; }
+
+.painel-verificar-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.painel-verificar-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; padding: 3px 8px; border: 0; border-radius: 6px; background: transparent; }
+.painel-verificar-item:hover { background: var(--fundo); }
+.painel-perguntas { margin: 8px 0 0; font-size: 0.9rem; }
+
+.painel-lista { height: 480px; display: flex; flex-direction: column; flex: none; }
+
+@media (max-width: 1100px) {
+  .painel-grade { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}

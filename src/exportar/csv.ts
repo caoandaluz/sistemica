@@ -12,13 +12,24 @@ export type OpcoesCsv = {
   protegerFormulas?: boolean;
 };
 
-const PERIGOSO = /^[=+\-@\t\r]/;
+/** Texto que o Excel trataria como fórmula (S10): no csv, recebe um apóstrofo na frente. */
+export const PERIGOSO = /^[=+\-@\t\r]/;
 
-function campo(v: Celula, sep: string, proteger: boolean): string {
+/** Número no csv: com o separador `;`, o não inteiro sai com vírgula decimal (`4,5`), como o Excel em português lê; inteiro sai igual. */
+function numero(n: number, sep: string): string {
+  const s = String(n);
+  return sep === ';' && !Number.isInteger(n) ? s.replace('.', ',') : s;
+}
+
+/**
+ * Um campo do csv: número com vírgula decimal quando o separador é `;`, o apóstrofo de `PERIGOSO` (com `proteger`) e
+ * aspas quando há separador, aspas ou quebra de linha.
+ */
+export function campo(v: Celula, sep: string, proteger: boolean): string {
   if (v === null) return '';
   let s: string;
-  if (typeof v === 'number') s = String(v);
-  else if (typeof v === 'object') s = String(v.valor);
+  if (typeof v === 'number') s = numero(v, sep);
+  else if (typeof v === 'object') s = numero(v.valor, sep);
   else s = proteger && PERIGOSO.test(v) ? `'${v}` : v;
   return s.includes(sep) || /["\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }

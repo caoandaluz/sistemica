@@ -1,5 +1,6 @@
--- Esquema do banco v1 (user_version = 1). Cópia literal do bloco SQL de docs/contratos.md, seção 2.
--- Um teste confere que os dois continuam iguais.
+-- Esquema do banco v1 (user_version = 1). Cópia literal do bloco SQL de docs/contratos.md, seção 2, até antes do
+-- "DDL da v2" (que está em esquema-v2.sql). Um teste confere que os dois arquivos, um depois do outro, continuam iguais
+-- ao bloco. Os comandos nunca mudam: um banco novo roda este arquivo e depois as migrações (migracoes.ts).
 CREATE TABLE comentario (
   video TEXT NOT NULL CHECK (video IN ('L','E')), id TEXT NOT NULL,
   tipo TEXT NOT NULL CHECK (tipo IN ('comentario','resposta')), pai TEXT,
@@ -61,7 +62,8 @@ CREATE TABLE evento (
 CREATE INDEX evento_alvo ON evento (alvo);
 CREATE TABLE ponto_salvamento (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, evento INTEGER NOT NULL REFERENCES evento(n), autor TEXT NOT NULL, criado_em TEXT NOT NULL, automatico INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE esquema_agrupamento (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, modo TEXT NOT NULL CHECK (modo IN ('agrupar','fundir')), conteudo TEXT NOT NULL, situacao TEXT NOT NULL CHECK (situacao IN ('rascunho','aplicado')));
-CREATE TABLE projeto_config (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);  -- só o esquema ativo (por evento)
+  -- v1.8: os esquemas salvos (até 50), todos 'rascunho'; nome = conteudo.nome; conteudo = JSON do Esquema (seção 2.5)
+CREATE TABLE projeto_config (chave TEXT PRIMARY KEY, valor TEXT NOT NULL);  -- só o esquema ativo (por evento): chave 'esquema_ativo', valor = JSON do Esquema
 CREATE TABLE grupo_verificar (id TEXT PRIMARY KEY, titulo TEXT NOT NULL, explicacao TEXT NOT NULL, respostas TEXT, resposta_atual TEXT);
 CREATE TABLE grupo_membro (grupo TEXT NOT NULL REFERENCES grupo_verificar(id), video TEXT NOT NULL, id TEXT NOT NULL,
   PRIMARY KEY (grupo, video, id), FOREIGN KEY (video, id) REFERENCES comentario(video, id)) WITHOUT ROWID;

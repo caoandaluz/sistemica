@@ -176,6 +176,7 @@ export function Ficha() {
   // a fila é a de quem abriu a Ficha (Tabela mestre ou Revisão); aberta de outro jeito, vale a ordem da Tabela mestre
   const naFila = fila.some((a) => a.video === alvo.video && a.id === alvo.id);
   const daRevisao = naFila && origemFila === 'revisao';
+  const doGrafico = naFila && origemFila === 'grafico';
   const { anterior, proximo } = vizinhos(naFila ? fila : vistaTabela, alvo);
   const irPara = async (a: Alvo) => {
     await anotacoes.descarregar(); // a anotação em digitação é gravada antes de trocar de comentário
@@ -197,7 +198,9 @@ export function Ficha() {
         <span className="faixa-espaco" />
         <Info
           texto={
-            daRevisao
+            doGrafico
+              ? 'A fila é a lista de comentários aberta de um gráfico ou quadro, na ordem em que ela estava ao abrir esta ficha. Se este comentário não está na fila, os botões ficam desligados.'
+              : daRevisao
               ? 'A fila é a ordem da lista da Revisão de onde você abriu esta ficha, como ela estava naquele momento. Se este comentário não está na fila, os botões ficam desligados.'
               : 'A fila é a ordem em que a Tabela mestre estava ao abrir esta ficha, com os filtros que estavam ligados. Se este comentário não está na fila, os botões ficam desligados.'
           }

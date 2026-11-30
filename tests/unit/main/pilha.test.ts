@@ -48,7 +48,7 @@ describe('Pilha', () => {
     ]);
     const r = p.desfazer(b, ctx);
     if ('recusado' in r) throw new Error(r.motivo);
-    expect(r).toEqual({ lote: lote + 1, resumo: 'Desfeito: Duas mudanças', alvos: [L('C0002'), L('C0001')] });
+    expect(r).toEqual({ lote: lote + 1, resumo: 'Desfeito: Duas mudanças', alvos: [L('C0002'), L('C0001')], mudou: [] });
     expect(um(b, 'SELECT descricao, desfazivel, desfaz_lote FROM lote WHERE n = ?', r.lote)).toEqual({
       descricao: 'Desfazer: Duas mudanças', desfazivel: 1, desfaz_lote: lote,
     });

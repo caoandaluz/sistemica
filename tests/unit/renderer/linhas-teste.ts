@@ -19,6 +19,7 @@ export function linha(p: Partial<LinhaTabela> & { id: string }): LinhaTabela {
     regras: [],
     duvida: '',
     momentos: [],
+    momentosSeg: [],
     nAnotacoes: 0,
     coordenada: false,
     grupos: [],

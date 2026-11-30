@@ -3,6 +3,7 @@ import { fecharProjeto } from '../estado/app';
 import { useLoja } from '../estado/loja';
 import { ir, lojaNavegacao, type Lateral } from '../estado/navegacao';
 import {
+  IconeAgrupar,
   IconeAtores,
   IconeBolhas,
   IconeConfiguracoes,
@@ -16,6 +17,7 @@ import {
 
 export const ROTULOS_LATERAIS: Record<Lateral, string> = {
   bolhas: 'Bolhas',
+  agrupar: 'Agrupar',
   lxe: 'L × E',
   video: 'Vídeo',
   juntos: 'Juntos',
@@ -28,6 +30,7 @@ export const ROTULOS_LATERAIS: Record<Lateral, string> = {
 
 const ITENS: { id: Exclude<Lateral, 'configuracoes'>; icone: ReactNode }[] = [
   { id: 'bolhas', icone: <IconeBolhas /> },
+  { id: 'agrupar', icone: <IconeAgrupar /> },
   { id: 'lxe', icone: <IconeLxE /> },
   { id: 'video', icone: <IconeVideo /> },
   { id: 'juntos', icone: <IconeJuntos /> },

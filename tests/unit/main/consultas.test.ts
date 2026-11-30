@@ -82,6 +82,15 @@ describe('linhasTabela', () => {
     expect(linhas.find((l) => chave(l) === 'L:C0004')!.momentos).toEqual([]);
   });
 
+  test('momentosSeg: os mesmos momentos em segundos, na ordem, da tabela momento', () => {
+    const l = linhas.find((x) => chave(x) === 'L:C0013')!;
+    const doBanco = b.prepare("SELECT inicio, fim FROM momento WHERE video = 'L' AND id = 'C0013' ORDER BY ordem").all() as { inicio: number; fim: number }[];
+    expect(l.momentosSeg).toEqual(doBanco.map((m) => ({ inicio: m.inicio, fim: m.fim })));
+    expect(l.momentosSeg).toHaveLength(l.momentos.length);
+    l.momentosSeg.forEach((m, i) => expect(lerTempoMomento(l.momentos[i]!)).toEqual({ inicio: Math.floor(m.inicio), fim: Math.floor(m.fim) }));
+    expect(linhas.find((x) => chave(x) === 'L:C0004')!.momentosSeg).toEqual([]);
+  });
+
   test('códigos só ativos; linhasTabela(banco, [alvo]) devolve só aquela linha depois de um lote', () => {
     const { banco } = novoProjeto();
     const antes = linhasTabela(banco, [L('C0018')])[0]!;

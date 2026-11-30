@@ -2,6 +2,7 @@ import { app, BrowserWindow, powerMonitor, protocol, session } from 'electron';
 import { join, resolve } from 'node:path';
 import { usarTrabalhadorBackup } from './backup/backups';
 import trabalhadorBackup from './backup/trabalhador-backup?modulePath';
+import { MapaSugestaoZ, type MapaSugestao } from './db/atores';
 import { lerGanchoConferidas } from './db/conferidas';
 import { criarBancoDaOrigem } from './db/criar';
 import { criadorEmTrabalhador } from './db/criar-em-trabalhador';
@@ -75,6 +76,22 @@ function conferidasDeTeste(): ReturnType<typeof lerGanchoConferidas> | undefined
     return lerGanchoConferidas(valor);
   } catch (e) {
     console.error(e instanceof Error ? e.message : 'SISTEMICA_CONFERIDAS inválido');
+    return undefined;
+  }
+}
+
+/**
+ * Gancho de teste `SISTEMICA_SUGESTAO_ATORES` (contrato 4.1, v1.8): um JSON `{ "<ator>": { "pais", "tipo" } }` que
+ * substitui `SUGESTAO_ATORES`, para os testes de ponta a ponta usarem atores fictícios; só com `SISTEMICA_TESTE=1` e
+ * fora do instalador. Valor que não confere é ignorado (vale a lista embutida).
+ */
+function sugestaoDeTeste(): MapaSugestao | undefined {
+  const valor = TESTE ? process.env.SISTEMICA_SUGESTAO_ATORES : undefined;
+  if (!valor) return undefined;
+  try {
+    return MapaSugestaoZ.parse(JSON.parse(valor));
+  } catch {
+    console.error('SISTEMICA_SUGESTAO_ATORES inválido; vale a sugestão embutida');
     return undefined;
   }
 }
@@ -169,6 +186,9 @@ if (!app.requestSingleInstanceLock()) {
       pacoteDeTeste: TESTE && process.env.SISTEMICA_PACOTE ? resolve(process.env.SISTEMICA_PACOTE) : undefined,
       contarChamadas: TESTE,
       conferidas: conferidasDeTeste(),
+      sugestaoAtores: sugestaoDeTeste(),
+      // SISTEMICA_EXPORTAR_PARA (contrato 4.1, v1.8): uma pasta que substitui o diálogo de exportar.tabela e exportar.grafico
+      exportarPara: TESTE && process.env.SISTEMICA_EXPORTAR_PARA ? resolve(process.env.SISTEMICA_EXPORTAR_PARA) : undefined,
     });
     // a trava da pasta (contrato 1.7) é renovada também ao voltar de suspensão: o relógio de 30 s parou junto
     powerMonitor.on('resume', () => canais.renovarTrava());

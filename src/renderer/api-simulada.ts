@@ -92,7 +92,7 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
         pontos = [{ id: proximoPonto++, nome: `antes de restaurar ${p.nome}`, evento: feitos, autor: prefs.nome || 'Pesquisador', criadoEm: new Date().toISOString(), automatico: true }, ...pontos];
         feitos = 0;
         desfeitos = 0;
-        return { lote: 99, avisos: [], alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha() };
+        return { lote: 99, avisos: [], alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha(), mudou: [] };
       },
     },
     backup: {
@@ -117,6 +117,20 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
       },
       aoAvisar: () => () => undefined,
     },
+    // análise (Etapa 3): sem esquema ativo nem atores; nada se grava nem se exporta na simulação
+    esquema: {
+      listar: async () => [],
+      salvar: async () => ({ recusado: true, motivo: 'A simulação não grava esquemas.', pilha: pilha() }),
+      apagar: async () => ({ recusado: true, motivo: 'A simulação não grava esquemas.', pilha: pilha() }),
+      ativo: async () => null,
+      ativar: async () => ({ recusado: true, motivo: 'A simulação não aplica esquemas.', pilha: pilha() }),
+    },
+    atores: {
+      listar: async () => [],
+      classificar: async () => ({ recusado: true, motivo: 'A simulação não classifica atores.', pilha: pilha() }),
+    },
+    historico: { consultar: async () => [] },
+    exportar: { tabela: async () => ({ erro: 'cancelado' }), grafico: async () => ({ erro: 'cancelado' }) },
     tabela: { obter: async () => LINHAS_SIMULADAS.map((l) => ({ ...l })) },
     livro: { obter: async () => CODIGOS_SIMULADOS.map((c) => ({ ...c })) },
     comentario: { obter: async (alvo) => fichaSimulada(alvo.video, alvo.id) },
@@ -127,10 +141,10 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
         const g = grupos.find((x) => x.id === grupo);
         if (!g?.temResposta) return { recusado: true, motivo: 'Este grupo não tem resposta em bloco.', pilha: pilha() };
         if (!g.conferido) return { recusado: true, motivo: 'Este grupo aguarda a conferência do pesquisador.', pilha: pilha() };
-        if (g.respostaAtual === resposta) return { lote: 0, avisos: ['O grupo já estava com essa resposta.'], alvos: [], pilha: pilha() };
+        if (g.respostaAtual === resposta) return { lote: 0, avisos: ['O grupo já estava com essa resposta.'], alvos: [], pilha: pilha(), mudou: [] };
         g.respostaAtual = resposta;
         feitos++;
-        return { lote: feitos, avisos: [], alvos: membrosDe(grupo), pilha: pilha() };
+        return { lote: feitos, avisos: [], alvos: membrosDe(grupo), pilha: pilha(), mudou: [] };
       },
     },
     revisao: { revisadosHoje: async () => 0 },
@@ -140,14 +154,14 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
       if (feitos === 0) return { recusado: true, motivo: 'Nada para desfazer.', pilha: pilha() };
       feitos--;
       desfeitos++;
-      return { lote: feitos + 1, resumo: 'Mudar posição', avisos: [], alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha() };
+      return { lote: feitos + 1, resumo: 'Mudar posição', avisos: [], alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha(), mudou: [] };
     },
     refazer: async (): Promise<RespostaDesfazer> => {
       contadores.refazer++;
       if (desfeitos === 0) return { recusado: true, motivo: 'Nada para refazer.', pilha: pilha() };
       desfeitos--;
       feitos++;
-      return { lote: feitos, resumo: 'Mudar posição', avisos: [], alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha() };
+      return { lote: feitos, resumo: 'Mudar posição', avisos: [], alvos: [{ video: 'E', id: 'C0474' }], pilha: pilha(), mudou: [] };
     },
   };
 }

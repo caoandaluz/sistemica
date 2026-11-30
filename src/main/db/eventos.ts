@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import type { Mudou } from '../../compartilhado/tipos';
 import type { Banco } from './abrir';
 
 /** Campos de um evento que entram no hash (contrato 3.1), na ordem fixa. */
@@ -76,4 +77,24 @@ export function gravarLote(banco: Banco, cab: CabecalhoLote, eventos: EventoNovo
     });
     return { lote, primeiroEvento };
   });
+}
+
+/**
+ * `mudou` (contrato 3.2, v1.8) dos tipos de evento de um lote gravado: `'esquema'` com algum `esquema.ativar`;
+ * `'atores'` com algum `ator.classificar` ou `atores.mudar`. Sempre nessa ordem.
+ */
+export function mudouDosTipos(tipos: Iterable<string>): Mudou[] {
+  const s = new Set(tipos);
+  const r: Mudou[] = [];
+  if (s.has('esquema.ativar')) r.push('esquema');
+  if (s.has('ator.classificar') || s.has('atores.mudar')) r.push('atores');
+  return r;
+}
+
+/** `mudou` dos lotes gravados (desfazer, refazer, restaurar ponto). */
+export function mudouDosLotes(banco: Banco, lotes: readonly number[]): Mudou[] {
+  const tipos: string[] = [];
+  const q = banco.prepare('SELECT DISTINCT tipo FROM evento WHERE lote = ?');
+  for (const n of lotes) for (const l of q.all(n) as { tipo: string }[]) tipos.push(l.tipo);
+  return mudouDosTipos(tipos);
 }

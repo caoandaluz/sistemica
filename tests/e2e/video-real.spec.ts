@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { _electron as electron, expect, test } from '@playwright/test';
+import { conferirTempo } from './tempo';
 
 // Prova com o vídeo real de 47 min. Roda só localmente, com SISTEMICA_DADOS_REAIS apontando para a pasta da pesquisa.
 const DADOS = process.env.SISTEMICA_DADOS_REAIS;
@@ -47,7 +48,7 @@ test('20 buscas no vídeo de 47 min, cada uma em menos de 0,5 s, com faixas dist
   console.log('tempos de busca (ms):', tempos.map((t) => Math.round(t)).join(', '));
   for (const t of tempos) {
     expect(t).toBeGreaterThanOrEqual(0);
-    expect(t).toBeLessThan(500);
+    conferirTempo('busca no vídeo', t, 500, { estrito: true });
   }
   const faixas = await app.evaluate(() => (globalThis as { __sistemicaFaixas?: number[] }).__sistemicaFaixas ?? []);
   expect(new Set(faixas).size).toBeGreaterThanOrEqual(10);

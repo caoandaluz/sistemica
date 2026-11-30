@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { LinhaTabela } from '../../../src/compartilhado/tipos';
 import { definirApi } from '../../../src/renderer/api';
 import { criarApiSimulada } from '../../../src/renderer/api-simulada';
 import {
@@ -84,6 +85,42 @@ describe('lojaTabela', () => {
     expect(lojaTabela.obter().linhas).toHaveLength(48);
   });
 
+  it('pedidos da mesma chave ao mesmo tempo fazem uma busca só (linhas e livro)', async () => {
+    const a = criarApiSimulada();
+    const n = { tabela: 0, livro: 0 };
+    const obter = a.tabela!.obter;
+    const livro = a.livro!.obter;
+    a.tabela = { ...a.tabela!, obter: () => (n.tabela++, obter()) };
+    a.livro = { obter: () => (n.livro++, livro()) };
+    definirApi(a);
+    const p1 = carregarTabela('p:0');
+    const p2 = carregarTabela('p:0');
+    expect(p2).toBe(p1);
+    await Promise.all([p1, p2, carregarTabela('p:0')]);
+    expect(n).toEqual({ tabela: 1, livro: 1 });
+    expect(lojaTabela.obter().cargaDe).toBe('p:0');
+    // depois de carregada, a mesma chave não busca de novo; outra chave busca
+    await carregarTabela('p:0');
+    await carregarTabela('p:1');
+    expect(n).toEqual({ tabela: 2, livro: 2 });
+  });
+
+  it('a resposta de uma chave que já não é a última pedida é descartada', async () => {
+    const a = criarApiSimulada();
+    const obter = a.tabela!.obter;
+    let soltar!: () => void;
+    const lenta = new Promise<void>((r) => (soltar = r));
+    let chamada = 0;
+    a.tabela = { ...a.tabela!, obter: async () => (++chamada === 1 ? (await lenta, [linha({ video: 'L', id: 'VELHA' })]) : obter()) };
+    definirApi(a);
+    const velha = carregarTabela('p:0');
+    await carregarTabela('p:1');
+    soltar();
+    await velha;
+    expect(lojaTabela.obter().cargaDe).toBe('p:1');
+    expect(lojaTabela.obter().linhas).toHaveLength(48);
+  });
+
   it('mudarFiltro e mudarOrdem refazem a vista na hora', () => {
     lojaTabela.definir({
       linhas: [linha({ id: 'a', estado: 'analisar', curtidas: 1 }), linha({ id: 'b', estado: 'confiavel', curtidas: 9 }), linha({ id: 'c', estado: 'analisar', curtidas: 5 })],
@@ -143,5 +180,54 @@ describe('lojaTabela', () => {
     expect(lojaTabela.obter().congeladas).toBe(3);
     mudarCongeladas(-2);
     expect(lojaTabela.obter().congeladas).toBe(0);
+  });
+});
+
+describe('abrir um projeto zera a Tabela mestre', () => {
+  it('a mesma chave depois de reabrir busca as linhas de novo (restauração guiada); filtro, ordem e seleção saem, as colunas ficam', async () => {
+    const { abrirProjeto } = await import('../../../src/renderer/estado/app');
+    const a = criarApiSimulada();
+    let estado: 'nao_revisado' | 'analisar' = 'nao_revisado';
+    let buscas = 0;
+    const obter = a.tabela!.obter;
+    a.tabela = { ...a.tabela!, obter: async () => (buscas++, ((await obter()) as LinhaTabela[]).map((l, i) => (i === 0 ? { ...l, estado } : l))) };
+    definirApi(a);
+    await carregarTabela('teste:0');
+    expect(lojaTabela.obter().linhas[0]!.estado).toBe('nao_revisado');
+    mudarFiltro({ modo: 'e', condicoes: [{ coluna: 'texto', tipo: 'contem', texto: 'x' }] });
+    mudarOrdem([{ coluna: 'id', sentido: 'desc' }]);
+    alternarSelecao({ video: 'L', id: 'C0001' });
+    mudarCongeladas(2);
+    // o banco mudou por fora da tela (restauração guiada) e o projeto foi aberto de novo
+    estado = 'analisar';
+    expect(await abrirProjeto('teste')).toBeNull();
+    const s = lojaTabela.obter();
+    expect(s).toMatchObject({ linhas: [], cargaDe: null, carregado: false, falhou: false, ordem: [], vista: [] });
+    expect(s.filtro.condicoes).toEqual([]);
+    expect(s.selecionados.size).toBe(0);
+    expect(s.congeladas).toBe(2);
+    await carregarTabela('teste:0');
+    expect(buscas).toBe(2);
+    expect(lojaTabela.obter().linhas[0]!.estado).toBe('analisar');
+  });
+
+  it('uma carga em andamento do projeto anterior não é reaproveitada nem gravada depois de reabrir', async () => {
+    const { abrirProjeto } = await import('../../../src/renderer/estado/app');
+    const a = criarApiSimulada();
+    const obter = a.tabela!.obter;
+    let soltar!: () => void;
+    const lenta = new Promise<void>((r) => (soltar = r));
+    let chamada = 0;
+    a.tabela = { ...a.tabela!, obter: async () => (++chamada === 1 ? (await lenta, [linha({ video: 'L', id: 'VELHA' })]) : obter()) };
+    definirApi(a);
+    const velha = carregarTabela('teste:0');
+    expect(await abrirProjeto('teste')).toBeNull();
+    const nova = carregarTabela('teste:0');
+    expect(nova).not.toBe(velha);
+    await nova;
+    soltar();
+    await velha;
+    expect(lojaTabela.obter().linhas).toHaveLength(48);
+    expect(lojaTabela.obter().linhas.some((l) => l.id === 'VELHA')).toBe(false);
   });
 });

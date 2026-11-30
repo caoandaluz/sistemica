@@ -2,13 +2,15 @@
 // ordem, e a primeira que decide encerra: (a) manifesto, (b) pasta em nuvem, (c) trava, (d) banco ausente ou que não
 // abre, (e) user_version, (f) quick_check, (g) cadeia de hash, (h) SHA-256 da origem, (i) vídeos. O resultado é abrir
 // para escrita (com a trava), abrir só para leitura (sem gravar nada na pasta) ou um erro, com os backups quando cabe a
-// restauração guiada.
+// restauração guiada. `abrirComMigracao` (v1.8) é a abertura do programa: aberto para escrita um banco v1, migra para a
+// v2 com o backup `antes-migracao` antes; se não dá, solta a trava e reabre só para leitura, com o motivo do contrato.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { BackupInfo, Preferencias, VideoId } from '../../compartilhado/tipos';
 import { Manifesto } from '../../origem/manifesto';
-import { listarBackups, recuperarRestauracaoInterrompida } from '../backup/backups';
+import { listarBackups, recuperarRestauracaoInterrompida, type OpcoesBackup } from '../backup/backups';
 import { abrirBanco, ESPERA_OCUPADO_MS, type Banco } from '../db/abrir';
+import { MENSAGEM_MIGRACAO_FALHOU, migrarComBackup, VERSAO_BANCO, type ResultadoMigracao } from '../db/migracoes';
 import { Pilha } from '../db/pilha';
 import { limparRegistro, registrarMidia, removerMidia } from '../midia-registro';
 import {
@@ -33,6 +35,8 @@ export type ProjetoAberto = {
   backups?: BackupInfo[];
   /** Conferência do SHA-256 dos vídeos em segundo plano (contrato 1.8, i): resolve com os vídeos desligados. */
   conferenciaVideos: Promise<VideoId[]>;
+  /** O banco v1 foi migrado nesta abertura (`abrirComMigracao`): o backup `antes-migracao` e o aviso do espelho. */
+  migracao?: { backup: BackupInfo; avisoEspelho?: string };
 };
 
 /** Por que o projeto não abriu; `detalhe` só vai para o registro do console, nunca para a interface. */
@@ -135,15 +139,24 @@ function fecharSemErro(b: Banco | null): void {
   }
 }
 
+export type OpcoesAbertura = {
+  /**
+   * Abre só para leitura com este motivo, decidido por quem chama, depois da nuvem e da trava (que decidem antes): a
+   * reabertura depois de uma migração que não deu (contrato 1.8).
+   */
+  somenteLeitura?: string;
+};
+
 /**
  * Abre o projeto `<raiz>/<idProjeto>` pelas checagens do contrato 1.8. Para escrita: conexão de escrita, trava
- * gravada, `instalacao.json` criado se faltar. Só leitura (nuvem, trava viva de outra máquina, cadeia quebrada, origem
- * que não confere): conexão só de leitura e nada gravado na pasta. Uma restauração de backup interrompida se resolve
- * depois das checagens de nuvem e trava e antes de qualquer conexão abrir o banco; em só leitura ela não pode ser
- * resolvida e a abertura recusa com `sem-acesso`. Os vídeos que precisam do SHA-256 ficam disponíveis enquanto ele é
- * conferido em segundo plano (`conferenciaVideos`). Recusa (exceção) `idProjeto` fora do formato, sem tocar o disco.
+ * gravada, `instalacao.json` criado se faltar. Só leitura (nuvem, trava viva de outra máquina, pedida em
+ * `opcoes.somenteLeitura`, cadeia quebrada, origem que não confere): conexão só de leitura e nada gravado na pasta. Uma
+ * restauração de backup interrompida se resolve depois das checagens de nuvem e trava e antes de qualquer conexão abrir
+ * o banco; em só leitura ela não pode ser resolvida e a abertura recusa com `sem-acesso`. Os vídeos que precisam do
+ * SHA-256 ficam disponíveis enquanto ele é conferido em segundo plano (`conferenciaVideos`). Não migra o banco v1 (é o
+ * passo seguinte, em `abrirComMigracao`). Recusa (exceção) `idProjeto` fora do formato, sem tocar o disco.
  */
-export function abrirProjeto(raiz: string, idProjeto: string): ProjetoAberto | ErroAbertura {
+export function abrirProjeto(raiz: string, idProjeto: string, opcoes: OpcoesAbertura = {}): ProjetoAberto | ErroAbertura {
   if (!ID_PROJETO.test(idProjeto)) throw new Error('idProjeto fora do formato.');
   const pasta = resolve(raiz, idProjeto);
 
@@ -165,6 +178,7 @@ export function abrirProjeto(raiz: string, idProjeto: string): ProjetoAberto | E
     if (situacao === 'em-uso') return { erro: 'em-uso', detalhe: 'trava viva de outro processo desta máquina' };
     if (situacao === 'outra-maquina') motivo = MENSAGEM_OUTRA_MAQUINA;
   }
+  if (!motivo && opcoes.somenteLeitura) motivo = opcoes.somenteLeitura;
   const leitura = motivo !== undefined;
 
   // sobra de uma restauração morta no meio: antes de qualquer conexão abrir o banco (o diário posto de lado só pode
@@ -180,8 +194,8 @@ export function abrirProjeto(raiz: string, idProjeto: string): ProjetoAberto | E
   let backupsCadeia: BackupInfo[] | undefined;
   try {
     banco = abrirBanco(arquivoBanco, { somenteLeitura: leitura, esperaMs: ESPERA_ABERTURA_MS });
-    // (e)
-    if (Number(banco.pragma('user_version')) > 1) {
+    // (e) v1.8: maior que a v2; o banco v1 segue e é migrado depois (abrirComMigracao) ou aberto como está
+    if (Number(banco.pragma('user_version')) > VERSAO_BANCO) {
       fecharSemErro(banco);
       return { erro: 'versao-nova', detalhe: MENSAGEM_VERSAO_NOVA };
     }
@@ -293,6 +307,42 @@ async function conferirEmSegundoPlano(p: ProjetoAberto, m: Manifesto, lista: Vid
     }),
   );
   return VIDEOS.filter((v) => desligados.has(v));
+}
+
+/**
+ * A abertura do programa (contrato 1.8, v1.8): `abrirProjeto` e, aberto para escrita um banco v1, a migração para a v2,
+ * depois de decidida a escrita e tomada a trava e antes de tudo o mais que a abertura grava (o backup de abertura é de
+ * quem chama, depois). Migração que não deu (backup que falha, erro na transação): fecha o projeto, o que solta a
+ * trava, e reabre só para leitura com o motivo do contrato; o banco fica v1. Só leitura por qualquer outro motivo não
+ * migra. Nunca lança por causa da migração (só o que `abrirProjeto` lança).
+ */
+export async function abrirComMigracao(
+  raiz: string,
+  idProjeto: string,
+  opcoes: { backup?: OpcoesBackup; agora?: () => string } = {},
+): Promise<ProjetoAberto | ErroAbertura> {
+  const p = abrirProjeto(raiz, idProjeto);
+  if ('erro' in p || p.somenteLeitura) return p;
+  let m: ResultadoMigracao;
+  try {
+    m = await migrarComBackup(p.banco, p.pasta, {
+      idProjeto, ...(opcoes.agora ? { agora: opcoes.agora } : {}), backup: { idProjeto, ...opcoes.backup },
+    });
+  } catch (e) {
+    console.error(`[projeto.abrir] migração falhou (${codigoDe(e)})`);
+    m = { erro: MENSAGEM_MIGRACAO_FALHOU };
+  }
+  if (!('erro' in m)) {
+    if (m.migrou) p.migracao = m.avisoEspelho ? { backup: m.backup, avisoEspelho: m.avisoEspelho } : { backup: m.backup };
+    return p;
+  }
+  console.error('[projeto.abrir] o banco v1 não foi migrado; o projeto reabre só para leitura');
+  try {
+    fecharProjeto(p);
+  } catch (e) {
+    console.error(`[projeto.abrir] fechar depois da migração falhou (${codigoDe(e)})`);
+  }
+  return abrirProjeto(raiz, idProjeto, { somenteLeitura: m.erro });
 }
 
 /** Fecha o banco, solta a trava, interrompe a conferência dos vídeos e limpa a pilha e o registro de mídia. */

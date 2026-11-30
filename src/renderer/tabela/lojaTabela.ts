@@ -1,6 +1,6 @@
 import { chaveAlvo, type Alvo, type CodigoInfo, type ColunaId, type FiltroTabela, type LinhaTabela } from '../../compartilhado/tipos';
 import { api } from '../api';
-import { aoMudarAlvos, mostrarAviso } from '../estado/app';
+import { aoAbrirProjeto, aoMudarAlvos, mostrarAviso } from '../estado/app';
 import { criarLoja } from '../estado/loja';
 import { COLUNAS_PADRAO } from './colunas';
 import { aplicarFiltro } from './filtros';
@@ -47,8 +47,24 @@ function inicial(): EstadoTabela {
 export const lojaTabela = criarLoja<EstadoTabela>(inicial());
 
 export function reiniciarTabela(): void {
+  emCurso = null;
+  ultimaBusca++;
   lojaTabela.definir(inicial());
 }
+
+/**
+ * Abrir um projeto (inclusive o mesmo de novo, depois de uma restauração guiada pelo Início) começa do zero: linhas,
+ * chave da carga, carga em andamento, filtro, ordem e seleção saem, e a primeira tela busca as linhas de novo. A chave
+ * de carga (`<idProjeto>:<versão de Atualizar>`) não muda ao reabrir, e sem isto a tela mostraria as linhas de antes.
+ * Ficam só as colunas visíveis e as congeladas, que são aparência da grade e não dados do projeto.
+ */
+export function reiniciarTabelaAoAbrir(): void {
+  const { colunasVisiveis, congeladas } = lojaTabela.obter();
+  reiniciarTabela();
+  lojaTabela.definir({ colunasVisiveis, congeladas });
+}
+
+aoAbrirProjeto(reiniciarTabelaAoAbrir);
 
 const indices = new WeakMap<LinhaTabela[], Map<string, LinhaTabela>>();
 
@@ -149,12 +165,29 @@ export function alternarSelecaoDaVista(): void {
   lojaTabela.definir({ selecionados: s });
 }
 
+/** A carga em andamento (a última pedida): quem pede a mesma chave enquanto ela anda recebe a mesma promessa. */
+let emCurso: { chave: string; promessa: Promise<void> } | null = null;
+/** Número da última busca: a resposta de uma busca mais velha (outra chave, ou de antes de reabrir o projeto) é descartada. */
+let ultimaBusca = 0;
+
 /**
  * Busca linhas e livro de códigos e refaz a vista, mantendo filtro e ordem. Só carrega se ainda não carregou
- * esta `chave` (projeto + versão de Atualizar): voltar à aba não refiltra nem rebusca (E2).
+ * esta `chave` (projeto + versão de Atualizar): voltar à aba não refiltra nem rebusca (E2). Vários pedidos da mesma
+ * chave ao mesmo tempo (Tabela, Revisão, os quadros da análise, "Tentar de novo") fazem uma busca só; a resposta de uma
+ * busca que já não é a última (outra chave, ou de antes de reabrir o projeto) é descartada.
  */
-export async function carregarTabela(chave: string): Promise<void> {
-  if (lojaTabela.obter().cargaDe === chave) return;
+export function carregarTabela(chave: string): Promise<void> {
+  if (lojaTabela.obter().cargaDe === chave) return Promise.resolve();
+  if (emCurso?.chave === chave) return emCurso.promessa;
+  const promessa = buscarTabela(chave, ++ultimaBusca).finally(() => {
+    if (emCurso?.promessa === promessa) emCurso = null;
+  });
+  emCurso = { chave, promessa };
+  return promessa;
+}
+
+async function buscarTabela(chave: string, n: number): Promise<void> {
+  const ultima = () => n === ultimaBusca;
   const a = api();
   if (!a?.tabela) {
     lojaTabela.definir({ falhou: true, carregado: true });
@@ -162,6 +195,7 @@ export async function carregarTabela(chave: string): Promise<void> {
   }
   try {
     const [linhas, livro] = await Promise.all([a.tabela.obter(), a.livro?.obter() ?? Promise.resolve([] as CodigoInfo[])]);
+    if (!ultima()) return;
     // sem projeto aberto no principal: falha, sem guardar a resposta como linhas nem marcar a chave como carregada
     if (!Array.isArray(linhas) || !Array.isArray(livro)) {
       lojaTabela.definir({ falhou: true, carregado: true });
@@ -170,7 +204,7 @@ export async function carregarTabela(chave: string): Promise<void> {
     lojaTabela.definir({ linhas, codigos: new Map(livro.map((c) => [c.id, c])), carregado: true, falhou: false, cargaDe: chave });
     atualizarVista();
   } catch {
-    lojaTabela.definir({ falhou: true, carregado: true });
+    if (ultima()) lojaTabela.definir({ falhou: true, carregado: true });
   }
 }
 
