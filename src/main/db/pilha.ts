@@ -4,15 +4,15 @@
 // não estiver, o lote inteiro é recusado e nada é gravado.
 // Cada entrada da pilha é um passo e guarda uma lista de lotes: as gravações seguidas de uma mesma anotação (a criação
 // dela e as edições que vêm logo depois) entram na mesma entrada, e um Ctrl+Z desfaz todas juntas (`juntaComTopo`).
-import type { Alvo, PilhaEstado, VideoId } from '../../compartilhado/tipos';
+import type { Alvo, Mudou, PilhaEstado, VideoId } from '../../compartilhado/tipos';
 import type { Banco } from './abrir';
 import { aplicarEvento, conferirAlvo, instrucao, type EventoGravado } from './aplicar';
-import { gravarLote, type EventoNovo } from './eventos';
+import { gravarLote, mudouDosLotes, type EventoNovo } from './eventos';
 import type { Contexto } from './motor';
 
 /** Um passo: os lotes em ordem de gravação. Desfazer e refazer compensam do último ao primeiro, numa transação só. */
 type Entrada = { lotes: number[]; descricao: string };
-type Resultado = { lote: number; resumo: string; alvos: Alvo[] } | { recusado: true; motivo: string };
+type Resultado = { lote: number; resumo: string; alvos: Alvo[]; mudou: Mudou[] } | { recusado: true; motivo: string };
 
 class Conflito extends Error {
   constructor(readonly alvo: string) {
@@ -25,6 +25,8 @@ function descreverAlvo(alvo: string): string {
   if (m) return `${m[1]} ${m[2]}`;
   if (alvo.startsWith('codigo:')) return `o código ${alvo.slice('codigo:'.length)}`;
   if (alvo.startsWith('grupo:')) return `a resposta do grupo ${alvo.slice('grupo:'.length)}`;
+  if (alvo === 'projeto:esquema_ativo') return 'o esquema aplicado';
+  if (alvo.startsWith('ator:')) return `a classificação de ${alvo.slice('ator:'.length)}`;
   return alvo;
 }
 
@@ -59,7 +61,7 @@ export class Pilha {
     if ('conflito' in r) return { recusado: true, motivo: `Não foi possível desfazer "${topo.descricao}": ${descreverAlvo(r.conflito)} mudou depois desta ação.` };
     this.desfazerP.pop();
     this.refazerP.push({ lotes: r.lotes, descricao: topo.descricao });
-    return { lote: r.lotes.at(-1)!, resumo: `Desfeito: ${topo.descricao}`, alvos: r.alvos };
+    return { lote: r.lotes.at(-1)!, resumo: `Desfeito: ${topo.descricao}`, alvos: r.alvos, mudou: mudouDosLotes(banco, r.lotes) };
   }
 
   refazer(banco: Banco, ctx: Contexto): Resultado {
@@ -71,7 +73,7 @@ export class Pilha {
     this.refazerP.pop();
     // o refazer é uma ação desfazível como as outras (sem esvaziar o resto da pilha de refazer)
     this.empilhar({ lotes: r.lotes, descricao: topo.descricao });
-    return { lote: r.lotes.at(-1)!, resumo: `Refeito: ${topo.descricao}`, alvos: r.alvos };
+    return { lote: r.lotes.at(-1)!, resumo: `Refeito: ${topo.descricao}`, alvos: r.alvos, mudou: mudouDosLotes(banco, r.lotes) };
   }
 
   estado(banco: Banco): PilhaEstado {

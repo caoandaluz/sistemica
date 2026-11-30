@@ -20,10 +20,12 @@ test('Tabela mestre: filtro pelo funil, etiqueta, classificar, colunas, detalhes
   await expect(contador).toContainText('48 de 48');
 
   // no fictício todos começam "Não revisado": um lote muda um deles, e "Atualizar" recarrega a tabela
+  // (relativo ao último lote da abertura para escrita, que grava lotes do programa)
+  const [ultimo] = (await page.evaluate(() => window.sistemica.historico.consultar({ pagina: 0 }))) as { lote: number }[];
   const r = await page.evaluate(() =>
     window.sistemica.lote.aplicar({ descricao: 'Analisar', operacoes: [{ tipo: 'estado.mudar', alvo: { video: 'L', id: 'C0001' }, valor: 'analisar' }] }),
   );
-  expect(r).toMatchObject({ lote: 2 });
+  expect(r).toMatchObject({ lote: ultimo!.lote + 1 });
   await page.getByRole('button', { name: 'Atualizar', exact: true }).click();
   await expect(contador).toContainText('48 de 48');
 
@@ -96,4 +98,33 @@ test('Tabela mestre: filtro salvo sobrevive a fechar e abrir o app', async () =>
   await page.getByRole('button', { name: 'Aplicar Obras' }).click();
   await expect(page.getByTestId('etiqueta-filtro')).toHaveCount(1);
   await app.close();
+});
+
+test('Tabela mestre: reabrir o projeto pelo Início busca as linhas de novo (o banco mudou por fora da tela), sem "Atualizar"', async () => {
+  const { app, page } = await abrir();
+  try {
+    await entrarNaTabela(page);
+    const estado = page.locator('[data-testid=linha][data-video=L][data-id=C0001] [data-coluna=estado]');
+    await expect(estado).toHaveText('Não revisado');
+    // um filtro na tela, que não deve passar para a reabertura
+    await page.getByTestId('menu-condicao').click();
+    await page.getByLabel('Texto da condição').fill('obra');
+    await page.getByRole('button', { name: 'Adicionar', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('etiqueta-filtro')).toHaveCount(1);
+    // o banco muda sem passar pela tela (como numa restauração guiada pelo Início): a Tabela guardada não sabe
+    const r = await page.evaluate(() =>
+      window.sistemica.lote.aplicar({ descricao: 'Analisar', operacoes: [{ tipo: 'estado.mudar', alvo: { video: 'L', id: 'C0001' }, valor: 'analisar' }] }),
+    );
+    expect(r).toHaveProperty('lote');
+    await page.getByRole('button', { name: 'Voltar ao início' }).click();
+    await page.getByRole('button', { name: /Laje e Eduardo/ }).first().click();
+    await expect(page.getByTestId('grade')).toBeVisible();
+    // as linhas foram buscadas de novo: o estado novo aparece sem "Atualizar", e o filtro do projeto anterior não ficou
+    await expect(page.getByTestId('etiqueta-filtro')).toHaveCount(0);
+    await expect(page.getByTestId('contador')).toContainText('48 de 48');
+    await expect(estado).toHaveText('Analisar');
+  } finally {
+    await app.close();
+  }
 });

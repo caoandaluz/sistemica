@@ -2,9 +2,12 @@ import type { Alvo } from '../../compartilhado/tipos';
 import { criarLoja } from './loja';
 
 export type Aba = 'painel' | 'tabela' | 'ficha' | 'revisao' | 'graficos' | 'importar' | 'historico' | 'livro';
-export type Lateral = 'bolhas' | 'lxe' | 'video' | 'juntos' | 'atores' | 'origem' | 'posicao' | 'datas' | 'configuracoes';
-/** `lateral` presente: um painel da coluna lateral cobre a aba. */
-export type Destino = { aba: Aba; alvo?: Alvo; lateral?: Lateral };
+export type Lateral = 'bolhas' | 'agrupar' | 'lxe' | 'video' | 'juntos' | 'atores' | 'origem' | 'posicao' | 'datas' | 'configuracoes';
+/**
+ * `lateral` presente: um painel da coluna lateral cobre a aba. `foco`: o que o painel deve destacar ao abrir (hoje, o nome do
+ * ator que o Painel escolheu para a janela Atores).
+ */
+export type Destino = { aba: Aba; alvo?: Alvo; lateral?: Lateral; foco?: string };
 
 const INICIAL: Destino = { aba: 'tabela' };
 const MAXIMO_VOLTA = 50;
@@ -12,7 +15,7 @@ const MAXIMO_VOLTA = 50;
 export const lojaNavegacao = criarLoja<{ atual: Destino; anteriores: Destino[] }>({ atual: INICIAL, anteriores: [] });
 
 function igual(a: Destino, b: Destino): boolean {
-  return a.aba === b.aba && a.lateral === b.lateral && a.alvo?.video === b.alvo?.video && a.alvo?.id === b.alvo?.id;
+  return a.aba === b.aba && a.lateral === b.lateral && a.alvo?.video === b.alvo?.video && a.alvo?.id === b.alvo?.id && a.foco === b.foco;
 }
 
 export function ir(destino: Destino): void {

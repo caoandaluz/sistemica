@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { entrarNoProjeto, lancar } from './ajuda';
+import { conferirTempo } from './tempo';
 
 // Desempenho da Ficha com o pacote real. Roda só localmente, com SISTEMICA_PACOTE_REAL apontando para o pacote.
 // Não imprime texto de comentário, só tempos e contagens. Nenhum som: só se muda `currentTime`, nunca se dá play.
@@ -69,7 +70,7 @@ test('ficha real: 20 fichas com momento abrem em menos de 1 s, com o segmento de
       tempos.push(await abrirPelaTabela(page, alvo));
     }
     console.log('abrir a ficha com segmento destacado (ms):', tempos.join(' '), '| máximo:', Math.max(...tempos));
-    for (const t of tempos) expect(t).toBeLessThan(1000);
+    for (const t of tempos) conferirTempo('abrir a ficha com segmento destacado', t, 1000, { estrito: true });
 
     // busca pelo segmento: leva o vídeo (ou, sem vídeo no pacote, clica no segmento) para longe e espera o destaque
     const v = page.getByTestId('video-ficha');
@@ -96,7 +97,7 @@ test('ficha real: 20 fichas com momento abrem em menos de 1 s, com o segmento de
     await page.locator(`[data-testid=segmento][data-id="${alvoId}"][aria-current=true]`).waitFor();
     const busca = Date.now() - t0;
     console.log('busca pelo segmento (ms):', busca, '| mudou de segmento:', antes !== alvoId);
-    expect(busca).toBeLessThan(500);
+    conferirTempo('busca pelo segmento', busca, 500, { estrito: true });
     if (temVideo) expect(await v.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
   } finally {
     await app.close();

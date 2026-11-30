@@ -37,7 +37,7 @@ function apiComLote() {
           alvos.push(o.alvo);
         }
       }
-      return { lote: 2, avisos: [], alvos, pilha: PILHA };
+      return { lote: 2, avisos: [], alvos, pilha: PILHA, mudou: [] };
     },
   };
   return a;
@@ -84,7 +84,7 @@ describe('aplicarLote', () => {
 
   it('lote 0 (tudo pulado) avisa e não relê', async () => {
     const a = apiComLote();
-    a.lote!.aplicar = async () => ({ lote: 0, avisos: ['L C0001 já estava assim'], alvos: [], pilha: PILHA });
+    a.lote!.aplicar = async () => ({ lote: 0, avisos: ['L C0001 já estava assim'], alvos: [], pilha: PILHA, mudou: [] });
     definirApi(a);
     await carregarTabela('p:0');
     const ok = await aplicarLote('x', [{ tipo: 'estado.mudar', alvo: lojaTabela.obter().vista[0]!, valor: 'analisar' }]);
@@ -103,7 +103,7 @@ describe('aplicarLote', () => {
     const op = { tipo: 'estado.mudar' as const, alvo: lojaTabela.obter().vista[0]!, valor: 'analisar' as const };
     expect(await aplicarLote('x', [op])).toBe(false);
     expect(lojaApp.obter().aviso?.texto).toBe('Não foi possível salvar. Tente de novo.');
-    a.lote!.aplicar = async () => ({ lote: 2, avisos: [], alvos: [op.alvo], pilha: PILHA });
+    a.lote!.aplicar = async () => ({ lote: 2, avisos: [], alvos: [op.alvo], pilha: PILHA, mudou: [] });
     expect(await aplicarLote('x', [op])).toBe(true);
   });
 
@@ -130,7 +130,7 @@ describe('aplicarLote', () => {
     definirApi(a);
     await carregarTabela('p:0');
     const alvo = lojaTabela.obter().vista[0]!;
-    a.desfazer = async () => ({ lote: 3, resumo: 'Desfeito: x', avisos: [], alvos: [alvo], pilha: PILHA });
+    a.desfazer = async () => ({ lote: 3, resumo: 'Desfeito: x', avisos: [], alvos: [alvo], pilha: PILHA, mudou: [] });
     await desfazer();
     await new Promise((r) => setTimeout(r, 0));
     expect(a.relidos).toEqual([[alvo]]);

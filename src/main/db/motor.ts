@@ -5,13 +5,13 @@
 // respostas de Verificar, que emitem antes das operações os inversos da resposta vigente e o `verificar.responder`.
 import { EntradaLoteZ, type Operacao } from '../../compartilhado/operacoes';
 import { ROTULO_ESTADO, ROTULO_POSICAO, ROTULO_VIDEO } from '../../compartilhado/rotulos';
-import type { Alvo, EstadoRevisao, Posicao } from '../../compartilhado/tipos';
+import type { Alvo, EstadoRevisao, Mudou, Posicao } from '../../compartilhado/tipos';
 import type { Banco } from './abrir';
 import {
   aplicarEvento, alvoComentario, atoresDeOrigem, canonico, instrucao, lerAnotacao, lerAplicacao, lerAtores, lerCodigo, lerColuna, valorAnotacao,
   valorAplicacao, type EventoGravado, type ValorAplicacao,
 } from './aplicar';
-import { gravarLote } from './eventos';
+import { gravarLote, mudouDosTipos } from './eventos';
 
 export type Contexto = { autor: string; agora: () => string; admin: boolean };
 
@@ -76,7 +76,7 @@ function avisoValor(op: Extract<Operacao, { valor: unknown }>): string {
 }
 
 type Tocado = { alvo: Alvo; aplicacoes: boolean; acrescentou: boolean };
-type Resultado = { lote: number; avisos: string[]; alvos: Alvo[] };
+type Resultado = { lote: number; avisos: string[]; alvos: Alvo[]; mudou: Mudou[] };
 
 /** Emite um evento de dados no lote em composição: aplica às tabelas na hora e guarda para gravar no fim. */
 export type Emissor = (tipo: string, alvo: string, antes: unknown, depois: unknown) => void;
@@ -332,13 +332,13 @@ export function comporLote(banco: Banco, entrada: { descricao: string; operacoes
       }
     }
 
-    if (eventos.length === 0) return { lote: 0, avisos, alvos: [] };
+    if (eventos.length === 0) return { lote: 0, avisos, alvos: [], mudou: [] };
     const g = gravarLote(
       banco,
       { autor: ctx.autor, criadoEm: agora, descricao, desfazivel: true, desfazLote: null },
       eventos.map(({ classe, tipo, alvo, antes, depois }) => ({ classe, tipo, alvo, antes, depois })),
     );
     if (g.primeiroEvento !== primeiroN) throw new Error('numeração dos eventos mudou durante o lote');
-    return { lote: g.lote, avisos, alvos: [...tocados.values()].map((t) => t.alvo) };
+    return { lote: g.lote, avisos, alvos: [...tocados.values()].map((t) => t.alvo), mudou: mudouDosTipos(eventos.map((e) => e.tipo)) };
   });
 }

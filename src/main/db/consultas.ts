@@ -82,7 +82,7 @@ export function linhasTabela(banco: Banco, alvos?: Alvo[]): LinhaTabela[] {
   );
   const momentos = agrupar(
     consultar<{ video: string; id: string; inicio: number; fim: number }>('SELECT video, id, inicio, fim FROM momento WHERE 1 = 1', 'video', 'id', ' ORDER BY video, id, ordem'),
-    'video', 'id', (l) => rotuloMomento(l.inicio, l.fim),
+    'video', 'id', (l) => ({ inicio: l.inicio, fim: l.fim }),
   );
   const anotacoes = new Map(
     consultar<{ video: string; comentario: string; n: number }>(
@@ -121,7 +121,8 @@ export function linhasTabela(banco: Banco, alvos?: Alvo[]): LinhaTabela[] {
       origem: c.origem_declarada,
       regras: [...regras].sort(),
       duvida: c.duvida,
-      momentos: momentos.get(k) ?? [],
+      momentos: (momentos.get(k) ?? []).map((m) => rotuloMomento(m.inicio, m.fim)),
+      momentosSeg: momentos.get(k) ?? [],
       nAnotacoes: anotacoes.get(k) ?? 0,
       coordenada: c.coordenada === 1,
       grupos: grupos.get(k) ?? [],

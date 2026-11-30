@@ -15,6 +15,15 @@ export const IconeBolhas = () => (
     <circle cx="17" cy="16" r="2" />
   </Icone>
 );
+export const IconeAgrupar = () => (
+  <Icone>
+    <circle cx="6" cy="6" r="2" />
+    <circle cx="18" cy="6" r="2" />
+    <circle cx="6" cy="18" r="2" />
+    <circle cx="18" cy="18" r="2" />
+    <path d="M8 6h8M6 8v8M18 8v8M8 18h8M8 8l8 8" />
+  </Icone>
+);
 export const IconeLxE = () => (
   <Icone>
     <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -93,5 +102,10 @@ export const IconeSalvar = () => (
 export const IconeSeta = () => (
   <Icone>
     <path d="M19 12H5M11 6l-6 6 6 6" />
+  </Icone>
+);
+export const IconeFechar = () => (
+  <Icone>
+    <path d="M6 6l12 12M18 6L6 18" />
   </Icone>
 );

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { entrarNoProjeto, lancar } from './ajuda';
+import { conferirTempo } from './tempo';
 
 // Desempenho com o pacote real (4.335 linhas). Roda só localmente, com SISTEMICA_PACOTE_REAL apontando para o pacote.
 // Não imprime texto de comentário, só tempos e contagens.
@@ -30,7 +31,7 @@ test('tabela real: primeira linha em menos de 2 s, rolagem sem travar e poucos n
     await page.locator('[data-testid=linha]').first().waitFor();
     const primeiraLinhaMs = Date.now() - t0;
     console.log('primeira linha visível (ms):', primeiraLinhaMs);
-    expect(primeiraLinhaMs).toBeLessThan(2000);
+    conferirTempo('primeira linha visível', primeiraLinhaMs, 2000, { estrito: true });
     await expect(page.getByTestId('contador')).toContainText('4.335');
 
     // rola do topo ao fim em 40 passos e mede o maior intervalo entre quadros
@@ -53,7 +54,7 @@ test('tabela real: primeira linha em menos de 2 s, rolagem sem travar e poucos n
       return maior;
     });
     console.log('maior intervalo entre quadros (ms):', Math.round(maiorIntervalo));
-    expect(maiorIntervalo).toBeLessThan(100);
+    conferirTempo('maior intervalo entre quadros', maiorIntervalo, 100, { estrito: true });
 
     const nos = await page.locator('[data-testid=linha]').count();
     console.log('nós de linha no DOM:', nos);

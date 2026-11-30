@@ -33,14 +33,18 @@ test('prefixo de tamanho impede ambiguidade entre campos vizinhos', () => {
 
 test('hash anterior inválido é recusado', () => expect(() => hashEvento('abc', e1)).toThrow());
 
-test('esquema.sql é cópia literal do bloco SQL do contrato', () => {
+test('esquema.sql (v1) e esquema-v2.sql (DDL da v2), um depois do outro, são cópia literal do bloco SQL do contrato', () => {
   const contrato = readFileSync(resolve('docs/contratos.md'), 'utf8');
-  const bloco = /```sql\n([\s\S]*?)```/.exec(contrato.slice(contrato.indexOf('## 2. Banco v1')))![1];
-  const esquema = readFileSync(resolve('src/main/db/esquema.sql'), 'utf8');
-  expect(esquema.split('\n').filter((l) => !l.startsWith('-- ')).join('\n').trim()).toBe(bloco!.split('\n').filter((l) => !l.startsWith('-- ')).join('\n').trim());
+  const secao = contrato.indexOf('## 2. Banco v2');
+  expect(secao).toBeGreaterThan(0);
+  const bloco = /```sql\n([\s\S]*?)```/.exec(contrato.slice(secao))![1]!;
+  const semComentarios = (t: string) => t.split('\n').filter((l) => !l.startsWith('-- ')).join('\n').trim();
+  const v1 = readFileSync(resolve('src/main/db/esquema.sql'), 'utf8');
+  const v2 = readFileSync(resolve('src/main/db/esquema-v2.sql'), 'utf8');
+  expect(`${semComentarios(v1)}\n\n${semComentarios(v2)}`).toBe(semComentarios(bloco));
 });
 
-test('esquema cria as 15 tabelas e as chaves estrangeiras valem', () => {
+test('esquema v1 cria as 15 tabelas e as chaves estrangeiras valem', () => {
   const b = abrirBanco(join(temporaria(join(tmpdir(), 'sistemica-esquema-')), 'p.sqlite'));
   b.exec(readFileSync(resolve('src/main/db/esquema.sql'), 'utf8'));
   const tabelas = b.prepare("SELECT count(*) n FROM sqlite_schema WHERE type='table'").get() as { n: number };

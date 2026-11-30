@@ -21,7 +21,7 @@ describe('aplicarLote', () => {
   test('mudar estado grava um lote, um evento, e muda o estado', () => {
     const { banco: b } = novoProjeto();
     const r = aplicarLote(b, { descricao: 'Marcar confiável', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0001'), valor: 'confiavel' }] }, contexto());
-    expect(r).toEqual({ lote: 2, avisos: [], alvos: [L('C0001')] });
+    expect(r).toEqual({ lote: 2, avisos: [], alvos: [L('C0001')], mudou: [] });
     expect(estado(b, 'C0001')).toBe('confiavel');
     const [e, ...resto] = eventos(b, 2);
     expect(resto).toEqual([]);
@@ -59,7 +59,7 @@ describe('aplicarLote', () => {
     expect(eventos(b, r.lote).map((e) => e.alvo)).toEqual(['L:C0002']);
 
     const tudo = aplicarLote(b, { descricao: 'y', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0002'), valor: 'confiavel' }] }, contexto());
-    expect(tudo).toEqual({ lote: 0, avisos: ['L C0002 já estava como confiável'], alvos: [] });
+    expect(tudo).toEqual({ lote: 0, avisos: ['L C0002 já estava como confiável'], alvos: [], mudou: [] });
     expect(conta(b, 'SELECT count(*) n FROM lote')).toBe(2);
     expect(conta(b, 'SELECT count(*) n FROM evento')).toBe(2);
   });
@@ -174,7 +174,7 @@ describe('aplicarLote', () => {
     expect(JSON.parse(e!.depois)).toMatchObject({ aplicacaoId: 23, codigo: 'APOIO-OBRA', fonte: 'video', regra: 'R17', camada: 'r17' });
     expect(um(b, 'SELECT ativa, proveniencia FROM aplicacao WHERE id = 23')).toEqual({ ativa: 1, proveniencia: 'origem:ficticio/lote-L-002.jsonl' });
     const de_novo = aplicarLote(b, { descricao: 'z', operacoes: [{ tipo: 'codigo.reativar', alvo: L('C0021'), aplicacaoId: 23 }] }, contexto());
-    expect(de_novo).toEqual({ lote: 0, avisos: ['L C0021: a aplicação 23 já estava ativa'], alvos: [] });
+    expect(de_novo).toEqual({ lote: 0, avisos: ['L C0021: a aplicação 23 já estava ativa'], alvos: [], mudou: [] });
   });
 
   test('operação direta sobre SEM é recusada', () => {

@@ -164,12 +164,12 @@ describe('conferidas', () => {
 describe('comporLote', () => {
   test('aceita lista vazia; o que `antes` emite conta e grava o lote', () => {
     const { banco: b } = novoProjeto();
-    expect(comporLote(b, { descricao: 'nada', operacoes: [] }, contexto(), { admin: 'exigir' })).toEqual({ lote: 0, avisos: [], alvos: [] });
+    expect(comporLote(b, { descricao: 'nada', operacoes: [] }, contexto(), { admin: 'exigir' })).toEqual({ lote: 0, avisos: [], alvos: [], mudou: [] });
     const r = comporLote(b, { descricao: 'só antes', operacoes: [] }, contexto(false), {
       admin: 'exigir',
       antes: (emitir) => emitir('estado.mudar', 'L:C0001', 'nao_revisado', 'analisar'),
     });
-    expect(r).toEqual({ lote: 2, avisos: [], alvos: [L('C0001')] });
+    expect(r).toEqual({ lote: 2, avisos: [], alvos: [L('C0001')], mudou: [] });
     expect(estado(b, L('C0001'))).toBe('analisar');
     expect(um(b, 'SELECT desfazivel, descricao FROM lote WHERE n = 2')).toEqual({ desfazivel: 1, descricao: 'só antes' });
   });
@@ -182,7 +182,7 @@ describe('comporLote', () => {
     expect(estado(b, L('C0001'))).toBe('nao_confiavel');
     const doSim = { tipo: 'estado.mudar' as const, alvo: L('C0001'), valor: 'confiavel' as const };
     const r = comporLote(b, { descricao: 'x', operacoes: [doSim] }, contexto(false), { admin: 'dispensar', pularForaDaOrigem: true, soNaoRevisados: new Set([doSim]) });
-    expect(r).toEqual({ lote: 0, avisos: [AVISO_REVISADO('Laje C0001')], alvos: [] });
+    expect(r).toEqual({ lote: 0, avisos: [AVISO_REVISADO('Laje C0001')], alvos: [], mudou: [] });
     expect(estado(b, L('C0001'))).toBe('nao_confiavel');
   });
 
@@ -223,7 +223,7 @@ describe('responderGrupo', () => {
     const { banco: b } = novoProjeto();
     const r13 = idAplicacao(b, 'R13-H3');
     const r = responderGrupo(b, 'r13-h3', 'nao', contexto(false), conferidos(b, 'r13-h3'));
-    expect(r).toEqual({ lote: 2, avisos: [], alvos: [L('C0024')] });
+    expect(r).toEqual({ lote: 2, avisos: [], alvos: [L('C0024')], mudou: [] });
     expect(um(b, 'SELECT desfazivel, desfaz_lote, descricao FROM lote WHERE n = 2')).toEqual({
       desfazivel: 1, desfaz_lote: null, descricao: 'Recusar todos (não): Fraude eleitoral (R13-H3)',
     });
@@ -308,7 +308,7 @@ describe('responderGrupo', () => {
     const { banco: b2 } = novoProjeto();
     aplicarLote(b2, { descricao: 'à mão', operacoes: [{ tipo: 'codigo.remover', alvo: L('C0024'), aplicacaoId: idAplicacao(b2, 'R13-H3') }] }, contexto());
     const r2 = responderGrupo(b2, 'r13-h3', 'nao', contexto(false), conferidos(b2, 'r13-h3'));
-    expect(r2).toEqual({ lote: 3, avisos: [AVISO_MUDOU('Laje C0024')], alvos: [] });
+    expect(r2).toEqual({ lote: 3, avisos: [AVISO_MUDOU('Laje C0024')], alvos: [], mudou: [] });
     expect(resumoEv(b2, 3)).toEqual(['verificar.responder grupo:r13-h3 null -> "nao"']);
     expect(resposta(b2, 'r13-h3')).toBe('nao');
   });
@@ -412,10 +412,10 @@ describe('responderGrupo', () => {
   test('responder o mesmo valor é pulado com aviso e lote 0', () => {
     const { banco: b } = novoProjeto();
     const conf = conferidos(b, 'r13-h3');
-    expect(responderGrupo(b, 'r13-h3', null, contexto(), conf)).toEqual({ lote: 0, avisos: ['O grupo já estava sem resposta.'], alvos: [] });
+    expect(responderGrupo(b, 'r13-h3', null, contexto(), conf)).toEqual({ lote: 0, avisos: ['O grupo já estava sem resposta.'], alvos: [], mudou: [] });
     responderGrupo(b, 'r13-h3', 'nao', contexto(), conf);
     const antes = nLotes(b);
-    expect(responderGrupo(b, 'r13-h3', 'nao', contexto(), conf)).toEqual({ lote: 0, avisos: ['O grupo já estava com a resposta "não".'], alvos: [] });
+    expect(responderGrupo(b, 'r13-h3', 'nao', contexto(), conf)).toEqual({ lote: 0, avisos: ['O grupo já estava com a resposta "não".'], alvos: [], mudou: [] });
     expect(nLotes(b)).toBe(antes);
   });
 

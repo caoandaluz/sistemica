@@ -41,8 +41,10 @@ describe('criarBancoDaOrigem (fictício)', () => {
   });
   afterAll(() => b.fechar()); // banco aberto prende o arquivo no Windows e a pasta não sai
 
-  test('user_version 1 e todos os comentários do corpus, inclusive excluídos', () => {
-    expect(b.pragma('user_version')).toBe(1);
+  test('user_version 2 (v1.8), com ator_info vazia, e todos os comentários do corpus, inclusive excluídos', () => {
+    expect(b.pragma('user_version')).toBe(2);
+    expect(conta(b, 'SELECT count(*) n FROM ator_info')).toBe(0);
+    expect(conta(b, "SELECT count(*) n FROM pragma_table_info('esquema_agrupamento') WHERE name = 'atualizado_em'")).toBe(1);
     expect(conta(b, 'SELECT count(*) n FROM comentario')).toBe(50);
     expect(conta(b, "SELECT count(*) n FROM comentario WHERE exclusao <> ''")).toBe(2);
     expect(conta(b, 'SELECT count(*) n FROM comentario_estado')).toBe(48);

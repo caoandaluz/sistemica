@@ -59,6 +59,18 @@ const api: ApiSistemica = {
     listar: () => ipcRenderer.invoke('ponto.listar') as Promise<never>,
     restaurar: chamar('ponto.restaurar'),
   },
+  esquema: {
+    listar: () => ipcRenderer.invoke('esquema.listar') as Promise<never>,
+    salvar: chamar('esquema.salvar'),
+    apagar: chamar('esquema.apagar'),
+    ativo: () => ipcRenderer.invoke('esquema.ativo') as Promise<never>,
+    ativar: chamar('esquema.ativar'),
+  },
+  atores: {
+    listar: () => ipcRenderer.invoke('atores.listar') as Promise<never>,
+    classificar: chamar('atores.classificar'),
+  },
+  exportar: { tabela: chamar('exportar.tabela'), grafico: chamar('exportar.grafico') },
   backup: {
     criar: () => ipcRenderer.invoke('backup.criar') as Promise<never>,
     listar: () => ipcRenderer.invoke('backup.listar') as Promise<never>,

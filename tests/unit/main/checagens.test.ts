@@ -290,10 +290,10 @@ describe('classificarErroAbertura', () => {
 });
 
 describe('(e) e (f) versão e quick_check', { timeout: 60_000 }, () => {
-  test('user_version = 2: versao-nova, sem trava', () => {
+  test('user_version = 3 (maior que a v2): versao-nova, sem trava', () => {
     const { raiz: r, dir } = copia();
     const db = new DatabaseSync(join(dir, 'projeto.sqlite'));
-    db.exec('PRAGMA user_version = 2');
+    db.exec('PRAGMA user_version = 3');
     db.close();
     expect(semConsole(() => abrirProjeto(r, id))).toMatchObject({ erro: 'versao-nova' });
     expect(existsSync(join(dir, ARQUIVO_TRAVA))).toBe(false);

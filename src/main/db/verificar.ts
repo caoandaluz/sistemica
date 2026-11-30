@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { OperacaoZ, type Operacao } from '../../compartilhado/operacoes';
 import { ROTULO_VIDEO } from '../../compartilhado/rotulos';
-import type { Alvo, GrupoResumo, VideoId } from '../../compartilhado/tipos';
+import type { Alvo, GrupoResumo, Mudou, VideoId } from '../../compartilhado/tipos';
 import type { Banco } from './abrir';
 import { conferirAlvo, instrucao, lerGrupo, type EventoGravado, type RespostaGrupo } from './aplicar';
 import { RESPOSTAS_CONFERIDAS, respostasConferidas, sha256Respostas } from './conferidas';
@@ -187,7 +187,7 @@ export function responderGrupo(
   resposta: 'sim' | 'nao' | null,
   ctx: Contexto,
   conferidas: ReadonlyMap<string, string> = RESPOSTAS_CONFERIDAS,
-): { lote: number; avisos: string[]; alvos: Alvo[] } {
+): { lote: number; avisos: string[]; alvos: Alvo[]; mudou: Mudou[] } {
   if (resposta !== 'sim' && resposta !== 'nao' && resposta !== null) throw new ErroOperacao('Resposta inválida.');
   const g = lerGrupo(banco, grupo);
   if (!g) throw new ErroOperacao(MENSAGEM_SEM_GRUPO);
@@ -198,6 +198,7 @@ export function responderGrupo(
       lote: 0,
       avisos: [resposta === null ? 'O grupo já estava sem resposta.' : `O grupo já estava com a resposta "${ROTULO_RESPOSTA[resposta]}".`],
       alvos: [],
+      mudou: [],
     };
   const guardadas = lerRespostas(grupo, g.respostas);
   // o "sim" das ampliações é composto na hora: Confiável para os membros, só os nao_revisado (`soNaoRevisados`); as

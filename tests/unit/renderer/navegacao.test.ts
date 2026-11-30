@@ -46,6 +46,18 @@ describe('navegação', () => {
     expect(lojaNavegacao.obter().atual.lateral).toBeUndefined();
   });
 
+  it('o destino pode levar um foco (o ator escolhido no Painel); focos diferentes são destinos diferentes', () => {
+    ir({ aba: 'painel', lateral: 'atores', foco: 'Ana' });
+    expect(lojaNavegacao.obter().atual.foco).toBe('Ana');
+    ir({ aba: 'painel', lateral: 'atores', foco: 'Ana' });
+    expect(lojaNavegacao.obter().anteriores).toHaveLength(1);
+    ir({ aba: 'painel', lateral: 'atores', foco: 'Bruno' });
+    expect(lojaNavegacao.obter().anteriores).toHaveLength(2);
+    ir({ aba: 'painel', lateral: 'atores' });
+    expect(lojaNavegacao.obter().anteriores).toHaveLength(3);
+    expect(lojaNavegacao.obter().atual.foco).toBeUndefined();
+  });
+
   it('limita a pilha de volta', () => {
     for (let i = 0; i < 80; i++) ir({ aba: 'ficha', alvo: { video: 'L', id: `C${i}` } });
     expect(lojaNavegacao.obter().anteriores.length).toBeLessThanOrEqual(50);

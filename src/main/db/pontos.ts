@@ -6,10 +6,10 @@
 // conferir, como na seção 3.3, que o alvo está como o evento original o deixou. Um conflito desfaz tudo, inclusive o
 // ponto automático. Os inversos se aplicam como estão (sem a regra do SEM, contrato 2.2). A pilha da sessão é zerada
 // por quem chama (canal `ponto.restaurar`).
-import type { Alvo, PontoInfo, VideoId } from '../../compartilhado/tipos';
+import type { Alvo, Mudou, PontoInfo, VideoId } from '../../compartilhado/tipos';
 import type { Banco } from './abrir';
 import { aplicarEvento, conferirAlvo, instrucao, type EventoGravado } from './aplicar';
-import { gravarLote, type EventoNovo } from './eventos';
+import { gravarLote, mudouDosTipos, type EventoNovo } from './eventos';
 import { ErroOperacao, ErroPermissao, type Contexto } from './motor';
 
 export const MENSAGEM_CONFLITO_RESTAURAR = 'Não foi possível restaurar: o registro não confere com o estado. Use Reconstruir.';
@@ -59,7 +59,7 @@ export function listarPontos(banco: Banco): PontoInfo[] {
  * Restaura o ponto `id` (modo administrador). Devolve o lote da restauração, os comentários mexidos e o id do ponto
  * automático criado antes. Conflito: `ErroOperacao` com a mensagem do contrato, e nada é gravado.
  */
-export function restaurarPonto(banco: Banco, id: number, ctx: Contexto): { lote: number; alvos: Alvo[]; pontoAutomatico: number } {
+export function restaurarPonto(banco: Banco, id: number, ctx: Contexto): { lote: number; alvos: Alvo[]; pontoAutomatico: number; mudou: Mudou[] } {
   if (!ctx.admin) throw new ErroPermissao(MENSAGEM_ADMIN_PONTO);
   if (!Number.isSafeInteger(id) || id <= 0) throw new ErroOperacao(MENSAGEM_SEM_PONTO);
   const ponto = instrucao(banco, 'SELECT id, nome, evento FROM ponto_salvamento WHERE id = ?').get(id) as Pick<LinhaPonto, 'id' | 'nome' | 'evento'> | undefined;
@@ -93,7 +93,7 @@ export function restaurarPonto(banco: Banco, id: number, ctx: Contexto): { lote:
         const m = /^([LE]):(.+)$/.exec(ev.alvo);
         if (m && !alvos.has(ev.alvo)) alvos.set(ev.alvo, { video: m[1] as VideoId, id: m[2]! });
       });
-      return { lote: g.lote, alvos: [...alvos.values()], pontoAutomatico: automatico.id };
+      return { lote: g.lote, alvos: [...alvos.values()], pontoAutomatico: automatico.id, mudou: mudouDosTipos(inversos.map((e) => e.tipo)) };
     });
   } catch (e) {
     if (e instanceof Conflito) throw new ErroOperacao(MENSAGEM_CONFLITO_RESTAURAR);

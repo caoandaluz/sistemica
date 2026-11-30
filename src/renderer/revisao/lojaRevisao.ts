@@ -21,6 +21,8 @@ export type EstadoTelaRevisao = {
   vistaDe: string | null;
   grupos: GrupoResumo[];
   gruposCarregados: boolean;
+  /** A última leitura de `verificar.grupos` falhou e ainda não há grupos lidos (o Painel oferece tentar de novo). */
+  gruposFalhou: boolean;
   revisadosHoje: number | null;
   /** Comentário aberto na janela "Revisão rápida" (`null`: janela fechada). */
   rapida: Alvo | null;
@@ -37,6 +39,7 @@ function inicial(): EstadoTelaRevisao {
     vistaDe: null,
     grupos: [],
     gruposCarregados: false,
+    gruposFalhou: false,
     revisadosHoje: null,
     rapida: null,
   };
@@ -138,12 +141,17 @@ export function selecionadosVisiveis(): Alvo[] {
 
 export async function carregarGrupos(): Promise<void> {
   const a = api();
-  if (!a?.verificar) return;
+  if (!a?.verificar) {
+    lojaRevisao.definir({ gruposFalhou: true });
+    return;
+  }
   try {
     const grupos = await a.verificar.grupos();
-    if (Array.isArray(grupos)) lojaRevisao.definir({ grupos, gruposCarregados: true });
+    if (Array.isArray(grupos)) lojaRevisao.definir({ grupos, gruposCarregados: true, gruposFalhou: false });
+    else lojaRevisao.definir({ gruposFalhou: true });
   } catch {
     // a tela segue com os grupos que já tinha; a próxima mudança tenta de novo
+    lojaRevisao.definir({ gruposFalhou: true });
   }
 }
 

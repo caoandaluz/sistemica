@@ -3,8 +3,9 @@
 // do canal. Canal de dados sem projeto aberto devolve `{ erro: 'sem-projeto' }`.
 import type { EntradaLote } from '../compartilhado/operacoes';
 import type {
-  Alvo, BackupInfo, CodigoInfo, EstadoEmbutido, EventoResumo, Ficha, GrupoResumo, LinhaTabela, PilhaEstado, PontoInfo, Preferencias, Recusa, RespostaAbrirProjeto,
-  ResultadoDesfazer, ResultadoLote, Segmento, SemProjeto, VideoId,
+  Alvo, AtorInfo, BackupInfo, CodigoInfo, EntradaExportarGrafico, EntradaExportarTabela, Esquema, EsquemaSalvo, EstadoEmbutido, EventoResumo, Ficha,
+  GrupoResumo, LinhaTabela, PilhaEstado, PontoInfo, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoExportar, ResultadoLote,
+  Segmento, SemProjeto, TipoAtor, VideoId,
 } from '../compartilhado/tipos';
 
 export type { RespostaAbrirProjeto } from '../compartilhado/tipos';
@@ -96,6 +97,48 @@ export interface ApiSistemica {
      * inexistente ou registro que não confere com o estado ("... Use Reconstruir.") voltam como `Recusa`, sem gravar nada.
      */
     restaurar(p: { id: number }): Promise<ResultadoLote | Recusa | SemProjeto>;
+  };
+  /** Esquemas por grupo (contrato 2.5 e 4, v1.8). */
+  esquema: {
+    /** Os esquemas salvos (até 50), na ordem em que foram criados. */
+    listar(): Promise<EsquemaSalvo[] | SemProjeto>;
+    /**
+     * Sem `id`, cria; com `id`, troca o conteúdo. Fora do registro (sem lote, sem desfazer). Esquema fora da forma, que
+     * não confere com o livro, nome repetido, 50 já salvos ou só leitura voltam como `Recusa`.
+     */
+    salvar(p: { id?: number; conteudo: Esquema }): Promise<{ id: number } | Recusa | SemProjeto>;
+    apagar(p: { id: number }): Promise<{ ok: true } | Recusa | SemProjeto>;
+    /** O esquema aplicado, ou `null`. */
+    ativo(): Promise<Esquema | null | SemProjeto>;
+    /**
+     * Modo administrador. Aplica o esquema salvo `id` (ou `null`, desativa): backup `antes-esquema` antes (falha recusa)
+     * e um lote com o evento `esquema.ativar`, um passo de desfazer; `mudou: ['esquema']`.
+     */
+    ativar(p: { id: number | null }): Promise<ResultadoLote | Recusa | SemProjeto>;
+  };
+  /** Atores e a sua classificação (contrato 2.7 e 4, v1.8). */
+  atores: {
+    /** Todos os atores dos comentários e os classificados, com `fonte` (`pesquisador`, `sugestao` ou `nenhuma`). */
+    listar(): Promise<AtorInfo[] | SemProjeto>;
+    /**
+     * Modo comum, um passo de desfazer. `{ ator, pais, tipo }` grava a classificação do pesquisador; `limpar` volta à
+     * sugestão embutida. Ator desconhecido, entrada fora dos limites, só leitura ou sem nome voltam como `Recusa`.
+     */
+    classificar(p: { ator: string; pais: string; tipo: TipoAtor } | { ator: string; limpar: true }): Promise<ResultadoLote | Recusa | SemProjeto>;
+  };
+  /**
+   * Exportar (contrato 4, v1.8), sem projeto aberto também. Nenhum caminho passa por aqui: o principal saneia o `nome`,
+   * força a extensão e abre o diálogo de salvar; `{ erro: 'cancelado' }` se fechado sem escolher. Entrada fora dos
+   * limites do contrato é recusada (a promessa rejeita).
+   */
+  exportar: {
+    /**
+     * xlsx ou csv: título, cabeçalho, linhas e rodapé (título e rodapé com o recorte). Até 5.000 linhas e 100 colunas,
+     * cada linha com tantas células quantas colunas; célula texto (até 500), número finito ou `null`.
+     */
+    tabela(p: EntradaExportarTabela): Promise<ResultadoExportar>;
+    /** PNG em base64 cru (sem `data:`), até 8.000.000 caracteres e 8.000 px por lado; regravado pelo principal. */
+    grafico(p: EntradaExportarGrafico): Promise<ResultadoExportar>;
   };
   /** Backups do projeto aberto (contrato 3.5). Nenhum caminho passa por aqui: os diálogos são do principal. */
   backup: {

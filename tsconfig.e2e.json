@@ -9,5 +9,6 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["playwright.config.mts", "tests/e2e/**/*", "src/preload/api.d.ts"]
+  "include": ["playwright.config.mts", "tests/e2e/**/*", "src/preload/api.d.ts", "src/main/vite-raw.d.ts"],
+  "exclude": ["tests/e2e/prova-png/**/*"]
 }

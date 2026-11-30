@@ -1,4 +1,4 @@
-import type { EstadoRevisao, MotivoBackup, Posicao, VideoId } from './tipos';
+import type { AtorInfo, EstadoRevisao, MotivoBackup, Posicao, TipoAtor, VideoId } from './tipos';
 
 export const ROTULO_ESTADO: Record<EstadoRevisao, string> = {
   nao_revisado: 'Não revisado',
@@ -28,7 +28,25 @@ export const ROTULO_MOTIVO_BACKUP: Record<MotivoBackup, string> = {
   'antes-restauracao': 'Antes de restaurar',
   manual: 'Manual',
   danificado: 'Banco danificado',
+  'antes-migracao': 'Antes de atualizar o banco',
 };
 
 /** Motivo do só leitura por cadeia de hash quebrada (contrato 1.8, g); o único com restauração guiada ao reabrir. */
 export const MOTIVO_CADEIA_QUEBRADA = 'O registro de mudanças não confere.';
+
+/** O tipo de um ator em português (contrato 4, `atores.classificar`, v1.8). */
+export const ROTULO_TIPO_ATOR: Record<TipoAtor, string> = {
+  '': 'Sem tipo',
+  pessoa: 'Pessoa',
+  partido: 'Partido',
+  governo: 'País ou governo',
+  instituicao: 'Instituição',
+  outro: 'Outro',
+};
+
+/** De onde vem a classificação de um ator em `atores.listar` (contrato 2.7, v1.8). */
+export const ROTULO_FONTE_ATOR: Record<AtorInfo['fonte'], string> = {
+  pesquisador: 'Pesquisador',
+  sugestao: 'Sugestão',
+  nenhuma: 'Sem classificação',
+};
