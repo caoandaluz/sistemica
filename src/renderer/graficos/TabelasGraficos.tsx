@@ -122,7 +122,8 @@ function TabelaNumeros({ nome, vista, aoEscolher }: PropsTabela) {
   );
 }
 
-function TabelaAtores({ vista, aoSelecionar }: { vista: TabelaAtoresVista; aoSelecionar: AoSelecionar }) {
+/** Atores por país: o nome abre a linha inteira; cada número (menos o zero) abre os comentários daquele vídeo. */
+function TabelaAtores({ vista, ix, aoSelecionar }: { vista: TabelaAtoresVista; ix: Indice; aoSelecionar: AoSelecionar }) {
   if (vista.linhas.length === 0) return <p className="suave">Nenhum ator citado neste recorte.</p>;
   return (
     <div className="tg-rolagem" role="region" aria-label="Tabela: Atores por país" tabIndex={0}>
@@ -156,7 +157,21 @@ function TabelaAtores({ vista, aoSelecionar }: { vista: TabelaAtoresVista; aoSel
               <td>{l.tipo}</td>
               {l.valores.map((v, k) => (
                 <td key={k} className="tg-num">
-                  <span className="tg-celula tg-celula-fixa">{milhar(v)}</span>
+                  {v > 0 ? (
+                    <button
+                      type="button"
+                      className="tg-celula"
+                      aria-label={`${l.rotulo}, ${vista.colunas[k]}: ${comentarios(v)}`}
+                      onClick={() => {
+                        const video = colunaVideoClicada(ix, k);
+                        aoSelecionar(l.nivel === 'pais' ? { tipo: 'pais', pais: l.pais, semPais: l.semPais, video } : { tipo: 'ator', ator: l.ator, video });
+                      }}
+                    >
+                      {milhar(v)}
+                    </button>
+                  ) : (
+                    <span className="tg-celula tg-celula-fixa">{milhar(v)}</span>
+                  )}
                 </td>
               ))}
               <td className="tg-temas">{l.temas}</td>
@@ -242,7 +257,7 @@ function QuadroAtores({ def, ix, atores, aoSelecionar }: PropsQuadroAnalise) {
       recorte={ix.recorte}
       chaveErro={chaveDoRecorte(ix.recorte)}
     >
-      <TabelaAtores vista={vista} aoSelecionar={aoSelecionar} />
+      <TabelaAtores vista={vista} ix={ix} aoSelecionar={aoSelecionar} />
     </Quadro>
   );
 }

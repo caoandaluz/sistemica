@@ -4,8 +4,12 @@
 import type { Alvo } from '../../compartilhado/tipos';
 import { criarLoja } from './loja';
 
-/** `grafico`: a lista de comentários aberta de um gráfico ou quadro de análise (`ListaComentarios`). */
-export type OrigemFila = 'tabela' | 'revisao' | 'grafico';
+/**
+ * `grafico`: a lista de comentários aberta de um gráfico ou quadro de análise (`ListaComentarios`). `livro`: a lista
+ * "N comentários" de um código do Livro de códigos (a mesma `ListaComentarios`). `importacao`: os comentários da tela de
+ * diferenças de uma importação, na ordem da lista ("Ver na ficha").
+ */
+export type OrigemFila = 'tabela' | 'revisao' | 'grafico' | 'livro' | 'importacao';
 
 export const lojaFila = criarLoja<{ origem: OrigemFila; alvos: Alvo[] }>({ origem: 'tabela', alvos: [] });
 

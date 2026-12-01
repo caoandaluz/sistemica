@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ir, lojaNavegacao, podeVoltar, reiniciarNavegacao, voltar } from '../../../src/renderer/estado/navegacao';
 import { criarLoja } from '../../../src/renderer/estado/loja';
-import { alvoEhCampoDeTexto, alvoEmConfirmacao } from '../../../src/renderer/estado/atalhos';
+import { alvoEhCampoDeTexto, alvoEmConfirmacao, confirmacaoModalAberta } from '../../../src/renderer/estado/atalhos';
 
 beforeEach(() => reiniciarNavegacao());
 
@@ -97,5 +97,10 @@ describe('atalhos', () => {
     expect(alvoEmConfirmacao(el(['[aria-modal="true"]', '[role="dialog"]']))).toBe(false);
     expect(alvoEmConfirmacao(el([]))).toBe(false);
     expect(alvoEmConfirmacao(null)).toBe(false);
+  });
+  it('com uma confirmação modal aberta em qualquer lugar da tela, Ctrl+Z/Y não valem, mesmo com o foco fora dela', () => {
+    const doc = (presentes: string[]) => ({ querySelector: (s: string) => (presentes.includes(s) ? {} : null) });
+    expect(confirmacaoModalAberta(doc(['[role="alertdialog"][aria-modal="true"]']))).toBe(true);
+    expect(confirmacaoModalAberta(doc([]))).toBe(false);
   });
 });

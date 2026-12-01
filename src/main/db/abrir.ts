@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import { closeSync, createReadStream, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync } from 'node:fs';
+import { closeSync, createReadStream, existsSync, fsyncSync, mkdirSync, openSync, renameSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { removerAssinc, removerComTentativas } from '../tentativas';
 
 export type Instrucao = StatementSync;
 
@@ -12,6 +14,8 @@ export interface Banco {
   pragma(nome: string): unknown;
   /** Executa `fn` numa transação; erro desfaz tudo. Aninhada vira ponto de salvamento do SQLite. */
   transacao<T>(fn: () => T): T;
+  /** Há uma transação aberta na conexão (a de `transacao` ou outra). */
+  readonly isTransaction: boolean;
   fechar(): void;
 }
 
@@ -23,9 +27,10 @@ const bancos = new WeakMap<Banco, DatabaseSync>();
 /**
  * Abre o banco com os pragmas do contrato 2. `esperaMs` troca o `busy_timeout` (padrão 5000): a abertura do projeto
  * usa uma espera menor enquanto confere o banco, porque no Windows a espera real do SQLite passa ~1,5× do pedido, e
- * volta para 5000 depois (`PRAGMA busy_timeout`).
+ * volta para 5000 depois (`PRAGMA busy_timeout`). `desconfiado` (v1.9, banco que pode vir de fora: o trazido num pacote,
+ * ou a cópia de onde `montarEstado` monta) liga também `cell_size_check` e desliga o `mmap` (contrato 1.5).
  */
-export function abrirBanco(caminho: string, opcoes: { somenteLeitura?: boolean; esperaMs?: number } = {}): Banco {
+export function abrirBanco(caminho: string, opcoes: { somenteLeitura?: boolean; esperaMs?: number; desconfiado?: boolean } = {}): Banco {
   const leitura = opcoes.somenteLeitura === true;
   if (leitura && !existsSync(caminho)) throw new Error(`banco inexistente: ${caminho}`);
   if (!leitura) mkdirSync(dirname(caminho), { recursive: true });
@@ -43,6 +48,10 @@ export function abrirBanco(caminho: string, opcoes: { somenteLeitura?: boolean; 
     }
     db.exec('PRAGMA foreign_keys=ON');
     db.exec('PRAGMA trusted_schema=OFF');
+    if (opcoes.desconfiado) {
+      db.exec('PRAGMA cell_size_check=ON');
+      db.exec('PRAGMA mmap_size=0');
+    }
   } catch (e) {
     db.close();
     throw e;
@@ -84,6 +93,9 @@ export function abrirBanco(caminho: string, opcoes: { somenteLeitura?: boolean; 
       }
     },
     fechar: () => db.close(),
+    get isTransaction() {
+      return db.isTransaction;
+    },
   };
   bancos.set(banco, db);
   return banco;
@@ -108,8 +120,11 @@ function sha256DoArquivo(caminho: string): Promise<string> {
   });
 }
 
-/** Conferência de uma cópia: `integrity_check` (aberta só para leitura) e SHA-256 do arquivo. */
-export type ConferirCopia = (caminho: string) => Promise<{ integro: boolean; sha256: string }>;
+/**
+ * Conferência de uma cópia: `integrity_check` (aberta só para leitura) e SHA-256 do arquivo; a dos backups do projeto
+ * devolve também o último evento que está na cópia.
+ */
+export type ConferirCopia = (caminho: string) => Promise<{ integro: boolean; sha256: string; evento?: number | null }>;
 
 /** Conferência no próprio processo (o padrão de `backupPara`). */
 async function conferirAqui(caminho: string): Promise<{ integro: boolean; sha256: string }> {
@@ -124,35 +139,51 @@ async function conferirAqui(caminho: string): Promise<{ integro: boolean; sha256
   return integro ? { integro, sha256: await sha256DoArquivo(caminho) } : { integro, sha256: '' };
 }
 
+export type OpcoesBackupPara = {
+  conferir?: ConferirCopia;
+  renomear?: (de: string, para: string) => void;
+  /**
+   * O nome final, tirado da conferência da própria cópia (o último evento que está nela), em vez de `destino`: o nome
+   * nunca fala de um evento que a cópia não tem. `destino` fica só para o `.parcial`.
+   */
+  nomeFinal?: (c: { sha256: string; evento?: number | null }) => string;
+};
+
 /**
- * Backup: cópia instantânea para `<destino>.parcial`, `integrity_check` na cópia aberta em leitura,
- * SHA-256, e só então o nome final. Cópia que falha na conferência é apagada. `conferir` troca a conferência (os
- * backups do projeto a fazem numa thread à parte) e `renomear` troca o rename (com novas tentativas no Windows).
+ * Backup: cópia instantânea para `<destino>.parcial`, `integrity_check` na cópia aberta em leitura, SHA-256, e só então
+ * o nome final (`destino`, ou o que `nomeFinal` tirar da cópia). Do começo até a cópia, tudo é síncrono: nenhum lote
+ * gravado pelo IPC entra entre quem chama ler o estado do banco e a cópia sair. A remoção de um `.parcial` que sobrou
+ * de antes tem novas tentativas síncronas; a limpeza depois de uma falha, assíncronas. Cópia que falha na conferência é
+ * apagada. `conferir` troca a conferência (os backups do projeto a fazem numa thread à parte) e `renomear` troca o
+ * rename (com novas tentativas no Windows).
  */
 export async function backupPara(
   banco: Banco,
   destino: string,
-  opcoes: { conferir?: ConferirCopia; renomear?: (de: string, para: string) => void } = {},
-): Promise<{ sha256: string; integro: boolean }> {
-  if (existsSync(destino)) throw new Error(`backup já existe: ${destino}`);
+  opcoes: OpcoesBackupPara = {},
+): Promise<{ sha256: string; integro: boolean; evento?: number | null; destino: string }> {
+  if (!opcoes.nomeFinal && existsSync(destino)) throw new Error(`backup já existe: ${destino}`);
   const parcial = `${destino}.parcial`;
-  rmSync(parcial, { force: true });
+  // síncrono de propósito (revisão da Tarefa 2, I1): uma espera aqui deixaria um lote entrar antes da cópia
+  removerComTentativas(parcial);
   let pronto = false;
   try {
     copiaInstantanea(banco, parcial);
     sincronizarArquivo(parcial);
-    const { integro, sha256 } = await (opcoes.conferir ?? conferirAqui)(parcial);
-    if (!integro) return { sha256: '', integro: false };
-    (opcoes.renomear ?? renameSync)(parcial, destino);
-    sincronizarPasta(dirname(destino));
+    const c: Awaited<ReturnType<ConferirCopia>> = await (opcoes.conferir ?? conferirAqui)(parcial);
+    if (!c.integro) return { sha256: '', integro: false, destino };
+    const final = opcoes.nomeFinal ? opcoes.nomeFinal(c) : destino;
+    if (existsSync(final)) throw new Error(`backup já existe: ${final}`);
+    (opcoes.renomear ?? renameSync)(parcial, final);
+    sincronizarPasta(dirname(final));
     pronto = true;
-    return { sha256, integro };
+    return { sha256: c.sha256, integro: true, ...(c.evento !== undefined ? { evento: c.evento } : {}), destino: final };
   } finally {
     // qualquer falha (cópia, conferência, leitura) não deixa .parcial para trás; se nem apagar der (arquivo preso), a
     // limpeza da próxima abertura apaga, e o erro que sobe é o original
     if (!pronto) {
       try {
-        rmSync(parcial, { force: true });
+        await removerAssinc(parcial);
       } catch {
         /* limparSobras, na próxima abertura */
       }
@@ -170,6 +201,16 @@ export function sincronizarArquivo(caminho: string): void {
   }
 }
 
+/** Como `sincronizarArquivo`, sem segurar o laço do principal (o fsync roda no pool do libuv). */
+export async function sincronizarArquivoAssinc(caminho: string): Promise<void> {
+  const f = await open(caminho, 'r+');
+  try {
+    await f.sync();
+  } finally {
+    await f.close();
+  }
+}
+
 /** fsync da pasta depois do rename (no Windows abrir pasta não é permitido; o NTFS registra o rename no diário). */
 export function sincronizarPasta(pasta: string): void {
   if (process.platform === 'win32') return;
@@ -178,5 +219,16 @@ export function sincronizarPasta(pasta: string): void {
     fsyncSync(fd);
   } finally {
     closeSync(fd);
+  }
+}
+
+/** Como `sincronizarPasta`, sem segurar o laço do principal. */
+export async function sincronizarPastaAssinc(pasta: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  const f = await open(pasta, 'r');
+  try {
+    await f.sync();
+  } finally {
+    await f.close();
   }
 }

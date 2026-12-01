@@ -56,10 +56,11 @@ export function pacoteGrande(): Promise<string> {
  * `conferidas` (`grupo=sha256,...` ou `*`), `SISTEMICA_CONFERIDAS` substitui `RESPOSTAS_CONFERIDAS`; com
  * `sugestaoAtores` (um JSON de ator → `{ pais, tipo }`, com atores fictícios), `SISTEMICA_SUGESTAO_ATORES` substitui
  * `SUGESTAO_ATORES`; com `exportarPara` (uma pasta), `SISTEMICA_EXPORTAR_PARA` substitui o diálogo de `exportar.tabela` e
- * `exportar.grafico`.
+ * `exportar.grafico`; com `importarDe` (um arquivo), `SISTEMICA_IMPORTAR_DE` substitui o diálogo de `importar.analisar`; com
+ * `isoladoHeapMb`, `SISTEMICA_ISOLADO_HEAP_MB` é o limite de memória do processo isolado da leitura de arquivos.
  */
 export async function lancar(
-  opcoes: { pacote?: string; dadosApp?: string; embutido?: string; conferidas?: string; sugestaoAtores?: string; exportarPara?: string } = {},
+  opcoes: { pacote?: string; dadosApp?: string; embutido?: string; conferidas?: string; sugestaoAtores?: string; exportarPara?: string; importarDe?: string; isoladoHeapMb?: number } = {},
 ): Promise<{ app: ElectronApplication; page: Page; dadosApp: string }> {
   const dadosApp = opcoes.dadosApp ?? pastaTemporaria('sistemica-e2e-dados-');
   const env: Record<string, string> = {};
@@ -72,6 +73,8 @@ export async function lancar(
     opcoes.conferidas ? { SISTEMICA_CONFERIDAS: opcoes.conferidas } : {},
     opcoes.sugestaoAtores ? { SISTEMICA_SUGESTAO_ATORES: opcoes.sugestaoAtores } : {},
     opcoes.exportarPara ? { SISTEMICA_EXPORTAR_PARA: opcoes.exportarPara } : {},
+    opcoes.importarDe ? { SISTEMICA_IMPORTAR_DE: opcoes.importarDe } : {},
+    opcoes.isoladoHeapMb ? { SISTEMICA_ISOLADO_HEAP_MB: String(opcoes.isoladoHeapMb) } : {},
   );
   const app = await electron.launch({ args: ['.'], env });
   repassarRegistro(app);

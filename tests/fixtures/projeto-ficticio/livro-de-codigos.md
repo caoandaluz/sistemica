@@ -112,3 +112,13 @@ Todas as definições abaixo foram inventadas para teste. O formato é o do livr
 | BEMMAL — Julgamento moral | o comentário julga um ator ou um fato como bom ou mau em termos morais. | "é um canalha"; "é uma vergonha para a cidade". | crítica técnica ou de gestão (CRITICA-PREFEITURA). |
 | PRESO — Pedido de prisão | o comentário pede prisão de um ator citado. | "tinha que ir preso". | pedido de punição administrativa (PUNIR). |
 | PUNIR — Pedido de punição | o comentário pede punição, responsabilização ou cassação de um ator. | "tem que ser punido"; pedido de cassação. | pedido de prisão (PRESO). |
+
+## Regras de aplicação
+
+Regras fictícias, inventadas para teste, no formato de uma linha por regra.
+
+| Regra | Título | Como aplicar |
+|---|---|---|
+| R1 | Literal primeiro | Um código só entra quando o próprio comentário diz o tema com as suas palavras; a citação é o trecho que mostra isso. |
+| R2 | Contexto do pai | Numa resposta curta, o código do comentário pai entra quando a resposta só se entende com ele; a fonte fica "pai". |
+| R3 | Na dúvida, sem código | Quando duas leituras são possíveis e nenhuma está escrita, o comentário fica sem o código e a dúvida vai para a nota. |

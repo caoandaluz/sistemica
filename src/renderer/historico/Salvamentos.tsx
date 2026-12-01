@@ -9,6 +9,7 @@ import {
   carregarSalvamentos,
   exportarBackup,
   fazerBackupAgora,
+  garantirSalvamentos,
   lojaSalvamentos,
   MENSAGEM_ADMIN_RESTAURAR_BACKUP,
   MENSAGEM_ADMIN_RESTAURAR_PONTO,
@@ -167,10 +168,13 @@ export function Salvamentos() {
   const versao = useLoja(lojaAtualizacao, (s) => s.versao);
   const [pedido, setPedido] = useState<Pedido | null>(null);
 
-  // a lista se lê ao abrir a aba e a cada "Atualizar"
+  // a lista se lê ao abrir a aba e a cada "Atualizar"; depois de restaurar, a recarga geral e a restauração dividem uma leitura
   useEffect(() => {
     void carregarSalvamentos();
-  }, [idProjeto, versao]);
+  }, [idProjeto]);
+  useEffect(() => {
+    void garantirSalvamentos();
+  }, [versao]);
 
   const podeRestaurar = admin && !somenteLeitura;
   const motivoPonto = somenteLeitura ? MENSAGEM_SO_LEITURA : MENSAGEM_ADMIN_RESTAURAR_PONTO;

@@ -132,6 +132,21 @@ function ehValorAtor(v: unknown): v is ValorAtor {
   return typeof x.pais === 'string' && typeof x.tipo === 'string' && TIPOS_ATOR.has(x.tipo) && (x.fonte === 'sugestao' || x.fonte === 'pesquisador');
 }
 
+/** Tipos de `qdpx_guid` (o `CHECK` da tabela; contrato 2.10, v1.9). */
+const TIPOS_GUID = new Set(['documento', 'codigo', 'selecao', 'usuario']);
+
+/** `qdpx:<tipo>:<chave>` → tipo e chave (v1.9); a chave pode ter dois-pontos (`trecho:L:C0001:0-12`). Recusa outro formato. */
+export function alvoQdpx(alvo: string): { tipo: string; chave: string } {
+  const m = /^qdpx:([a-z]+):(.+)$/s.exec(alvo);
+  if (!m || !TIPOS_GUID.has(m[1]!)) throw new Error(`alvo de GUID do QDPX inválido: ${alvo}`);
+  return { tipo: m[1]!, chave: m[2]! };
+}
+
+function lerGuid(banco: Banco, tipo: string, chave: string): string | null {
+  const l = instrucao(banco, 'SELECT guid FROM qdpx_guid WHERE tipo = ? AND chave = ?').get(tipo, chave) as { guid: string } | undefined;
+  return l ? l.guid : null;
+}
+
 function alvoCodigo(alvo: string): string {
   if (!alvo.startsWith('codigo:') || alvo.length === 'codigo:'.length) throw new Error(`alvo de código inválido: ${alvo}`);
   return alvo.slice('codigo:'.length);
@@ -297,6 +312,19 @@ export function aplicarEvento(banco: Banco, ev: EventoGravado, sentido: 'frente'
       ).run(ator, para.pais, para.tipo, para.fonte);
       return;
     }
+    case 'qdpx.guid': {
+      // v1.9: a linha de qdpx_guid (tipo, chave) vira `para`; `null` apaga a linha. Só eventos gravam a tabela [I5]
+      const { tipo, chave } = alvoQdpx(ev.alvo);
+      if (para === null) {
+        instrucao(banco, 'DELETE FROM qdpx_guid WHERE tipo = ? AND chave = ?').run(tipo, chave);
+        return;
+      }
+      if (typeof para !== 'string' || para === '') throw new Error(`evento ${ev.n}: GUID inválido`);
+      instrucao(banco, 'INSERT INTO qdpx_guid (tipo, chave, guid) VALUES (?, ?, ?) ON CONFLICT (tipo, chave) DO UPDATE SET guid = excluded.guid').run(
+        tipo, chave, para,
+      );
+      return;
+    }
     default:
       throw new Error(`evento ${ev.n}: tipo de dados desconhecido: ${ev.tipo}`);
   }
@@ -349,6 +377,11 @@ function estadoAtual(banco: Banco, ev: EventoGravado): unknown {
     case 'ator.classificar': {
       const l = instrucao(banco, 'SELECT pais, tipo, fonte FROM ator_info WHERE ator = ?').get(alvoAtor(ev.alvo)) as ValorAtor | undefined;
       return l ? { pais: l.pais, tipo: l.tipo, fonte: l.fonte } : null;
+    }
+    case 'qdpx.guid': {
+      // v1.9 (contrato 3.2): a coluna guid; linha ausente = null
+      const { tipo, chave } = alvoQdpx(ev.alvo);
+      return lerGuid(banco, tipo, chave);
     }
     default:
       throw new Error(`evento ${ev.n}: tipo de dados desconhecido: ${ev.tipo}`);

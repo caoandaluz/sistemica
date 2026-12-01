@@ -76,7 +76,7 @@ export const ANALISES: readonly DefAnalise[] = [
   {
     id: 'atores-pais',
     titulo: 'Atores por país',
-    info: 'Pessoas, partidos, governos e instituições citados nos comentários, agrupados pelo país que o pesquisador ou a sugestão do programa indica (sem país vai por último). O número do país conta cada comentário uma vez, mesmo que cite dois atores dele, por isso pode ser menor que a soma dos atores. Os temas são as categorias mais frequentes nos comentários que citam o ator. Clique num país ou num ator para ver os comentários.',
+    info: 'Pessoas, partidos, governos e instituições citados nos comentários, agrupados pelo país que o pesquisador ou a sugestão do programa indica (sem país vai por último). O número do país conta cada comentário uma vez, mesmo que cite dois atores dele, por isso pode ser menor que a soma dos atores. Os temas são as categorias mais frequentes nos comentários que citam o ator. Clique num país ou num ator para ver os comentários, ou num número para ver só os daquele vídeo.',
   },
   {
     id: 'origem-video',
@@ -330,8 +330,8 @@ export type Selecao =
   | { tipo: 'celula'; eixo: EixoLinhas; colunas: Exclude<EixoColunas, 'video'>; id: string; coluna: number }
   | { tipo: 'celula'; eixo: EixoLinhas; colunas: 'video'; id: string; video: ColunaVideo }
   | { tipo: 'coocorrencia'; a: string; b: string }
-  | { tipo: 'pais'; pais: string; semPais: boolean }
-  | { tipo: 'ator'; ator: string }
+  | { tipo: 'pais'; pais: string; semPais: boolean; video?: ColunaVideo }
+  | { tipo: 'ator'; ator: string; video?: ColunaVideo }
   | { tipo: 'origem'; alvo: string; video: ColunaVideo }
   | { tipo: 'contagem'; k: number; video: ColunaVideo };
 
@@ -372,9 +372,21 @@ export function listaDaSelecao(ix: Indice, info: readonly AtorInfo[], sel: Selec
         : { titulo: `${a} e ${b}`, linhas: linhasDaInterseccao(ix, sel.a, sel.b) };
     }
     case 'pais':
-      return { titulo: sel.semPais ? 'Atores sem país' : `País: ${sel.pais}`, linhas: linhasDoPais(ix, info, sel.semPais ? '' : sel.pais) };
-    case 'ator':
-      return { titulo: `Ator: ${sel.ator}`, linhas: linhasDoAtor(ix, sel.ator) };
+    case 'ator': {
+      // sem `video`, a linha inteira (o nome clicado); com ele, a coluna daquele vídeo (revisão da Etapa 3, como o M-3)
+      let posicao: number | null = null;
+      if (sel.video !== undefined) {
+        posicao = posicaoDaColunaVideo(ix, sel.video);
+        if (posicao === null) return null;
+      }
+      const v = posicao === null ? null : videoDaColuna(ix, posicao);
+      const todas = sel.tipo === 'pais' ? linhasDoPais(ix, info, sel.semPais ? '' : sel.pais) : linhasDoAtor(ix, sel.ator);
+      const linhas = v === null ? todas : todas.filter((l) => l.video === v);
+      // o país ou o ator saiu do recorte (ou não tem comentário no vídeo clicado): a lista fecha
+      if (linhas.length === 0) return null;
+      const base = sel.tipo === 'pais' ? (sel.semPais ? 'Atores sem país' : `País: ${sel.pais}`) : `Ator: ${sel.ator}`;
+      return { titulo: sel.video === undefined ? base : comVideo(base, ix, sel.video), linhas };
+    }
     case 'origem': {
       const posicao = posicaoDaColunaVideo(ix, sel.video);
       if (posicao === null) return null;

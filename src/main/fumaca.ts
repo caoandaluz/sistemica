@@ -1,6 +1,7 @@
 import { app, type BrowserWindow } from 'electron';
 import { existsSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
+import { provaIsolado } from './importar/prova-isolado';
 import { registrarMidia } from './midia-registro';
 import { provaBanco } from './prova';
 
@@ -45,7 +46,16 @@ const ROTEIRO_PAGINA = `(async () => {
   return { versao, duracao: Math.round(v.duration) };
 })()`;
 
-/** Teste de fumaça dos binários: banco, página, vídeo. Grava o resultado e encerra (0 = ok, 1 = falha). */
+// Roda na página: o canal de teste `teste.trabalhoLento` (contrato 4.1, v1.9) não pode existir no instalador; o
+// preload o expõe sempre, e sem o canal no principal a chamada rejeita com "No handler registered".
+export const ROTEIRO_CANAL_TESTE = `window.sistemica.teste.trabalhoLento({ ms: 0 }).then(() => 'existe', (e) => String(e && e.message))`;
+export const SEM_CANAL = /No handler registered for 'teste\.trabalhoLento'/;
+
+/**
+ * Teste de fumaça dos binários: banco, página, vídeo, a ausência do canal de teste e o processo isolado da leitura (que
+ * começa de dentro do app.asar, roda a leitura na thread com o limite de memória e responde). Grava o resultado e encerra
+ * (0 = ok, 1 = falha).
+ */
 export async function executarFumaca(janela: BrowserWindow, op: OpcoesFumaca): Promise<void> {
   const fim = (linha: string, codigo: number) => {
     try {
@@ -66,8 +76,13 @@ export async function executarFumaca(janela: BrowserWindow, op: OpcoesFumaca): P
     if (wc.isLoading()) await new Promise<void>((res) => wc.once('did-finish-load', () => res()));
     const r = (await wc.executeJavaScript(ROTEIRO_PAGINA, true)) as { versao: string; duracao: number };
     if (r.versao !== app.getVersion()) return fim(`FALHA versão na página ${r.versao}`, 1);
+    const canalTeste = (await wc.executeJavaScript(ROTEIRO_CANAL_TESTE, true)) as string;
+    if (!SEM_CANAL.test(canalTeste)) return fim('FALHA o canal de teste teste.trabalhoLento existe', 1);
+    // o processo isolado da leitura (revisão da Tarefa 7): um arquivo que não é zip volta como o erro do leitor
+    const isolado = await provaIsolado();
+    if (isolado !== 'EZIP') return fim(`FALHA processo isolado da leitura (${isolado})`, 1);
     clearTimeout(relogio);
-    fim(`OK ${app.getVersion()} ${banco.motor} sqlite-${banco.versaoSqlite} ${process.platform}-${process.arch} video-${r.duracao}s`, 0);
+    fim(`OK ${app.getVersion()} ${banco.motor} sqlite-${banco.versaoSqlite} ${process.platform}-${process.arch} video-${r.duracao}s isolado`, 0);
   } catch (e) {
     clearTimeout(relogio);
     fim(`FALHA ${String(e)}`, 1);

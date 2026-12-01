@@ -249,3 +249,11 @@ Do registro de trabalho da etapa (que não vai para o repositório), para o plan
 - **Revisão do ramo**: os quatro menores do parágrafo antes da Tarefa 10; o teste do M-9 cobre o ajudante `recusaDoProjeto`, não o canal com o projeto fechando durante o backup.
 - **paridade/motor** "aplicarLote de 1 operação em menos de 50 ms" continua falhando no disco USB `D:` (ambiente; ver a Etapa 2).
 - **Da Etapa 2** (lista em `docs/decisoes/revisao-etapa2.md`, "Achados menores que ficaram para depois"): seguem como estavam, não foram revistos nesta etapa.
+
+### Destino na Etapa 4
+
+Lista acima revista na Tarefa 15 da Etapa 4 (triagem do plano da etapa):
+
+- **Feitos na Tarefa 15**: teste de que uma UF repetida no mesmo comentário conta Brasil uma vez (3); em Atores por país (Tabelas e gráficos), cada número abre os comentários daquele vídeo, a lista guarda o vídeo clicado e fecha quando o país ou o ator sai do recorte (6); nas Bolhas, a saída forçada pelo recorte leva o foco para a trilha quando ele estava no que saiu da tela, e o passo da saída forçada do ponta a ponta não pode mais ser pulado (7); "Confirmar sugestão" desligado diz por quê, escrito ao lado e ligado ao botão (8); teste do foco no seletor de esquema depois do último "Desfazer no rascunho" (9b); a recusa de Substituir é anunciada uma vez (o alerta; o campo do nome fica com `aria-invalid`, sem repetir a recusa na descrição). Também: `scripts/checar-atalhos.mjs` no CI, e os `Control+z`/`Control+y`/`Control+Enter` que tinham ficado nos ponta a ponta passaram a `ControlOrMeta`.
+- **Noutras tarefas da Etapa 4**: o rename do arquivo exportado e as novas tentativas que seguravam a thread (Tarefa 2).
+- **Ficam**: a trava não renovada durante o `antes-migracao` (0,5 s contra 2 min); `JSON.stringify` do esquema a cada desenho e `url()` no PNG (tempos muito abaixo das metas); a sugestão " (cópia)" calculada ao montar o diálogo; o evento que só reordena códigos pelo IPC; o prazo de `ipc.spec.ts` fora do `conferirTempo`; o teste do M-9 no ajudante; paridade/motor de 50 ms no disco USB `D:` (ambiente).

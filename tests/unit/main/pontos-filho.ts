@@ -34,6 +34,9 @@ const banco: Banco = {
   exec: (sql) => real.exec(sql),
   pragma: (nome) => real.pragma(nome),
   fechar: () => real.fechar(),
+  get isTransaction() {
+    return real.isTransaction;
+  },
   prepare(sql) {
     const s = real.prepare(sql);
     if (quando !== 'meio') return s;

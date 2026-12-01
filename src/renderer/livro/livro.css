@@ -1,0 +1,45 @@
+/* Livro de códigos: cabeçalho com a busca, os códigos por supercategoria, a lista de comentários aberta, as regras e as decisões. */
+.tela-livro { position: absolute; inset: 0; overflow: auto; padding: 12px 20px 28px; display: flex; flex-direction: column; gap: 12px; }
+.livro-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.livro-cab h1 { margin: 0; font-size: 1.2rem; }
+.livro-espaco { flex: 1; }
+.livro-busca { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--borda); background: var(--superficie); color: var(--texto); min-width: 260px; }
+.livro-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.livro-nav .suave { margin-left: auto; font-size: 0.85rem; }
+
+.livro-parte { display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 8px; }
+.livro-parte:focus-visible { outline-offset: 4px; }
+.livro-sub { display: flex; align-items: center; gap: 8px; }
+.livro-sub h2 { margin: 0; font-size: 1.1rem; }
+.livro-sub h5 { margin: 0; font-size: 0.9rem; }
+.livro-vazio { margin: 4px 0; }
+
+.livro-super { display: flex; flex-direction: column; gap: 10px; }
+.livro-super h3 { margin: 8px 0 0; font-size: 1rem; }
+
+.livro-codigo { background: var(--superficie); border: 1px solid var(--linha); border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; scroll-margin-top: 8px; }
+.livro-codigo:focus-visible { outline-offset: 2px; }
+.livro-codigo-foco { border-color: var(--acento); box-shadow: 0 0 0 2px var(--acento); }
+.livro-codigo-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.livro-codigo-cab h4 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.livro-id { font-size: 0.8rem; color: var(--suave); border: 1px solid var(--linha); border-radius: 6px; padding: 1px 6px; }
+.livro-sem-renomear { font-size: 0.85rem; }
+
+.livro-definicoes { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: 0.92rem; }
+.livro-definicoes dt { font-weight: 600; color: var(--suave); }
+.livro-definicoes dd { margin: 0; overflow-wrap: anywhere; }
+
+.livro-exemplos { border-top: 1px solid var(--linha); padding-top: 8px; font-size: 0.9rem; }
+.livro-exemplos ul { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.livro-exemplos li { overflow-wrap: anywhere; }
+.livro-exemplo-fonte { font-size: 0.85rem; }
+.livro-link { border: 0; background: transparent; padding: 0; color: var(--acento); text-decoration: underline; cursor: pointer; }
+.livro-link .ponto-video { display: inline-block; vertical-align: baseline; }
+
+.livro-lista { height: 480px; display: flex; flex-direction: column; flex: none; }
+
+.livro-criterio { margin: 0; max-width: 78ch; }
+.livro-regras { margin: 0; display: grid; gap: 10px; max-width: 90ch; }
+.livro-regra { background: var(--superficie); border: 1px solid var(--linha); border-radius: 10px; padding: 8px 14px; }
+.livro-regra dt { font-weight: 600; }
+.livro-regra dd { margin: 4px 0 0; overflow-wrap: anywhere; }

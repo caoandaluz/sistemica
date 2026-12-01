@@ -91,7 +91,7 @@ describe('lojaTabela', () => {
     const obter = a.tabela!.obter;
     const livro = a.livro!.obter;
     a.tabela = { ...a.tabela!, obter: () => (n.tabela++, obter()) };
-    a.livro = { obter: () => (n.livro++, livro()) };
+    a.livro = { ...a.livro!, obter: () => (n.livro++, livro()) };
     definirApi(a);
     const p1 = carregarTabela('p:0');
     const p2 = carregarTabela('p:0');

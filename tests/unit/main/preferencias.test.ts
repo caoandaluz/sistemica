@@ -11,7 +11,7 @@ let n = 0;
 const novoArquivo = () => join(base, `u${n++}`, 'preferencias.json');
 
 const PADRAO: Preferencias = {
-  formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {}, pastaCopias: null,
+  formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {}, pastaCopias: null, pastaExportacao: null, intervaloBackup: 30,
 };
 
 test('padrão quando o arquivo não existe', () => {
@@ -148,4 +148,30 @@ test('pastaCopias nunca é aceita por mudarPreferencia; só gravarPastaCopias (o
   expect(() => gravarPastaCopias(arq, '')).toThrow();
   expect(readFileSync(arq, 'utf8')).toBe(gravado);
   expect(readdirSync(join(arq, '..'))).toEqual(['preferencias.json']);
+});
+
+test('intervaloBackup (v1.9): padrão 30; arquivo sem o campo vale 30; só 15, 30 ou 60', () => {
+  const arq = novoArquivo();
+  expect(lerPreferencias(arq).intervaloBackup).toBe(30);
+  const { intervaloBackup: _, ...antigo } = { ...PADRAO, nome: 'Rafael' };
+  mkdirSync(join(arq, '..'), { recursive: true });
+  writeFileSync(arq, JSON.stringify(antigo));
+  expect(lerPreferencias(arq)).toEqual({ ...PADRAO, nome: 'Rafael' });
+  for (const v of [15, 60, 30] as const) expect(mudarPreferencia(arq, 'intervaloBackup', v).intervaloBackup).toBe(v);
+  const antes = readFileSync(arq, 'utf8');
+  for (const v of [45, 0, -15, 30.5, '15', null, 120]) expect(() => mudarPreferencia(arq, 'intervaloBackup', v), String(v)).toThrow(ErroPreferencia);
+  expect(readFileSync(arq, 'utf8')).toBe(antes);
+  // arquivo com 45 é ilegível: vira o padrão e o original fica guardado
+  writeFileSync(arq, JSON.stringify({ ...PADRAO, intervaloBackup: 45 }));
+  expect(lerPreferencias(arq)).toEqual(PADRAO);
+  expect(existsSync(`${arq}.invalido`)).toBe(true);
+});
+
+test('pastaExportacao (v1.9) nunca é aceita por mudarPreferencia', () => {
+  const arq = novoArquivo();
+  mudarPreferencia(arq, 'nome', 'Rafael');
+  const antes = readFileSync(arq, 'utf8');
+  expect(() => mudarPreferencia(arq, 'pastaExportacao', 'C:\Exportacoes')).toThrow(ErroPreferencia);
+  expect(() => mudarPreferencia(arq, 'pastaExportacao', null)).toThrow(/pasta das exportações/);
+  expect(readFileSync(arq, 'utf8')).toBe(antes);
 });

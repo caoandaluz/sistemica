@@ -282,6 +282,40 @@ describe('a lista aberta de um clique', () => {
     expect(selecaoDaCelula(soE, 'categoria', 'posicao', 'cat:B1', 3)).toEqual({ tipo: 'celula', eixo: 'categoria', colunas: 'posicao', id: 'cat:B1', coluna: 3 });
   });
 
+  test('país e ator por vídeo (cada número da tabela abre o que mostra); a lista guarda o vídeo clicado', () => {
+    const pe = listaDaSelecao(x, INFO, { tipo: 'pais', pais: 'Brasil', semPais: false, video: 'E' })!;
+    expect([pe.titulo, ids(pe.linhas)]).toEqual(['País: Brasil — Eduardo', ['E2']]);
+    const al = listaDaSelecao(x, INFO, { tipo: 'ator', ator: 'Ana', video: 'L' })!;
+    expect([al.titulo, ids(al.linhas)]).toEqual(['Ator: Ana — Laje', ['L1', 'L2']]);
+    for (const video of ['ambos', 'L', 'E'] as const) {
+      const i = ix({ video });
+      for (const l of tabelaAtoresPorPais(i, INFO).linhas) {
+        l.valores.forEach((v, k) => {
+          const sel = l.nivel === 'pais'
+            ? { tipo: 'pais' as const, pais: l.pais, semPais: l.semPais, video: colunaVideoClicada(i, k) }
+            : { tipo: 'ator' as const, ator: l.ator, video: colunaVideoClicada(i, k) };
+          expect([video, l.chave, k, listaDaSelecao(i, INFO, sel)?.linhas.length ?? 0]).toEqual([video, l.chave, k, v]);
+        });
+      }
+    }
+    // de Eduardo para "os dois": continua no Eduardo; o vídeo que o recorte deixa de fora fecha a lista
+    const soE = ix({ video: 'E' });
+    const sel = { tipo: 'ator' as const, ator: 'Ana', video: colunaVideoClicada(soE, 0) };
+    expect(ids(listaDaSelecao(x, INFO, sel)!.linhas)).toEqual(['E2']);
+    expect(listaDaSelecao(ix({ video: 'L' }), INFO, sel)).toBeNull();
+  });
+
+  test('país ou ator que some do recorte: nulo (a lista fecha), pelo nome ou por um vídeo', () => {
+    const soE = ix({ video: 'E' });
+    // Bruno só aparece no Laje
+    expect(listaDaSelecao(x, INFO, { tipo: 'ator', ator: 'Bruno' })).not.toBeNull();
+    expect(listaDaSelecao(soE, INFO, { tipo: 'ator', ator: 'Bruno' })).toBeNull();
+    expect(listaDaSelecao(x, INFO, { tipo: 'ator', ator: 'Bruno', video: 'E' })).toBeNull();
+    expect(listaDaSelecao(soE, INFO, { tipo: 'pais', pais: 'Argentina', semPais: false })).not.toBeNull();
+    expect(listaDaSelecao(ix({ video: 'L' }), INFO, { tipo: 'pais', pais: 'Argentina', semPais: false })).toBeNull();
+    expect(listaDaSelecao(ix({ video: 'L' }), INFO, { tipo: 'pais', pais: SEM_PAIS, semPais: true })).toBeNull();
+  });
+
   test('comoAlvos: vídeo e id, na ordem', () => {
     expect(comoAlvos(listaDaSelecao(x, INFO, { tipo: 'ator', ator: 'Ana' })!.linhas)).toEqual([
       { video: 'L', id: 'L1' }, { video: 'L', id: 'L2' }, { video: 'E', id: 'E2' },

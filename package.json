@@ -1,7 +1,7 @@
 {
   "name": "sistemica",
   "productName": "Sistemica",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Revisão e exploração da codificação dos comentários (Laje e Eduardo).",
   "author": "Sistemica",
@@ -33,6 +33,7 @@
     "exceljs": "4.4.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "saxes": "5.0.1",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vite": "8.4.0",

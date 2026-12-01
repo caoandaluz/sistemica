@@ -14,7 +14,10 @@ import { gravarLote } from '../../../src/main/db/eventos';
 import { aplicarLote, comporLote, ErroOperacao, ErroPermissao, type Contexto } from '../../../src/main/db/motor';
 import { Pilha } from '../../../src/main/db/pilha';
 import { conferirReconstrucao } from '../../../src/main/db/reconstruir';
-import { loteDaRespostaVigente, membrosDoGrupo, mensagemDeConflito, responderGrupo, resumoGrupos } from '../../../src/main/db/verificar';
+import {
+  avisoJaEstavam, avisoSubstituidas, listaDeRotulos, loteDaRespostaVigente, membrosDoGrupo, responderGrupo as responderOuPedir, resumoGrupos,
+} from '../../../src/main/db/verificar';
+import type { PedidoConfirmacao } from '../../../src/compartilhado/tipos';
 import { cadeiaQuebrada, conta, contexto, limparProjetos, novoProjeto, um } from './projeto-teste';
 
 // Pasta temporária própria deste arquivo (projetos e reconstruções): o teste da Etapa 1 que confere que a reconstrução
@@ -77,6 +80,21 @@ function retrato(b: Banco): Retrato {
     atores: b.prepare('SELECT * FROM ator_comentario ORDER BY video, id, ordem').all(),
     respostas: b.prepare('SELECT id, resposta_atual FROM grupo_verificar ORDER BY rowid').all(),
   };
+}
+
+const ultimo = (b: Banco) => um<{ n: number }>(b, 'SELECT max(n) AS n FROM evento').n;
+type Gravado = { lote: number; avisos: string[]; alvos: { video: string; id: string }[]; mudou: string[] };
+/** A resposta gravou (não é pedido de confirmação). */
+/** Responde e exige que o lote tenha sido gravado (os testes de antes da v1.9 e os sem conflito). */
+const responderGrupo = (...a: Parameters<typeof responderOuPedir>): Gravado => lote(responderOuPedir(...a));
+function lote(r: Gravado | PedidoConfirmacao): Gravado {
+  if ('confirmar' in r) throw new Error(`pedido de confirmação inesperado: ${r.comentarios.join(', ')}`);
+  return r;
+}
+/** A resposta pediu confirmação (nada gravado). */
+function pedido(r: Gravado | PedidoConfirmacao): PedidoConfirmacao {
+  if (!('confirmar' in r)) throw new Error(`gravou o lote ${r.lote} sem pedir confirmação`);
+  return r;
 }
 
 const AVISO_REVISADO = (rotulo: string) => `${rotulo}: já tinha sido revisado; o estado ficou como estava`;
@@ -282,20 +300,20 @@ describe('responderGrupo', () => {
     expect(ativas(b, L('C0024'))).toEqual(['CUSTO-OBRA']);
   });
 
-  test('operação de comentário mexido à mão é pulada e volta em avisos', () => {
+  test('código já tirado à mão: "já estava como a resposta pede", sem conflito (aplicações são binárias)', () => {
     const { banco: b } = novoProjeto();
     const conf = conferidos(b, 'r10-h4', 'r13-h3');
     // o pesquisador tira à mão (modo administrador) o código R10-H4 de L C0024
     aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'codigo.remover', alvo: L('C0024'), aplicacaoId: idAplicacao(b, 'R10-H4') }] }, contexto());
-    const r = responderGrupo(b, 'r10-h4', 'nao', contexto(false), conf);
-    expect(r.avisos).toEqual([AVISO_MUDOU('Laje C0024')]);
+    const r = lote(responderGrupo(b, 'r10-h4', 'nao', contexto(false), conf));
+    expect(r.avisos).toEqual(['1 mudança já estava como a resposta pede']);
     expect(r.alvos).toEqual([L('C0018'), L('C0023'), E('C0017')]);
     for (const a of [L('C0018'), L('C0023'), E('C0017')]) expect(atores(b, a)).toEqual([]);
     expect(resumoEv(b, r.lote).filter((e) => e.includes('L:C0024'))).toEqual([]);
 
     // trocar a resposta de volta para "sim" desfaz exatamente o que o "não" fez (Review Focus 1): os atores voltam;
     // o código tirado à mão continua fora
-    const s = responderGrupo(b, 'r10-h4', 'sim', contexto(false), conf);
+    const s = lote(responderGrupo(b, 'r10-h4', 'sim', contexto(false), conf));
     expect(atores(b, L('C0018'))).toEqual([{ ator: 'Concejal Ejemplo', regra: 'R10-H4' }]);
     expect(atores(b, L('C0023'))).toHaveLength(2);
     expect(atores(b, E('C0017'))).toHaveLength(1);
@@ -307,8 +325,8 @@ describe('responderGrupo', () => {
     // r13-h3 com o único código já tirado à mão: o lote só tem o verificar.responder e é gravado
     const { banco: b2 } = novoProjeto();
     aplicarLote(b2, { descricao: 'à mão', operacoes: [{ tipo: 'codigo.remover', alvo: L('C0024'), aplicacaoId: idAplicacao(b2, 'R13-H3') }] }, contexto());
-    const r2 = responderGrupo(b2, 'r13-h3', 'nao', contexto(false), conferidos(b2, 'r13-h3'));
-    expect(r2).toEqual({ lote: 3, avisos: [AVISO_MUDOU('Laje C0024')], alvos: [], mudou: [] });
+    const r2 = responderOuPedir(b2, 'r13-h3', 'nao', contexto(false), conferidos(b2, 'r13-h3'));
+    expect(r2).toEqual({ lote: 3, avisos: ['1 mudança já estava como a resposta pede'], alvos: [], mudou: [] });
     expect(resumoEv(b2, 3)).toEqual(['verificar.responder grupo:r13-h3 null -> "nao"']);
     expect(resposta(b2, 'r13-h3')).toBe('nao');
   });
@@ -345,14 +363,18 @@ describe('responderGrupo', () => {
     expect(estado(b, L('C0024'))).toBe('analisar'); // o inverso do "não" devolveu o estado de antes
   });
 
-  test('atores mexidos à mão: atores.mudar pulado', () => {
+  test('atores mexidos à mão desde a origem: a primeira resposta pede confirmação (D6 = B) e, confirmada, vale para o grupo inteiro', () => {
     const { banco: b } = novoProjeto();
     const conf = conferidos(b, 'r10-h4');
     const so = [{ ator: 'Ana Exemplo', regra: 'R10-H4' }];
     aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'atores.mudar', alvo: L('C0023'), valor: so }] }, contexto(false));
-    const r = responderGrupo(b, 'r10-h4', 'nao', contexto(false), conf);
-    expect(r.avisos).toEqual([AVISO_MUDOU('Laje C0023')]);
-    expect(atores(b, L('C0023'))).toEqual(so);
+    const antes = retrato(b);
+    const p = pedido(responderOuPedir(b, 'r10-h4', 'nao', contexto(false), conf));
+    expect(p).toEqual({ confirmar: true, evento: ultimo(b), comentarios: ['Laje C0023'], total: 1 });
+    expect(retrato(b)).toEqual(antes);
+    const r = lote(responderGrupo(b, 'r10-h4', 'nao', contexto(false), conf, p.evento));
+    expect(r.avisos).toEqual(['Mudanças substituídas em: Laje C0023']);
+    expect(atores(b, L('C0023'))).toEqual([]);
     expect(atores(b, L('C0018'))).toEqual([]);
     expect(atores(b, E('C0017'))).toEqual([]);
     expect(ativas(b, L('C0024'))).toEqual(['DEMORA-OBRA']);
@@ -362,7 +384,7 @@ describe('responderGrupo', () => {
     const origem = atores(b2, L('C0023'));
     aplicarLote(b2, { descricao: 'à mão', operacoes: [{ tipo: 'atores.mudar', alvo: L('C0023'), valor: so }] }, contexto(false));
     aplicarLote(b2, { descricao: 'volta', operacoes: [{ tipo: 'atores.mudar', alvo: L('C0023'), valor: origem }] }, contexto(false));
-    const r2 = responderGrupo(b2, 'r10-h4', 'nao', contexto(false), conferidos(b2, 'r10-h4'));
+    const r2 = lote(responderGrupo(b2, 'r10-h4', 'nao', contexto(false), conferidos(b2, 'r10-h4')));
     expect(r2.avisos).toEqual([]);
     expect(atores(b2, L('C0023'))).toEqual([]);
   });
@@ -419,21 +441,20 @@ describe('responderGrupo', () => {
     expect(nLotes(b)).toBe(antes);
   });
 
-  test('conflito nos inversos recusa tudo', () => {
+  test('reativar à mão o código que o "não" tirou não é conflito: trocar para "sim" grava sem pedido, "1 mudança já estava"', () => {
     const { banco: b } = novoProjeto();
     const conf = conferidos(b, 'r13-h3');
     responderGrupo(b, 'r13-h3', 'nao', contexto(), conf);
     // o pesquisador devolve à mão o código que o "não" tirou
     aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'codigo.reativar', alvo: L('C0024'), aplicacaoId: idAplicacao(b, 'R13-H3') }] }, contexto());
-    const antes = nLotes(b);
-    const r = retrato(b);
-    expect(() => responderGrupo(b, 'r13-h3', 'sim', contexto(), conf)).toThrow(/Laje C0024/);
-    expect(nLotes(b)).toBe(antes);
-    expect(retrato(b)).toEqual(r);
-    expect(resposta(b, 'r13-h3')).toBe('nao');
+    const r = lote(responderGrupo(b, 'r13-h3', 'sim', contexto(), conf));
+    expect(r.avisos).toEqual(['1 mudança já estava como a resposta pede']);
+    expect(resumoEv(b, r.lote)).toEqual(['verificar.responder grupo:r13-h3 "nao" -> "sim"', 'estado.mudar L:C0024 "nao_revisado" -> "confiavel"']);
+    expect(ativas(b, L('C0024'))).toEqual(['CUSTO-OBRA', 'DEMORA-OBRA']);
+    expect(resposta(b, 'r13-h3')).toBe('sim');
   });
 
-  test('conflito em dois membros: a recusa lista os dois (vídeo e id, sem texto) e nada grava', () => {
+  test('conflito em dois membros: o pedido lista os dois (vídeo e id, sem texto), na ordem dos eventos forçados, e nada grava', () => {
     const { banco: b } = novoProjeto();
     const conf = conferidos(b, 'r10-h4');
     responderGrupo(b, 'r10-h4', 'nao', contexto(), conf);
@@ -444,23 +465,19 @@ describe('responderGrupo', () => {
     ] }, contexto());
     const antes = nLotes(b);
     const r = retrato(b);
-    let msg = '';
-    try {
-      responderGrupo(b, 'r10-h4', 'sim', contexto(), conf);
-    } catch (e) {
-      msg = (e as Error).message;
-    }
-    expect(msg).toBe('Eduardo C0017, Laje C0018 mudaram depois da resposta atual; a resposta do grupo não foi trocada.');
+    expect(responderOuPedir(b, 'r10-h4', 'sim', contexto(), conf)).toEqual({ confirmar: true, evento: ultimo(b), comentarios: ['Eduardo C0017', 'Laje C0018'], total: 2 });
     expect(nLotes(b)).toBe(antes);
     expect(retrato(b)).toEqual(r);
     expect(resposta(b, 'r10-h4')).toBe('nao');
   });
 
-  test('a lista de conflitos para em 20, com "e mais N"', () => {
-    expect(mensagemDeConflito(['Laje C0001'])).toBe('Laje C0001 mudou depois da resposta atual; a resposta do grupo não foi trocada.');
+  test('os avisos agregados param em 20 rótulos, com "e mais N"; singular e plural', () => {
     const muitos = Array.from({ length: 23 }, (_, i) => `Laje C${String(i + 1).padStart(4, '0')}`);
-    const m = mensagemDeConflito(muitos);
-    expect(m).toBe(`${muitos.slice(0, 20).join(', ')} e mais 3 mudaram depois da resposta atual; a resposta do grupo não foi trocada.`);
+    expect(listaDeRotulos(['Laje C0001'])).toBe('Laje C0001');
+    expect(listaDeRotulos(muitos)).toBe(`${muitos.slice(0, 20).join(', ')} e mais 3`);
+    expect(avisoSubstituidas(muitos)).toBe(`Mudanças substituídas em: ${muitos.slice(0, 20).join(', ')} e mais 3`);
+    expect(avisoJaEstavam(1)).toBe('1 mudança já estava como a resposta pede');
+    expect(avisoJaEstavam(3)).toBe('3 mudanças já estavam como a resposta pede');
   });
 
   test('desfazer a resposta volta tudo, inclusive resposta_atual', () => {
@@ -680,6 +697,262 @@ describe('responderGrupo', () => {
     const r = conferirReconstrucao(pasta, b);
     expect(r.igual).toBe(false);
     expect(r.diferencas).toEqual(['grupo_verificar r13-h3: coluna resposta_atual: no banco "sim", na reconstrução "nao"']);
+  });
+});
+
+describe('troca de resposta com confirmação (contrato 3.2, v1.9; D1 = C, D6 = B)', () => {
+  // r10-h4: membros L C0018, L C0023, L C0024 e E C0017; o "não" tira o CUSTO-OBRA R10-H4 (X) de L C0024 e os atores
+  // R10-H4 de L C0018, L C0023 e E C0017; o "sim" leva a Confiável os membros não revisados.
+  const A = L('C0018');
+  const B = L('C0023');
+  const C = L('C0024');
+  const OUTROS = [{ ator: 'Outro ator', regra: 'MANUAL' }];
+  const idsAtivos = (b: Banco, a: { video: string; id: string }) =>
+    (b.prepare('SELECT id FROM aplicacao WHERE video = ? AND comentario = ? AND ativa = 1 ORDER BY id').all(a.video, a.id) as { id: number }[]).map((x) => x.id);
+
+  test('a regra do SEM vale também para (a\'): reativar um código num comentário que ganhou SEM à mão tira o SEM no mesmo lote', () => {
+    const { pasta, banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    const x = idAplicacao(b, 'R10-H4');
+    responderGrupo(b, 'r10-h4', 'nao', contexto(), conf);
+    expect(ativas(b, C)).toEqual(['DEMORA-OBRA']);
+    // o pesquisador tira à mão o último código: o programa põe o SEM
+    const demora = um<{ id: number }>(b, "SELECT id FROM aplicacao WHERE video = 'L' AND comentario = 'C0024' AND codigo = 'DEMORA-OBRA'").id;
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'codigo.remover', alvo: C, aplicacaoId: demora }] }, contexto());
+    expect(ativas(b, C)).toEqual(['SEM']);
+    const sem = idsAtivos(b, C)[0]!;
+    // limpar a resposta reativa X em (a'): o SEM sai no mesmo lote
+    const p = new Pilha();
+    const r = responderGrupo(b, 'r10-h4', null, contexto(), conf);
+    p.registrar(r.lote, 'limpar', b);
+    expect(idsAtivos(b, C)).toEqual([x]);
+    expect(resumoEv(b, r.lote).filter((e) => e.startsWith('codigo.'))).toEqual([
+      expect.stringMatching(new RegExp(`^codigo\\.remover L:C0024 null -> \\{.*"aplicacaoId":${x},`)),
+      expect.stringMatching(new RegExp(`^codigo\\.remover L:C0024 \\{.*"aplicacaoId":${sem},.*\\} -> null$`)),
+    ]);
+    expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
+    // Ctrl+Z devolve o SEM e tira X
+    const d = p.desfazer(b, contexto());
+    if ('recusado' in d) throw new Error(d.motivo);
+    expect(ativas(b, C)).toEqual(['SEM']);
+  });
+
+  test('sem nada mexido, (a\') continua byte a byte igual a (a), sem evento de SEM a mais', () => {
+    const { banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4', 'r13-h3');
+    // o "não" das duas ampliações esvazia L C0024, que ganha SEM; limpar r10-h4 tira o SEM e reativa o código
+    responderGrupo(b, 'r13-h3', 'nao', contexto(), conf);
+    const n = responderGrupo(b, 'r10-h4', 'nao', contexto(), conf);
+    expect(ativas(b, C)).toEqual(['SEM']);
+    const l = responderGrupo(b, 'r10-h4', null, contexto(), conf);
+    expect(resumoEv(b, l.lote)).toEqual([
+      ...eventos(b, n.lote).slice(1).reverse().map((e) => `${e.tipo} ${e.alvo} ${e.depois} -> ${e.antes}`),
+      'verificar.responder grupo:r10-h4 "nao" -> null',
+    ]);
+    expect(ativas(b, C)).toEqual(['CUSTO-OBRA']);
+  });
+
+  test('o inverso de um SEM já inativo não conta como "já estava"', () => {
+    const { banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4', 'r13-h3');
+    responderGrupo(b, 'r13-h3', 'nao', contexto(), conf);
+    responderGrupo(b, 'r10-h4', 'nao', contexto(), conf);
+    expect(ativas(b, C)).toEqual(['SEM']);
+    // o pesquisador devolve à mão um código: o programa tira o SEM
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'codigo.reativar', alvo: C, aplicacaoId: idAplicacao(b, 'R13-H3') }] }, contexto());
+    expect(ativas(b, C)).toEqual(['DEMORA-OBRA']);
+    const r = responderGrupo(b, 'r10-h4', null, contexto(), conf);
+    expect(r.avisos).toEqual([]);
+    expect(ativas(b, C)).toEqual(['CUSTO-OBRA', 'DEMORA-OBRA']);
+  });
+
+  test('(c) atores.mudar de um comentário que não existe é recusado, sem linha órfã', () => {
+    const { banco: b } = novoProjeto();
+    guardar(b, 'r13-h3', { sim: [], nao: [{ tipo: 'atores.mudar', alvo: L('C9999'), valor: [{ ator: 'x', regra: 'y' }] }] });
+    expect(() => responderGrupo(b, 'r13-h3', 'nao', contexto(), conferidos(b, 'r13-h3'))).toThrow(ErroOperacao);
+    expect(conta(b, "SELECT count(*) n FROM ator_comentario WHERE id = 'C9999'")).toBe(0);
+    expect(resposta(b, 'r13-h3')).toBeNull();
+  });
+
+  /** C com a citação corrigida à mão: retira X e acrescenta o mesmo código e camada com outra citação (id >= 1.000.000). */
+  function corrigirCitacao(b: Banco): number {
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'codigo.remover', alvo: C, aplicacaoId: idAplicacao(b, 'R10-H4') }] }, contexto());
+    const r = aplicarLote(
+      b,
+      { descricao: 'à mão', operacoes: [{ tipo: 'codigo.adicionar', alvo: C, codigo: 'CUSTO-OBRA', citacao: 'outra citação', fonte: 'especialista', camada: 'literal' }] },
+      contexto(),
+    );
+    return JSON.parse(eventos(b, r.lote)[0]!.depois).aplicacaoId as number;
+  }
+
+  /** Com o "sim" vigente: A → Analisar, B → outros atores, C → citação corrigida. */
+  function trocaComConflito() {
+    const { pasta, banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    const p = new Pilha();
+    const sim = lote(responderGrupo(b, 'r10-h4', 'sim', contexto(), conf));
+    p.registrar(sim.lote, 'sim', b);
+    const origemB = atores(b, B);
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'estado.mudar', alvo: A, valor: 'analisar' }] }, contexto());
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'atores.mudar', alvo: B, valor: OUTROS }] }, contexto());
+    const acrescentada = corrigirCitacao(b);
+    return { pasta, b, conf, p, acrescentada, origemB };
+  }
+
+  test('troca com conflito: pedido com A, C (citação corrigida) e B, na ordem dos eventos forçados, total 3, e nada gravado', () => {
+    const { b, conf } = trocaComConflito();
+    const antes = retrato(b);
+    const lotes = nLotes(b);
+    const p = pedido(responderOuPedir(b, 'r10-h4', 'nao', contexto(), conf));
+    // (a') desfaz o "sim" (A em Analisar é conflito); (c) o "não": C (X já inativa, com a acrescentada) e B (atores)
+    expect(p).toEqual({ confirmar: true, evento: ultimo(b), comentarios: ['Laje C0018', 'Laje C0024', 'Laje C0023'], total: 3 });
+    expect(nLotes(b)).toBe(lotes);
+    expect(retrato(b)).toEqual(antes);
+    expect(resposta(b, 'r10-h4')).toBe('sim');
+  });
+
+  test('confirmar com o evento velho depois de outro lote: pedido novo, recalculado, e nada gravado; conflito desfeito à mão: grava sem pedido', () => {
+    const { b, conf, acrescentada, origemB } = trocaComConflito();
+    const p1 = pedido(responderOuPedir(b, 'r10-h4', 'nao', contexto(), conf));
+    aplicarLote(b, { descricao: 'outro', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0001'), valor: 'analisar' }] }, contexto());
+    const lotes = nLotes(b);
+    const p2 = pedido(responderOuPedir(b, 'r10-h4', 'nao', contexto(), conf, p1.evento));
+    expect(p2).toEqual({ ...p1, evento: ultimo(b) });
+    expect(p2.evento).toBeGreaterThan(p1.evento);
+    expect(nLotes(b)).toBe(lotes);
+
+    // o pesquisador desfaz à mão as três mudanças: sem conflito, o evento velho não importa
+    aplicarLote(b, { descricao: 'volta', operacoes: [
+      { tipo: 'estado.mudar', alvo: A, valor: 'confiavel' },
+      { tipo: 'atores.mudar', alvo: B, valor: origemB },
+      { tipo: 'codigo.remover', alvo: C, aplicacaoId: acrescentada },
+      { tipo: 'codigo.reativar', alvo: C, aplicacaoId: idAplicacao(b, 'R10-H4') },
+    ] }, contexto());
+    const r = responderOuPedir(b, 'r10-h4', 'nao', contexto(), conf, p1.evento);
+    expect('confirmar' in r).toBe(false);
+    expect(resposta(b, 'r10-h4')).toBe('nao');
+  });
+
+  test('confirmar com o evento atual: A volta a Não revisado, B fica com a lista guardada, C sem X e sem a acrescentada; Ctrl+Z devolve as três; reconstrução igual', () => {
+    const { pasta, b, conf, p, acrescentada } = trocaComConflito();
+    const comAsCorrecoes = retrato(b);
+    const x = idAplicacao(b, 'R10-H4');
+    const pd = pedido(responderOuPedir(b, 'r10-h4', 'nao', contexto(), conf));
+    const r = lote(responderGrupo(b, 'r10-h4', 'nao', contexto(), conf, pd.evento));
+    p.registrar(r.lote, 'não', b);
+    expect(r.avisos).toEqual(['Mudanças substituídas em: Laje C0018, Laje C0024, Laje C0023']);
+    expect(estado(b, A)).toBe('nao_revisado');
+    expect(atores(b, B)).toEqual([]);
+    expect(idsAtivos(b, C)).not.toContain(x);
+    expect(idsAtivos(b, C)).not.toContain(acrescentada);
+    expect(ativas(b, C)).toEqual(['DEMORA-OBRA']);
+    expect(resposta(b, 'r10-h4')).toBe('nao');
+    expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
+
+    // trocar de novo inverte só o que o lote confirmado gravou
+    const doConfirmado = eventos(b, r.lote);
+    const ops = doConfirmado.slice(doConfirmado.findIndex((e) => e.tipo === 'verificar.responder') + 1);
+    const s = lote(responderGrupo(b, 'r10-h4', 'sim', contexto(), conf));
+    const novo = eventos(b, s.lote);
+    expect(novo.slice(0, novo.findIndex((e) => e.tipo === 'verificar.responder')).map((e) => `${e.tipo} ${e.alvo} ${e.antes} -> ${e.depois}`)).toEqual(
+      ops.reverse().map((e) => `${e.tipo} ${e.alvo} ${e.depois} -> ${e.antes}`),
+    );
+    expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
+
+    // Ctrl+Z do "sim" e do "não" confirmado: as três correções manuais voltam exatamente
+    p.registrar(s.lote, 'sim', b);
+    for (let i = 0; i < 2; i++) {
+      const d = p.desfazer(b, contexto());
+      if ('recusado' in d) throw new Error(d.motivo);
+    }
+    expect(retrato(b)).toEqual(comAsCorrecoes);
+    expect(estado(b, A)).toBe('analisar');
+    expect(atores(b, B)).toEqual(OUTROS);
+    expect(idsAtivos(b, C)).toContain(acrescentada);
+    expect(idsAtivos(b, C)).not.toContain(x);
+    expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
+    expect(cadeiaQuebrada(b)).toBeNull();
+  });
+
+  test('aplicação da origem não é varrida: com X já retirada à mão e outra aplicação de origem do mesmo código, "já estava", sem conflito', () => {
+    const { banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'codigo.remover', alvo: C, aplicacaoId: idAplicacao(b, 'R10-H4') }] }, contexto());
+    // uma segunda aplicação "de origem" (id abaixo de 1.000.000, fonte do comentário) do mesmo código e camada em C
+    const a2 = { aplicacaoId: 999_000, codigo: 'CUSTO-OBRA', citacao: 'outra da origem', fonte: 'comentario', regra: '', trecho_video: '', camada: 'literal' };
+    b.transacao(() => {
+      const g = gravarLote(b, { autor: 't', criadoEm: '2026-11-28T10:00:00.000Z', descricao: 'origem', desfazivel: true, desfazLote: null }, [
+        { classe: 'dados', tipo: 'codigo.adicionar', alvo: 'L:C0024', antes: 'null', depois: JSON.stringify(a2) },
+      ]);
+      aplicarEvento(b, { n: g.primeiroEvento, classe: 'dados', tipo: 'codigo.adicionar', alvo: 'L:C0024', antes: 'null', depois: JSON.stringify(a2) }, 'frente');
+    });
+    const r = lote(responderGrupo(b, 'r10-h4', 'nao', contexto(), conf));
+    expect(r.avisos).toEqual(['1 mudança já estava como a resposta pede']);
+    expect(idsAtivos(b, C)).toContain(999_000);
+
+  });
+
+  test('troca para "sim": um estado posto à mão (Analisar) fica como está, sem pedido', () => {
+    const { banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    responderGrupo(b, 'r10-h4', 'nao', contexto(), conf);
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'estado.mudar', alvo: A, valor: 'analisar' }] }, contexto());
+    const r = lote(responderGrupo(b, 'r10-h4', 'sim', contexto(), conf));
+    expect(r.avisos).toEqual([AVISO_REVISADO('Laje C0018')]);
+    expect(estado(b, A)).toBe('analisar');
+    expect(estado(b, B)).toBe('confiavel');
+  });
+
+  test('troca a partir do "sim": quem continua Confiável volta sem pergunta; quem já está Não revisado "já estava"', () => {
+    const { banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    responderGrupo(b, 'r10-h4', 'sim', contexto(), conf);
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'estado.mudar', alvo: A, valor: 'nao_revisado' }] }, contexto());
+    const r = lote(responderGrupo(b, 'r10-h4', null, contexto(), conf));
+    expect(r.avisos).toEqual(['1 mudança já estava como a resposta pede']);
+    for (const m of [A, B, C, E('C0017')]) expect(estado(b, m)).toBe('nao_revisado');
+  });
+
+  test('primeira resposta (D6 = B): B com atores trocados e C com a citação corrigida desde a origem → pedido; confirmado vale para o grupo; Ctrl+Z devolve as duas', () => {
+    const { pasta, banco: b } = novoProjeto();
+    const conf = conferidos(b, 'r10-h4');
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'atores.mudar', alvo: B, valor: OUTROS }] }, contexto());
+    const acrescentada = corrigirCitacao(b);
+    const antes = retrato(b);
+    const pd = pedido(responderOuPedir(b, 'r10-h4', 'nao', contexto(), conf));
+    expect(pd).toEqual({ confirmar: true, evento: ultimo(b), comentarios: ['Laje C0024', 'Laje C0023'], total: 2 });
+    expect(retrato(b)).toEqual(antes);
+    const p = new Pilha();
+    const r = lote(responderGrupo(b, 'r10-h4', 'nao', contexto(), conf, pd.evento));
+    p.registrar(r.lote, 'não', b);
+    expect(r.avisos).toEqual(['Mudanças substituídas em: Laje C0024, Laje C0023']);
+    expect(atores(b, B)).toEqual([]);
+    expect(idsAtivos(b, C)).not.toContain(acrescentada);
+    const d = p.desfazer(b, contexto());
+    if ('recusado' in d) throw new Error(d.motivo);
+    expect(retrato(b)).toEqual(antes);
+    expect(atores(b, B)).toEqual(OUTROS);
+    expect(idsAtivos(b, C)).toContain(acrescentada);
+    expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
+  });
+
+  test('primeira resposta "sim" com um membro em Analisar: sem pedido, e o membro fica em Analisar', () => {
+    const { banco: b } = novoProjeto();
+    aplicarLote(b, { descricao: 'à mão', operacoes: [{ tipo: 'estado.mudar', alvo: A, valor: 'analisar' }] }, contexto());
+    const r = lote(responderGrupo(b, 'r10-h4', 'sim', contexto(), conferidos(b, 'r10-h4')));
+    expect(r.avisos).toEqual([AVISO_REVISADO('Laje C0018')]);
+    expect(estado(b, A)).toBe('analisar');
+  });
+
+  test('sem conflito, nenhuma confirmação: com confirmar ausente, atual ou velho, grava como na Etapa 2', () => {
+    for (const confirmar of [undefined, 'atual', 1] as const) {
+      const { banco: b } = novoProjeto();
+      const conf = conferidos(b, 'r10-h4');
+      const c = confirmar === 'atual' ? ultimo(b) : confirmar;
+      const r = lote(responderGrupo(b, 'r10-h4', 'nao', contexto(), conf, c));
+      expect(r.avisos).toEqual([]);
+      expect(resposta(b, 'r10-h4')).toBe('nao');
+    }
   });
 });
 

@@ -8,8 +8,15 @@ import { abrirBanco, type Banco } from '../../src/main/db/abrir';
 import { sha256Respostas } from '../../src/main/db/conferidas';
 import { criarBancoDaOrigem } from '../../src/main/db/criar';
 import { conferirReconstrucao } from '../../src/main/db/reconstruir';
-import { lerRespostas, responderGrupo, resumoGrupos } from '../../src/main/db/verificar';
+import { lerRespostas, responderGrupo as responderOuPedir, resumoGrupos } from '../../src/main/db/verificar';
 import { cadeiaQuebrada, contexto } from '../unit/main/projeto-teste';
+
+/** Responde e exige que o lote tenha sido gravado (sem pedido de confirmação, contrato 3.2, v1.9). */
+function responderGrupo(...a: Parameters<typeof responderOuPedir>): { lote: number; avisos: string[]; alvos: { video: string; id: string }[]; mudou: string[] } {
+  const r = responderOuPedir(...a);
+  if ('confirmar' in r) throw new Error(`pedido de confirmação inesperado: ${r.total} comentários`);
+  return r;
+}
 
 const R = process.env.SISTEMICA_DADOS_REAIS;
 const PROJETO = R ? join(R, 'app', 'projeto-teste') : '';

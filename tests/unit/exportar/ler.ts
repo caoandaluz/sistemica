@@ -16,8 +16,9 @@ export type PlanilhaLida = {
   filtro(aba: string): string | undefined;
 };
 
-export function lerPlanilha(caminho: string): PlanilhaLida {
-  const wb = XLSX.read(readFileSync(caminho), { type: 'buffer', cellFormula: true, cellStyles: true, cellNF: true });
+/** Lê o arquivo (caminho) ou os bytes gravados (xlsx ou ods). */
+export function lerPlanilha(caminho: string | Uint8Array): PlanilhaLida {
+  const wb = XLSX.read(typeof caminho === 'string' ? readFileSync(caminho) : caminho, { type: 'buffer', cellFormula: true, cellStyles: true, cellNF: true });
   const folha = (aba: string) => {
     const f = wb.Sheets[aba];
     if (!f) throw new Error(`aba inexistente: ${aba}`);

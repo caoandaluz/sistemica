@@ -1,7 +1,4 @@
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
-import type { Banco } from '../main/db/abrir';
-import { comCopia, lerMarca, lerModelo, type Celula } from './modelo';
+import { formaNaPlanilha, type Aba, type Celula } from './modelo';
 
 export type OpcoesCsv = {
   separador: ';' | ',';
@@ -34,20 +31,14 @@ export function campo(v: Celula, sep: string, proteger: boolean): string {
   return s.includes(sep) || /["\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
 }
 
-/** Exporta a tabela mestre (aba Comentários) em UTF-8 com BOM, linhas terminadas em CRLF. */
-export async function exportarCsv(banco: Banco, destino: string, opcoes: OpcoesCsv): Promise<void> {
+/**
+ * O csv da tabela mestre (contrato 2.8): só a aba Comentários, com as mesmas colunas, em UTF-8 com BOM, linhas em CRLF,
+ * separador `;` (com a vírgula decimal) ou `,`, e o apóstrofo de `PERIGOSO`. Devolve os bytes; quem grava é o principal.
+ */
+export function gerarCsv(abas: Aba[], opcoes: OpcoesCsv): Uint8Array {
   const { separador, protegerFormulas = true } = opcoes;
-  const abas = comCopia(banco, (copia) => lerModelo(copia, lerMarca(copia)));
   const comentarios = abas.find((a) => a.nome === 'Comentários');
   if (!comentarios) throw new Error('aba Comentários ausente');
-  const texto = comentarios.linhas.map((l) => l.map((v) => campo(v, separador, protegerFormulas)).join(separador)).join('\r\n') + '\r\n';
-  mkdirSync(dirname(destino), { recursive: true });
-  const parcial = `${destino}.parcial`;
-  try {
-    writeFileSync(parcial, '﻿' + texto, 'utf8');
-    renameSync(parcial, destino);
-  } catch (e) {
-    rmSync(parcial, { force: true });
-    throw e;
-  }
+  const texto = comentarios.linhas.map((l) => l.map((v) => campo(typeof v === 'string' ? formaNaPlanilha(v, 'csv') : v, separador, protegerFormulas)).join(separador)).join('\r\n') + '\r\n';
+  return Buffer.from('﻿' + texto, 'utf8');
 }

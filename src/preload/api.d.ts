@@ -3,10 +3,12 @@
 // do canal. Canal de dados sem projeto aberto devolve `{ erro: 'sem-projeto' }`.
 import type { EntradaLote } from '../compartilhado/operacoes';
 import type {
-  Alvo, AtorInfo, BackupInfo, CodigoInfo, EntradaExportarGrafico, EntradaExportarTabela, Esquema, EsquemaSalvo, EstadoEmbutido, EventoResumo, Ficha,
-  GrupoResumo, LinhaTabela, PilhaEstado, PontoInfo, Preferencias, Recusa, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoExportar, ResultadoLote,
-  Segmento, SemProjeto, TipoAtor, VideoId,
+  Alvo, AnaliseImportacao, AtorInfo, BackupInfo, CodigoInfo, EntradaExportarGrafico, EntradaExportarPlanilha, EntradaExportarTabela, Esquema, EsquemaSalvo, EstadoEmbutido, EventoDaFicha, EventoResumo, Ficha,
+  GrupoResumo, LinhaTabela, PilhaEstado, PontoInfo, Preferencias, Progresso, Recusa, RecusaReaberta, RespostaAbrirProjeto, ResultadoDesfazer, ResultadoExportar,
+  ResultadoLote, Segmento, SemProjeto, TipoAtor, VideoId,
 } from '../compartilhado/tipos';
+import type { ExemploCodigo, FiltroHistorico, LoteResumo, RegraLivro } from '../compartilhado/tipos';
+import type { PedidoConfirmacao } from '../compartilhado/tipos';
 
 export type { RespostaAbrirProjeto } from '../compartilhado/tipos';
 
@@ -21,7 +23,12 @@ export type RespostaAbrirPacote =
   | { idProjeto: string }
   | { erro: 'ja-instalado'; detalhe: string; idProjeto: string }
   | { erro: 'cancelado' | 'invalido' | 'falha'; detalhe?: string };
-export type RespostaReconstruir = { igual: boolean; diferencas: string[] };
+/**
+ * Conferência com a origem (contrato 4, v1.9): no máximo 50 diferenças; `idConferencia` só quando houve diferença e o
+ * banco reconstruído pode substituir o atual (todos os eventos aplicados, registro e integridade conferidos); `truncado`
+ * (seção 4.3) só quando havia mais de 50 diferenças e a lista parou nas 50 primeiras.
+ */
+export type RespostaReconstruir = { igual: boolean; diferencas: string[]; idConferencia?: string; truncado?: true };
 
 export interface ApiSistemica {
   versao(): Promise<string>;
@@ -49,6 +56,14 @@ export interface ApiSistemica {
      */
     restaurarGuiado(p: { idProjeto: string; idBackup: string }): Promise<RespostaAbrirProjeto | { erro: 'recusado'; detalhe: string }>;
     mostrarPasta(): Promise<void | SemProjeto>;
+    /**
+     * Pacote do projeto com o trabalho (contrato 1.5, v1.9): o diálogo de salvar, o zip montado fora da janela (com
+     * `tarefa.progresso` e `tarefa.cancelar`), gravado pelo `.parcial`; funciona em só leitura. Com `comVideos`, os dois
+     * vídeos têm de estar disponíveis. Recusas e falhas voltam em `erro`, em português.
+     */
+    exportarPacote(p: { comVideos: boolean }): Promise<ResultadoExportar | { erro: 'cancelado' } | SemProjeto>;
+    /** Tamanho estimado do pacote, em bytes, sem e com os vídeos disponíveis (só `stat`, sem compressão). */
+    tamanhoPacote(): Promise<{ semVideos: number; comVideos: number } | SemProjeto>;
   };
   tabela: {
     obter(): Promise<LinhaTabela[] | SemProjeto>;
@@ -56,15 +71,54 @@ export interface ApiSistemica {
   };
   comentario: { obter(alvo: Alvo): Promise<Ficha | SemProjeto> };
   transcricao: { obter(p: { video: VideoId }): Promise<Segmento[] | SemProjeto> };
-  livro: { obter(): Promise<CodigoInfo[] | SemProjeto> };
+  livro: {
+    obter(): Promise<CodigoInfo[] | SemProjeto>;
+    /**
+     * (v1.9) As regras de aplicação do livro do projeto (as linhas `| Rn | … |` da tabela "Regras de aplicação"; vazia
+     * sem a tabela), as decisões de harmonização H1 a H9 embutidas (reescritas, sem trechos de comentário) e o critério.
+     */
+    regras(): Promise<{ regras: RegraLivro[]; harmonizacao: RegraLivro[]; criterioHarmonizacao: string } | SemProjeto>;
+    /** (v1.9) Até 3 citações de aplicações ativas do código, as literais antes, pela ordem do id (não escolhidas pelo livro). */
+    exemplos(p: { codigo: string }): Promise<ExemploCodigo[] | SemProjeto>;
+  };
   /** Toda recusa (permissão, formato, só leitura, sem nome, conflito) volta como `Recusa`, com a pilha. */
   lote: { aplicar(entrada: EntradaLote): Promise<ResultadoLote | Recusa | SemProjeto> };
   desfazer(): Promise<ResultadoDesfazer | Recusa | SemProjeto>;
   refazer(): Promise<ResultadoDesfazer | Recusa | SemProjeto>;
   pilha: { obter(): Promise<PilhaEstado | SemProjeto> };
-  /** 50 eventos por página, mais recentes primeiro; `pagina` começa em 0. */
-  historico: { consultar(p: { alvo?: Alvo; pagina: number }): Promise<EventoResumo[] | SemProjeto> };
-  reconstruir: { conferir(): Promise<RespostaReconstruir | SemProjeto> };
+  historico: {
+    /** O histórico de um comentário (a Ficha): 50 eventos por página, mais recentes primeiro; `pagina` começa em 0. */
+    consultar(p: { alvo?: Alvo; pagina: number }): Promise<EventoDaFicha[] | SemProjeto>;
+    /**
+     * (v1.9) Os lotes em que algum evento passa no filtro (autor e datas do lote; tipos e alvo de um mesmo evento), 50 por
+     * página, mais recentes primeiro. `cursor`: `null` na primeira página, depois o `proximo` da anterior (`null` na
+     * última). Cada lote traz os 200 primeiros eventos e `totalEventos`. Filtro fora dos limites rejeita a promessa.
+     */
+    buscar(p: { filtro: FiltroHistorico; cursor: number | null }): Promise<{ lotes: LoteResumo[]; proximo: number | null } | SemProjeto>;
+    /** (v1.9) "Ver mais": os próximos 200 eventos do lote depois do evento `depois`; `proximo` nulo no fim. */
+    eventos(p: { lote: number; depois: number }): Promise<{ eventos: EventoResumo[]; proximo: number | null } | SemProjeto>;
+    /** (v1.9) Os autores distintos dos lotes, em ordem alfabética. */
+    autores(): Promise<string[] | SemProjeto>;
+    /**
+     * (v1.9) O registro (os eventos que passam no filtro) em xlsx ou csv: diálogo de salvar, trabalho fora da janela (com
+     * `tarefa.progresso` e `tarefa.cancelar`), gravado pelo `.parcial`; funciona em só leitura. Fechado sem escolher:
+     * `{ erro: 'cancelado' }`.
+     */
+    exportar(p: { filtro: FiltroHistorico; formato: 'xlsx' | 'csv' }): Promise<ResultadoExportar | SemProjeto>;
+  };
+  reconstruir: {
+    /**
+     * Monta o banco pela origem e pelos eventos fora da janela (com `tarefa.progresso` e `tarefa.cancelar`) e compara com o
+     * atual; funciona em só leitura. Cancelado, `{ erro: 'cancelado' }`; falha, `{ erro }` em português.
+     */
+    conferir(): Promise<RespostaReconstruir | { erro: string } | SemProjeto>;
+    /**
+     * Modo administrador: guarda o banco reconstruído como backup `reconstrucao`, restaura-o (com o `antes-restauracao`) e
+     * reabre o projeto (a interface recarrega tudo). Conferência vencida ou de outra, projeto mudado depois dela, só
+     * leitura ou sem o modo: `Recusa`, sem mexer em nada.
+     */
+    substituir(p: { idConferencia: string }): Promise<RespostaAbrirProjeto | Recusa | RecusaReaberta | SemProjeto>;
+  };
   /** Grupos de Verificar (contrato 1.3 e 3.2, v1.6). */
   verificar: {
     /** Na ordem da origem; `conferido` diz se as respostas em bloco estão ligadas para o grupo. */
@@ -72,11 +126,14 @@ export interface ApiSistemica {
     /** Membros do grupo, Laje antes de Eduardo, por id. Grupo inexistente rejeita a promessa. */
     membros(p: { grupo: string }): Promise<Alvo[] | SemProjeto>;
     /**
-     * Responde (`null` limpa) num lote só, um passo de desfazer, no modo comum. Grupo não conferido, sem respostas,
-     * conflito com uma mudança feita depois da resposta atual, só leitura ou sem nome voltam como `Recusa`; a mesma
-     * resposta volta com `lote: 0` e um aviso. Operações puladas (comentário mexido à mão) vêm em `avisos`.
+     * Responde (`null` limpa) num lote só, um passo de desfazer, no modo comum, sempre para o grupo inteiro. Grupo não
+     * conferido, sem respostas, só leitura ou sem nome voltam como `Recusa`; a mesma resposta volta com `lote: 0` e um
+     * aviso. (v1.9, D1 e D6) Comentário do grupo mexido à mão (ou por outra resposta ou importação) e `confirmar`
+     * ausente ou diferente do último evento: nada é gravado e volta `PedidoConfirmacao`; reenvie com `confirmar` igual ao
+     * `evento` do pedido. Sem conflito, grava sempre. Os `avisos` dizem quantas mudanças já estavam como a resposta pede
+     * e em quais comentários as mudanças foram substituídas.
      */
-    responder(p: { grupo: string; resposta: 'sim' | 'nao' | null }): Promise<ResultadoLote | Recusa | SemProjeto>;
+    responder(p: { grupo: string; resposta: 'sim' | 'nao' | null; confirmar?: number }): Promise<ResultadoLote | Recusa | SemProjeto | PedidoConfirmacao>;
   };
   revisao: {
     /** Comentários distintos cujo último `estado.mudar` de hoje (fuso local) levou a um estado revisado. */
@@ -139,15 +196,54 @@ export interface ApiSistemica {
     tabela(p: EntradaExportarTabela): Promise<ResultadoExportar>;
     /** PNG em base64 cru (sem `data:`), até 8.000.000 caracteres e 8.000 px por lado; regravado pelo principal. */
     grafico(p: EntradaExportarGrafico): Promise<ResultadoExportar>;
+    /**
+     * A tabela mestre (contrato 2.8, v1.9) em xlsx, csv (`separador` só nele, padrão `;`) ou ods, inteira ou só a vista
+     * filtrada (alvos na ordem da vista, de 1 a 5.000, e a descrição do filtro). Projeto aberto (também em só leitura);
+     * trabalho fora da janela, com `tarefa.progresso` e `tarefa.cancelar`. Alvo da vista que não existe: `{ erro }`, sem
+     * arquivo. Sem projeto: `{ erro: 'sem-projeto' }`.
+     */
+    planilha(p: EntradaExportarPlanilha): Promise<ResultadoExportar>;
+    /**
+     * O QDPX para o ATLAS.ti (contrato 2.10, v1.9): um documento por comentário elegível, os códigos, as codificações e a
+     * marca. Projeto aberto (também em só leitura); trabalho fora da janela, com `tarefa.progresso` e `tarefa.cancelar`.
+     * Sem projeto: `{ erro: 'sem-projeto' }`.
+     */
+    qdpx(): Promise<ResultadoExportar>;
+    /**
+     * A pasta inicial dos diálogos das exportações (preferência `pastaExportacao`, contrato 2.4): o diálogo de pasta do
+     * principal, ou `{ padrao: true }` para voltar a Documentos/Sistemica, sem diálogo.
+     */
+    escolherPasta(p?: { padrao: true }): Promise<{ pasta: string | null } | { erro: 'cancelado' }>;
+  };
+  /**
+   * Importar (contrato 2.9 e 4, v1.9). Modo administrador em `analisar` e `aplicar` (desligado: `Recusa`, sem diálogo);
+   * em só leitura, `Recusa`. Nenhum caminho passa por aqui: o diálogo de abrir é do principal.
+   */
+  importar: {
+    /**
+     * Abre o diálogo (a planilha exportada pelo Sistemica, .xlsx, ou, Tarefa 9, o QDPX devolvido pelo ATLAS.ti, .qdpx) e
+     * analisa o arquivo fora da janela (com `tarefa.progresso` e `tarefa.cancelar`), em três vias. A análise fica guardada
+     * no principal (uma por projeto; a nova substitui a anterior). Recusas (marca, tetos, arquivo hostil ou ilegível,
+     * thread sem memória): `Recusa`, sem texto de comentário.
+     */
+    analisar(p: { formato: 'xlsx' | 'qdpx' }): Promise<AnaliseImportacao | Recusa | { erro: 'cancelado' } | SemProjeto>;
+    /**
+     * Aplica os itens escolhidos da análise num lote só, um passo de desfazer, com o backup `antes-importacao` antes.
+     * Análise desconhecida, dependência não escolhida, mais de 5.000 mudanças, projeto mudado depois da análise: `Recusa`.
+     * Depois de gravar (também com `lote: 0`), a análise é apagada.
+     */
+    aplicar(p: { idAnalise: string; escolhidos: string[] }): Promise<ResultadoLote | Recusa | SemProjeto>;
+    /** Apaga a análise guardada (id desconhecido também dá `ok`). */
+    descartar(p: { idAnalise: string }): Promise<{ ok: true }>;
   };
   /** Backups do projeto aberto (contrato 3.5). Nenhum caminho passa por aqui: os diálogos são do principal. */
   backup: {
-    /** Backup `manual` agora. */
-    criar(): Promise<{ ok: true; id: string } | { erro: string }>;
+    /** Backup `manual` agora. Em só leitura, `Recusa` (contrato 4.2, v1.9); sem projeto, `{ erro: 'sem-projeto' }`. */
+    criar(): Promise<{ ok: true; id: string } | { erro: string } | Recusa>;
     /** Mais recentes primeiro. */
     listar(): Promise<BackupInfo[] | SemProjeto>;
     /** Modo administrador. Fecha o projeto, restaura e reabre (a pilha zera): a interface recarrega tudo. */
-    restaurar(p: { id: string }): Promise<RespostaAbrirProjeto | Recusa | SemProjeto>;
+    restaurar(p: { id: string }): Promise<RespostaAbrirProjeto | Recusa | RecusaReaberta | SemProjeto>;
     /** Diálogo de salvar; `{ erro: 'cancelado' }` se fechado sem escolher. */
     exportar(p: { id: string }): Promise<{ ok: true } | { erro: string }>;
     /** Diálogo de pasta; grava a preferência `pastaCopias`. */
@@ -155,6 +251,21 @@ export interface ApiSistemica {
     /** Evento `backup.aviso` (uma vez por motivo e sessão); avisos de antes da inscrição chegam na hora. Devolve a função que desfaz a inscrição. */
     aoAvisar(fn: (msg: string) => void): () => void;
   };
+  /** Trabalhos fora da janela (contrato 4, v1.9): exportar, analisar uma importação, conferir a reconstrução… */
+  tarefa: {
+    /** Pede o fim do trabalho `id` (o do progresso); `ok: false` se não há trabalho com esse id em andamento. */
+    cancelar(p: { id: string }): Promise<{ ok: boolean }>;
+    /**
+     * Evento `tarefa.progresso`: o primeiro de cada trabalho chega com `feito: 0` assim que ele começa. Devolve a
+     * função que desfaz a inscrição.
+     */
+    aoProgresso(fn: (p: Progresso) => void): () => void;
+  };
+  /**
+   * Canal de teste (contrato 4.1, v1.9): só existe com `SISTEMICA_TESTE=1`, fora do instalador; sem ele, a promessa
+   * rejeita. Um trabalho fora da janela que só espera `ms` (até 600.000), com progresso e cancelamento.
+   */
+  teste: { trabalhoLento(p: { ms: number }): Promise<{ ok: true } | { erro: string }> };
   /**
    * Descarga ao fechar: `fn` roda quando o principal avisa que a janela vai fechar (ele espera até 3 s por todas).
    * Devolve a função que desfaz o registro.

@@ -5,6 +5,7 @@ import { definirApi } from '../../../src/renderer/api';
 import { criarApiSimulada } from '../../../src/renderer/api-simulada';
 import {
   abrirProjetoDetalhado,
+  atualizar,
   acompanhar,
   lojaApp,
   lojaAtualizacao,
@@ -12,9 +13,11 @@ import {
   restaurarGuiado,
 } from '../../../src/renderer/estado/app';
 import {
+  carregarSalvamentos,
   criarPonto,
   exportarBackup,
   fazerBackupAgora,
+  garantirSalvamentos,
   inscreverAvisosDeBackup,
   lojaSalvamentos,
   restaurarBackup,
@@ -137,6 +140,19 @@ describe('restaurar backup', () => {
     expect(lojaApp.obter().mensagemInicio).toContain('danificado');
   });
 
+  it('recusa depois de fechar: a casca segue o que a reabertura disse (só leitura) e mostra o motivo', async () => {
+    const a = preparar();
+    a.backup!.restaurar = async () => ({
+      recusado: true, motivo: 'O projeto está aberto em outro computador.', pilha: { desfazer: null, refazer: null, ultimoLoteEm: null },
+      reaberto: { somenteLeitura: true, motivo: 'Aberto só para leitura: outro computador está com ele.', videoDisponivel: { L: true, E: true } },
+    });
+    expect(await restaurarBackup(BACKUP)).toBe(false);
+    expect(lojaApp.obter().projeto).toMatchObject({
+      idProjeto: 'teste', somenteLeitura: true, motivo: 'Aberto só para leitura: outro computador está com ele.', videoDisponivel: { L: true, E: true },
+    });
+    expect(lojaApp.obter().aviso?.texto).toBe('O projeto está aberto em outro computador.');
+  });
+
   it('recusa (modo administrador desligado): fica no projeto, mostra o motivo e relê tudo', async () => {
     const a = preparar();
     expect(await restaurarBackup(BACKUP)).toBe(false); // a simulação recusa sem o modo administrador
@@ -252,6 +268,10 @@ describe('criar ponto, backup agora e exportar', () => {
     a.backup!.criar = async () => ({ erro: 'Não há espaço livre suficiente.' });
     expect(await fazerBackupAgora()).toBe(false);
     expect(lojaApp.obter().aviso?.texto).toBe('Não há espaço livre suficiente.');
+    // só leitura (contrato 4.2, v1.9): Recusa, nunca "Backup criado."
+    a.backup!.criar = async () => ({ recusado: true, motivo: 'Este projeto está aberto só para leitura.', pilha: { desfazer: null, refazer: null, ultimoLoteEm: null } });
+    expect(await fazerBackupAgora()).toBe(false);
+    expect(lojaApp.obter().aviso?.texto).toBe('Este projeto está aberto só para leitura.');
     mostrarAviso(null);
     a.backup!.exportar = async () => ({ erro: 'cancelado' });
     expect(await exportarBackup(BACKUP)).toBe(false);
@@ -280,8 +300,9 @@ describe('avisos do principal', () => {
 describe('rótulos e formatos', () => {
   it('todo motivo de backup tem rótulo em português', () => {
     expect(Object.keys(ROTULO_MOTIVO_BACKUP).sort()).toEqual([
-      'abertura', 'antes-esquema', 'antes-importacao', 'antes-migracao', 'antes-restauracao', 'danificado', 'manual', 'periodico',
+      'abertura', 'antes-esquema', 'antes-importacao', 'antes-migracao', 'antes-restauracao', 'danificado', 'manual', 'periodico', 'reconstrucao',
     ]);
+    expect(ROTULO_MOTIVO_BACKUP.reconstrucao).toBe('Reconstrução');
     expect(ROTULO_MOTIVO_BACKUP['antes-importacao']).toBe('Antes de importar');
     expect(ROTULO_MOTIVO_BACKUP['antes-migracao']).toBe('Antes de atualizar o banco');
     expect(ROTULO_MOTIVO_BACKUP['antes-esquema']).toBe('Antes de aplicar esquema');
@@ -295,5 +316,62 @@ describe('rótulos e formatos', () => {
     expect(tamanho(250 * 1024 * 1024)).toBe('250 MB');
     expect(dataHora('não é data')).toBe('não é data');
     expect(dataHora('2026-11-28T15:30:00')).toMatch(/28\/11\/2026/);
+  });
+});
+
+// Etapa 4, Tarefa 12: depois de restaurar, a lista de Salvamentos se relê uma vez só (antes: a recarga geral subia a
+// versão e a tela relia, e a própria restauração relia de novo). A tela relê a cada "Atualizar" pela mesma função.
+describe('Salvamentos relê uma vez só', () => {
+  it('restaurar ponto: a versão sobe, a tela pede a releitura e a restauração pede de novo; a leitura é uma', async () => {
+    const a = preparar();
+    let leituras = 0;
+    const listar = a.backup!.listar;
+    a.backup!.listar = async () => {
+      leituras++;
+      return listar();
+    };
+    await a.ponto!.criar({ nome: 'P' });
+    const criado = ((await a.ponto!.listar()) as PontoInfo[])[0]!;
+    await a.preferencias.mudar({ chave: 'modoAdministrador', valor: true });
+    // a tela: ao subir a versão, pede a releitura (como o efeito do componente)
+    const parar = lojaAtualizacao.assinar(() => void garantirSalvamentos());
+    leituras = 0;
+    expect(await restaurarPonto({ ...PONTO, id: criado.id })).toBe(true);
+    await garantirSalvamentos(); // um efeito que roda depois também não relê
+    parar();
+    expect(leituras).toBe(1);
+  });
+
+  it('restaurar backup: o mesmo, com a reabertura do projeto no meio', async () => {
+    const a = preparar();
+    let leituras = 0;
+    const listar = a.backup!.listar;
+    a.backup!.listar = async () => {
+      leituras++;
+      return listar();
+    };
+    await a.preferencias.mudar({ chave: 'modoAdministrador', valor: true });
+    const parar = lojaAtualizacao.assinar(() => void garantirSalvamentos());
+    leituras = 0;
+    expect(await restaurarBackup(BACKUP)).toBe(true);
+    parar();
+    expect(leituras).toBe(1);
+  });
+
+  it('"Atualizar" sem restaurar nada relê uma vez; abrir a aba sempre relê', async () => {
+    const a = preparar();
+    let leituras = 0;
+    const listar = a.backup!.listar;
+    a.backup!.listar = async () => {
+      leituras++;
+      return listar();
+    };
+    await carregarSalvamentos(); // abrir a aba
+    await carregarSalvamentos(); // fechar e abrir de novo
+    expect(leituras).toBe(2);
+    atualizar();
+    await garantirSalvamentos();
+    await garantirSalvamentos();
+    expect(leituras).toBe(3);
   });
 });

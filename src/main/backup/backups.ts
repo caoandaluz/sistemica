@@ -3,22 +3,27 @@
 // sai da conexão de escrita (`VACUUM INTO`) para `<id>.sqlite.parcial`; `integrity_check` e SHA-256 rodam numa thread à
 // parte (`trabalhador-backup.ts`) e só então o arquivo ganha o nome final. Depois vêm o `.json`, a rotação e o espelho
 // na pasta de cópias. Nada é apagado antes de o novo passar na conferência; `antes-restauracao`, `danificado`, `manual`
-// e (v1.8) `antes-migracao` nunca são apagados. A restauração roda com o projeto fechado. Nenhuma mensagem leva texto
-// de comentário.
-import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeSync } from 'node:fs';
+// e (v1.8) `antes-migracao` e (v1.9) `reconstrucao` nunca são apagados. O `reconstrucao` é o banco montado pela
+// reconstrução, guardado por `guardarComoBackup` (cópia de um arquivo de fora, conferida da mesma forma). A restauração
+// roda com o projeto fechado. Nenhuma mensagem leva texto de comentário.
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, statfsSync, statSync, writeSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { z } from 'zod';
 import type { BackupInfo, MotivoBackup } from '../../compartilhado/tipos';
 import { abrirBanco, backupPara, sincronizarArquivo, sincronizarPasta, type Banco } from '../db/abrir';
 import { conferirArquivo, erroDoSqlite, sha256DoArquivoSync, type Conferencia } from './conferir';
+import { copiarAssinc, removerComTentativas, renomearComTentativas } from '../tentativas';
+
+export { comTentativas, removerComTentativas, renomearComTentativas } from '../tentativas';
 
 /** Id de backup (contrato 3.5). Só nomes que casam com ela são lidos, rotacionados ou restaurados. */
 export const ID_BACKUP = /^\d{8}-\d{6}-e\d+-[a-z-]+(-\d+)?$/;
 const PARTES_ID = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})-e(\d+)-([a-z-]+?)(?:-(\d+))?$/;
 
 export const MOTIVOS_BACKUP = [
-  'abertura', 'periodico', 'antes-importacao', 'antes-esquema', 'antes-restauracao', 'manual', 'danificado', 'antes-migracao',
+  'abertura', 'periodico', 'antes-importacao', 'antes-esquema', 'antes-restauracao', 'manual', 'danificado', 'antes-migracao', 'reconstrucao',
 ] as const satisfies readonly MotivoBackup[];
 // todos os motivos do tipo estão na lista (o `satisfies` acima confere o outro lado)
 const _todosOsMotivos: [Exclude<MotivoBackup, (typeof MOTIVOS_BACKUP)[number]>] extends [never] ? true : never = true;
@@ -26,17 +31,16 @@ void _todosOsMotivos;
 
 /**
  * Protegidos pelo nome, não só pelo `.json`: nunca saem na rotação. O `manual` foi pedido pelo usuário (contrato 3.5,
- * v1.7); o `antes-migracao` (v1.8) é o banco v1 de antes da migração, o único caminho de volta se ela der errado.
+ * v1.7); o `antes-migracao` (v1.8) é o banco v1 de antes da migração, o único caminho de volta se ela der errado; o
+ * `reconstrucao` (v1.9) é o banco montado que entrou no lugar do atual por `reconstruir.substituir`.
  */
-const PROTEGIDOS_PELO_NOME: ReadonlySet<MotivoBackup> = new Set<MotivoBackup>(['antes-restauracao', 'danificado', 'manual', 'antes-migracao']);
+const PROTEGIDOS_PELO_NOME: ReadonlySet<MotivoBackup> = new Set<MotivoBackup>(['antes-restauracao', 'danificado', 'manual', 'antes-migracao', 'reconstrucao']);
 
 const PASTA_BACKUPS = 'backups';
 const ARQUIVO_BANCO = 'projeto.sqlite';
 const MANTER_RECENTES = 20;
 const DIAS_UM_POR_DIA = 30;
 const DIA_MS = 24 * 60 * 60 * 1000;
-const TENTATIVAS = 5;
-const ESPERA_MS = 200;
 
 /** Mensagens em português, sem caminho nem texto de comentário (vão para `backup.aviso` e para a interface). */
 export const MENSAGENS_BACKUP = {
@@ -51,6 +55,7 @@ export const MENSAGENS_BACKUP = {
   danificado: 'A cópia de um banco danificado não pode ser restaurada.',
   shaDiferente: 'O backup escolhido não confere (SHA-256 diferente do registrado) e não foi restaurado. Nada foi mudado.',
   antesRestauracao: 'Não foi possível gravar a cópia de segurança antes de restaurar. Confira o espaço livre no disco.',
+  gravarCopia: 'Não foi possível gravar a cópia de segurança. Confira o espaço livre no disco.',
 } as const;
 
 export type CodigoErroBackup = 'espaco' | 'conferencia' | 'disco' | 'invalido' | 'sem-acesso';
@@ -97,37 +102,6 @@ function tentar(onde: string, fn: () => void): void {
   } catch (e) {
     registrarErro(onde, e);
   }
-}
-
-/** Espera curta sem devolver o controle (renames e remoções são síncronos). */
-function pausa(ms: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-/**
- * Roda `fn` com novas tentativas em `EPERM`/`EBUSY` (antivírus ou indexador segurando o arquivo no Windows): até
- * `tentativas` vezes, com `esperaMs` entre elas. Outros erros sobem na hora.
- */
-export function comTentativas<T>(fn: () => T, tentativas = TENTATIVAS, esperaMs = ESPERA_MS): T {
-  for (let i = 1; ; i++) {
-    try {
-      return fn();
-    } catch (e) {
-      const code = (e as NodeJS.ErrnoException | null)?.code;
-      if (i >= tentativas || (code !== 'EPERM' && code !== 'EBUSY')) throw e;
-      pausa(esperaMs);
-    }
-  }
-}
-
-/** Rename com novas tentativas (5 vezes, 200 ms) em `EPERM`/`EBUSY`. */
-export function renomearComTentativas(de: string, para: string): void {
-  comTentativas(() => renameSync(de, para));
-}
-
-/** Remoção de arquivo com novas tentativas (5 vezes, 200 ms) em `EPERM`/`EBUSY`; arquivo ausente não é erro. */
-export function removerComTentativas(caminho: string): void {
-  comTentativas(() => rmSync(caminho, { force: true }));
 }
 
 const dois = (n: number) => String(n).padStart(2, '0');
@@ -482,6 +456,28 @@ function espelhar(pastaBackups: string, r: Registro, pastaCopias: string, destin
 
 // --- criar ----------------------------------------------------------------------------------------------------------
 
+/**
+ * Nome de um backup tirado da própria cópia: o `.parcial` tem um nome provisório (`<data>-<motivo>-<sorteio>`, que a
+ * limpeza de `*.parcial` alcança), e o id `<data>-e<n>-<motivo>` só se decide na conferência, com o último evento que
+ * está na cópia (revisão da Tarefa 2, I1).
+ */
+function nomePelaCopia(pastasId: (string | null)[], pastaBackups: string, agora: Date, motivo: MotivoBackup) {
+  let escolhido: { id: string; evento: number } | null = null;
+  return {
+    provisorio: join(pastaBackups, `${carimbo(agora)}-${motivo}-${randomUUID().slice(0, 8)}.sqlite`),
+    final(c: { evento?: number | null }): string {
+      if (typeof c.evento !== 'number') throw new ErroBackup('conferencia', MENSAGENS_BACKUP.conferencia);
+      const id = idLivre(pastasId, `${carimbo(agora)}-e${c.evento}-${motivo}`);
+      escolhido = { id, evento: c.evento };
+      return join(pastaBackups, `${id}.sqlite`);
+    },
+    escolhido(): { id: string; evento: number } {
+      if (!escolhido) throw new ErroBackup('conferencia', MENSAGENS_BACKUP.conferencia);
+      return escolhido;
+    },
+  };
+}
+
 export type OpcoesBackup = {
   /** Pasta visível de cópias (preferência `pastaCopias`); o espelho vai para `<pastaCopias>/<idProjeto>/`. */
   pastaCopias?: string | null;
@@ -510,12 +506,13 @@ export async function criarBackup(
   try {
     mkdirSync(pastaBackups, { recursive: true });
     conferirEspaco(pastaBackups, tamanhoDoBanco(banco), opcoes.espacoLivre);
-    const evento = ultimoEvento(banco);
-    const id = idLivre([pastaBackups, pastaEspelho], `${carimbo(agora)}-e${evento}-${motivo}`);
-    const arquivo = join(pastaBackups, `${id}.sqlite`);
-    const r = await backupPara(banco, arquivo, { conferir: conferirCopia, renomear: renomearComTentativas });
+    // o evento do nome e do .json sai da própria cópia (revisão da Tarefa 2, I1): o nome nunca fala de um evento que ela
+    // não tem, mesmo que um lote entre durante a conferência
+    const nome = nomePelaCopia([pastaBackups, pastaEspelho], pastaBackups, agora, motivo);
+    const r = await backupPara(banco, nome.provisorio, { conferir: conferirCopia, renomear: renomearComTentativas, nomeFinal: nome.final });
     if (!r.integro) throw new ErroBackup('conferencia', MENSAGENS_BACKUP.conferencia);
-    registro = { formato: 1, id, criadoEm: agora.toISOString(), evento, motivo, bytes: statSync(arquivo).size, sha256: r.sha256, protegido: PROTEGIDOS_PELO_NOME.has(motivo) };
+    const { id, evento } = nome.escolhido();
+    registro = { formato: 1, id, criadoEm: agora.toISOString(), evento, motivo, bytes: statSync(r.destino).size, sha256: r.sha256, protegido: PROTEGIDOS_PELO_NOME.has(motivo) };
     // queda entre o rename e o .json deixa um .sqlite órfão: limparSobras recria o .json na próxima abertura
     gravarRegistro(pastaBackups, registro);
   } catch (e) {
@@ -627,10 +624,9 @@ async function copiaPorConexao(arquivoBanco: string, pastaBackups: string, agora
     return null;
   }
   try {
-    let evento: number;
     let tamanho: number;
     try {
-      evento = ultimoEvento(banco);
+      ultimoEvento(banco); // o banco se lê (senão, a cópia crua); o evento do nome sai da própria cópia
       tamanho = tamanhoDoBanco(banco);
     } catch (e) {
       const recusa = recusaDoBanco(e);
@@ -638,11 +634,10 @@ async function copiaPorConexao(arquivoBanco: string, pastaBackups: string, agora
       return null;
     }
     conferirEspaco(pastaBackups, tamanho, espacoLivre);
-    const id = idLivre([pastaBackups], `${carimbo(agora)}-e${evento}-${motivo}`);
-    const arquivo = join(pastaBackups, `${id}.sqlite`);
-    let r: { integro: boolean; sha256: string };
+    const nome = nomePelaCopia([pastaBackups], pastaBackups, agora, motivo);
+    let r: { integro: boolean; sha256: string; destino: string };
     try {
-      r = await backupPara(banco, arquivo, { conferir: conferirCopia, renomear: renomearComTentativas });
+      r = await backupPara(banco, nome.provisorio, { conferir: conferirCopia, renomear: renomearComTentativas, nomeFinal: nome.final });
     } catch (e) {
       // a conexão já leu o banco: o que falha aqui é gravar a cópia (o `.parcial`), não acessar o banco. Só banco em uso
       // continua `em-uso`, e banco danificado no meio da cópia continua levando à cópia crua; disco cheio é `espaco`
@@ -655,7 +650,8 @@ async function copiaPorConexao(arquivoBanco: string, pastaBackups: string, agora
       throw new ErroBackup('disco', MENSAGENS_BACKUP.antesRestauracao);
     }
     if (!r.integro) return null;
-    const registro: Registro = { formato: 1, id, criadoEm: agora.toISOString(), evento, motivo, bytes: statSync(arquivo).size, sha256: r.sha256, protegido: true };
+    const { id, evento } = nome.escolhido();
+    const registro: Registro = { formato: 1, id, criadoEm: agora.toISOString(), evento, motivo, bytes: statSync(r.destino).size, sha256: r.sha256, protegido: true };
     gravarRegistro(pastaBackups, registro);
     return registro;
   } finally {
@@ -692,8 +688,63 @@ export async function copiarBancoFechado(pastaProjeto: string, motivo: 'antes-re
     if (existsSync(diario)) copiarConferindo(diario, join(pastaBackups, `${registro.id}.sqlite-journal`), null);
     return paraInfo(registro);
   } catch (e) {
+    const comum = comoErroBackup(e);
+    registrarErro(`cópia ${motivo}`, e === comum ? comum : e);
+    // o projeto está fechado para restaurar: "o trabalho continua" seria falso. Falha ao gravar a cópia (o `.parcial`
+    // da cópia crua ou do diário) diz isso, com o espaço livre como o motivo mais provável
+    if (comum.message === MENSAGENS_BACKUP.disco) throw new ErroBackup('disco', MENSAGENS_BACKUP.gravarCopia);
+    throw comum;
+  }
+}
+
+// --- banco montado fora do projeto ----------------------------------------------------------------------------------
+
+export type OpcoesGuardar = {
+  /** O SHA-256 que a cópia tem de ter (o anotado ao fim da conferência da reconstrução). */
+  sha256?: string;
+  agora?: Date;
+  espacoLivre?: (pasta: string) => number;
+};
+
+/**
+ * Guarda como backup protegido um banco que já está num arquivo fora do projeto (v1.9: o banco montado pela
+ * reconstrução, `reconstrucao`, que `reconstruir.substituir` guarda antes de restaurá-lo; contrato 3.5 e 4). Com 2× o
+ * tamanho livre, copia para `<id>.sqlite.parcial` (`<data>-e<evento>-reconstrucao`), faz o fsync e confere a cópia numa
+ * thread à parte (`integrity_check`, último evento e SHA-256): só com `ok`, o último evento igual a `evento` e, com
+ * `sha256`, o SHA-256 igual, ela ganha o nome final e o `.json` (protegido). Sem rotação nem espelho (como o
+ * `antes-restauracao`). Qualquer falha não deixa nada em `backups/` e sobe como `ErroBackup`.
+ */
+export async function guardarComoBackup(pastaProjeto: string, arquivo: string, motivo: 'reconstrucao', evento: number, opcoes: OpcoesGuardar = {}): Promise<BackupInfo> {
+  const agora = opcoes.agora ?? new Date();
+  const pastaBackups = join(pastaProjeto, PASTA_BACKUPS);
+  let sobra: string | null = null;
+  try {
+    mkdirSync(pastaBackups, { recursive: true });
+    conferirEspaco(pastaBackups, statSync(arquivo).size, opcoes.espacoLivre);
+    const id = idLivre([pastaBackups], `${carimbo(agora)}-e${evento}-${motivo}`);
+    const final = join(pastaBackups, `${id}.sqlite`);
+    const parcial = `${final}.parcial`;
+    sobra = parcial;
+    removerComTentativas(parcial);
+    // antivírus ou indexador segurando o arquivo: novas tentativas, sem segurar o laço
+    await copiarAssinc(arquivo, parcial);
+    sincronizarArquivo(parcial);
+    const c = await conferirCopia(parcial);
+    if (!c.integro || c.evento !== evento || (opcoes.sha256 !== undefined && c.sha256 !== opcoes.sha256))
+      throw new ErroBackup('conferencia', MENSAGENS_BACKUP.conferencia);
+    if (existsSync(final)) throw new ErroBackup('disco', MENSAGENS_BACKUP.disco);
+    renomearComTentativas(parcial, final);
+    sobra = final;
+    sincronizarPasta(pastaBackups);
+    const registro: Registro = { formato: 1, id, criadoEm: agora.toISOString(), evento, motivo, bytes: c.bytes, sha256: c.sha256, protegido: true };
+    gravarRegistro(pastaBackups, registro);
+    sobra = null;
+    return paraInfo(registro);
+  } catch (e) {
+    const resto = sobra;
+    if (resto) tentar(`backup ${motivo}`, () => removerComTentativas(resto));
     const erro = comoErroBackup(e);
-    registrarErro(`cópia ${motivo}`, e === erro ? erro : e);
+    registrarErro(`backup ${motivo}`, e === erro ? erro : e);
     throw erro;
   }
 }
@@ -801,7 +852,8 @@ export async function restaurarBackup(
   let diarioPresoDeLado = false;
   try {
     removerComTentativas(restaurando);
-    copyFileSync(join(pastaBackups, `${escolhido.id}.sqlite`), restaurando);
+    // antivírus ou indexador segurando o backup recém-conferido: novas tentativas (contrato 3.5), sem segurar o laço
+    await copiarAssinc(join(pastaBackups, `${escolhido.id}.sqlite`), restaurando);
     sincronizarArquivo(restaurando);
     if (sha256DoArquivoSync(restaurando).sha256 !== escolhido.sha256) throw new ErroBackup('conferencia', MENSAGENS_BACKUP.shaDiferente);
     // o diário do banco antigo nunca fica ao lado do restaurado (o SQLite o aplicaria ao banco novo); a cópia dele já

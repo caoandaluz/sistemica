@@ -27,3 +27,10 @@ Medido com o banco real (4.335 comentários, 7.937 aplicações, 60 colunas em C
 - **Ida e volta pelo Google Planilhas (Passo 4b)**: PENDENTE. Precisa da conta Google de Alexandre e de autorização para subir o arquivo fictício: exportar o projeto fictício, subir, editar uma célula, baixar como xlsx e ver se a aba oculta `_sistemica` e as células que começam com "=" e "@" voltaram intactas.
 
 Nenhum ponto exigiu rever a decisão (ExcelJS para xlsx, SheetJS para ods).
+
+## Etapa 4, Tarefa 3 (30/11/2026): a tabela mestre fora da janela
+
+- Os três gravadores (`gerarXlsx`, `gerarCsv`, `gerarOds`) devolvem bytes; rodam na thread do trabalho `exportar-planilha`, sobre a cópia instantânea, e o principal grava o arquivo pelo `.parcial` (contrato 2.8 e 4, v1.9). O xlsx continua em fluxo (`WorkbookWriter`), agora para a memória.
+- O ods não leva mais a `_sistemica` (o contrato 2.8 a põe só no xlsx; o SheetJS não oculta abas). A marca de reserva fica na Leia primeiro.
+- **Quebras de linha no xlsx e no ods**: CRLF e CR sozinho são gravados como LF. O ExcelJS escreve o CR cru no XML, e um CR cru não sobrevive à leitura (o SheetJS o apaga: `a\rb` voltava `ab`; um leitor XML conforme o troca por LF). A regra única de normalização da importação (contrato 2.9) trata CR e CRLF como LF, então gravar LF não cria diferença na volta. O csv fica byte a byte.
+- Limitação do ExcelJS registrada para a importação (Tarefa 7): o `xmlEncode` dele **apaga** os caracteres de controle de U+0000 a U+001F, exceto tabulação, LF e CR (e U+007F). Um comentário rápido ou anotação com um desses caracteres volta sem ele.

@@ -81,13 +81,15 @@ export function gravarLote(banco: Banco, cab: CabecalhoLote, eventos: EventoNovo
 
 /**
  * `mudou` (contrato 3.2, v1.8) dos tipos de evento de um lote gravado: `'esquema'` com algum `esquema.ativar`;
- * `'atores'` com algum `ator.classificar` ou `atores.mudar`. Sempre nessa ordem.
+ * `'atores'` com algum `ator.classificar` ou `atores.mudar`; (v1.9) `'livro'` com algum `categoria.renomear` ou
+ * `codigo.criar`. Sempre nessa ordem.
  */
 export function mudouDosTipos(tipos: Iterable<string>): Mudou[] {
   const s = new Set(tipos);
   const r: Mudou[] = [];
   if (s.has('esquema.ativar')) r.push('esquema');
   if (s.has('ator.classificar') || s.has('atores.mudar')) r.push('atores');
+  if (s.has('categoria.renomear') || s.has('codigo.criar')) r.push('livro');
   return r;
 }
 

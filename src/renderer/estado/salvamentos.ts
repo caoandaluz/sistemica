@@ -14,10 +14,12 @@ import {
   aoAbrirProjeto,
   carregarPreferencias,
   lojaApp,
+  lojaAtualizacao,
   mostrarAviso,
   MENSAGEM_SEM_PROJETO,
   recarregarTudo,
   retomarAposRestauracao,
+  seguirRecusaDeRestauracao,
   voltarAoInicio,
 } from './app';
 import { criarLoja } from './loja';
@@ -49,26 +51,50 @@ function inicial(): EstadoSalvamentos {
 
 export const lojaSalvamentos = criarLoja<EstadoSalvamentos>(inicial());
 
+// A versão de "Atualizar" (`lojaAtualizacao`) em que a lista foi lida, e a leitura em andamento: a recarga geral que
+// vem depois de restaurar sobe a versão (a tela relê) e a própria restauração pede a leitura de novo; as duas pedem a
+// mesma versão e dividem uma leitura só (Etapa 2, "Salvamentos recarrega duas vezes").
+let versaoLida: number | null = null;
+let lendo: Promise<void> | null = null;
+
 // a lista de um projeto não vale para o seguinte
-aoAbrirProjeto(() => lojaSalvamentos.definir(inicial()));
+aoAbrirProjeto(() => {
+  versaoLida = null;
+  lendo = null;
+  lojaSalvamentos.definir(inicial());
+});
 
 /** Lê pontos e backups do principal. Falha de leitura não apaga o que a tela já tinha. */
-export async function carregarSalvamentos(): Promise<void> {
-  const a = api();
-  if (!a?.ponto || !a.backup) {
-    lojaSalvamentos.definir({ falhou: true, carregado: true });
-    return;
-  }
-  try {
-    const [pontos, backups] = await Promise.all([a.ponto.listar(), a.backup.listar()]);
-    if (!Array.isArray(pontos) || !Array.isArray(backups)) {
+export function carregarSalvamentos(): Promise<void> {
+  versaoLida = lojaAtualizacao.obter().versao;
+  const minha = (async () => {
+    const a = api();
+    if (!a?.ponto || !a.backup) {
       lojaSalvamentos.definir({ falhou: true, carregado: true });
       return;
     }
-    lojaSalvamentos.definir({ pontos, backups, carregado: true, falhou: false });
-  } catch {
-    lojaSalvamentos.definir({ falhou: true, carregado: true });
-  }
+    try {
+      const [pontos, backups] = await Promise.all([a.ponto.listar(), a.backup.listar()]);
+      if (!Array.isArray(pontos) || !Array.isArray(backups)) {
+        lojaSalvamentos.definir({ falhou: true, carregado: true });
+        return;
+      }
+      lojaSalvamentos.definir({ pontos, backups, carregado: true, falhou: false });
+    } catch {
+      lojaSalvamentos.definir({ falhou: true, carregado: true });
+    }
+  })();
+  lendo = minha;
+  return minha;
+}
+
+/**
+ * Garante a lista lida na versão atual de "Atualizar": se ela já foi lida (ou está sendo lida) nesta versão, espera essa
+ * leitura em vez de começar outra. Criar ponto e fazer backup mudam a lista sem subir a versão e usam `carregarSalvamentos`.
+ */
+export function garantirSalvamentos(): Promise<void> {
+  if (versaoLida === lojaAtualizacao.obter().versao && lendo) return lendo;
+  return carregarSalvamentos();
 }
 
 // ---- o diálogo "Criar ponto de salvamento" (um só, desenhado pela casca; a barra do topo e a Ficha o abrem) ----
@@ -115,7 +141,7 @@ export async function criarPonto(nome: string): Promise<ResultadoPonto> {
  * Descarrega as edições pendentes, pega a trava dos lotes e roda `chamada` com ela. `null` se a trava não soltou a tempo
  * (um aviso já foi mostrado). `ocupado` liga durante todo o tempo.
  */
-async function comDescarga<T>(chamada: () => Promise<T>): Promise<{ valor: T } | null> {
+export async function comDescarga<T>(chamada: () => Promise<T>): Promise<{ valor: T } | null> {
   lojaSalvamentos.definir({ ocupado: true });
   try {
     await descarregarAoFechar();
@@ -156,7 +182,7 @@ export async function restaurarPonto(ponto: PontoInfo): Promise<boolean> {
       return false;
     }
     await recarregarTudo();
-    await carregarSalvamentos();
+    await garantirSalvamentos();
     mostrarAviso({ texto: `Ponto restaurado: ${ponto.nome}` });
     return true;
   } catch {
@@ -182,16 +208,14 @@ export async function restaurarBackup(backup: BackupInfo): Promise<boolean> {
     const r = feito.valor;
     if ('recusado' in r) {
       // recusa antes de fechar nada, ou depois de reabrir sem trocar o banco: nada foi restaurado, mas a reabertura
-      // zera a pilha e pode ter acontecido; relê tudo do mesmo jeito
-      lojaApp.definir({ pilha: r.pilha });
-      mostrarAviso({ texto: r.motivo });
-      await recarregarTudo();
-      await carregarSalvamentos();
+      // zera a pilha e pode ter acontecido (então a casca segue o que ela disse); relê tudo do mesmo jeito
+      await seguirRecusaDeRestauracao(r);
+      await garantirSalvamentos();
       return false;
     }
     const aberto = await retomarAposRestauracao(r);
     if (!aberto) return false;
-    await carregarSalvamentos();
+    await garantirSalvamentos();
     mostrarAviso({ texto: 'Backup restaurado.' });
     return true;
   } catch {
@@ -212,6 +236,10 @@ export async function fazerBackupAgora(): Promise<boolean> {
   lojaSalvamentos.definir({ ocupado: true });
   try {
     const r = await a.backup.criar();
+    if ('recusado' in r) {
+      mostrarAviso({ texto: r.motivo }); // só leitura (contrato 4.2, v1.9)
+      return false;
+    }
     if ('erro' in r) {
       mostrarAviso({ texto: r.erro === 'sem-projeto' ? MENSAGEM_SEM_PROJETO : r.erro });
       return false;
@@ -269,6 +297,38 @@ export async function escolherPastaDeCopias(): Promise<boolean> {
     if ('erro' in r) return false; // cancelado
     await carregarPreferencias();
     mostrarAviso({ texto: 'Pasta de cópias de segurança escolhida.' });
+    return true;
+  } catch {
+    mostrarAviso({ texto: 'Não foi possível escolher a pasta. Tente de novo.' });
+    return false;
+  }
+}
+
+/**
+ * Pasta inicial dos diálogos de salvar das exportações (contrato 4, v1.9): "Escolher…" abre o diálogo do principal;
+ * `padrao: true` volta à pasta padrão (Documentos/Sistemica), sem diálogo. Só `exportar.escolherPasta` grava a preferência.
+ */
+export async function escolherPastaDeExportacao(padrao = false): Promise<boolean> {
+  const a = api();
+  if (!a?.exportar) {
+    mostrarAviso({ texto: SEM_LIGACAO });
+    return false;
+  }
+  try {
+    // além de `cancelado`, o canal pode recusar (só leitura, erro): só o cancelamento é silencioso
+    const r = (padrao ? await a.exportar.escolherPasta({ padrao: true }) : await a.exportar.escolherPasta()) as {
+      pasta?: string | null;
+      erro?: string;
+      recusado?: boolean;
+      motivo?: string;
+    };
+    if (r.erro === 'cancelado') return false;
+    if (r.erro !== undefined || r.recusado || r.pasta === undefined) {
+      mostrarAviso({ texto: r.motivo ?? (r.erro && r.erro !== 'sem-projeto' ? r.erro : 'Não foi possível escolher a pasta. Tente de novo.') });
+      return false;
+    }
+    await carregarPreferencias();
+    mostrarAviso({ texto: r.pasta === null ? 'A pasta das exportações voltou à padrão.' : 'Pasta das exportações escolhida.' });
     return true;
   } catch {
     mostrarAviso({ texto: 'Não foi possível escolher a pasta. Tente de novo.' });

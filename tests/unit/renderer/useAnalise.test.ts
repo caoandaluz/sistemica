@@ -5,6 +5,7 @@ import { definirApi, type ApiCasca } from '../../../src/renderer/api';
 import { criarApiSimulada } from '../../../src/renderer/api-simulada';
 import {
   carregarAnalise,
+  carregarEsquemaAtivo,
   chaveDoRecorte,
   estadoDaAnalise,
   indiceDe,
@@ -38,13 +39,13 @@ type Contagem = { esquema: number; atores: number; tabela: number };
 /** API simulada com esquema ativo e atores contados, e lote/desfazer que devolvem `mudou`. */
 function apiCom(o: { ativo?: Esquema | null; mudouLote?: Mudou[]; mudouDesfazer?: Mudou[]; falhaEsquema?: boolean } = {}) {
   const n: Contagem = { esquema: 0, atores: 0, tabela: 0 };
-  const estado = { ativo: o.ativo ?? null, atores: [ATOR] };
+  const estado = { ativo: o.ativo ?? null, atores: [ATOR], falha: false };
   const a = criarApiSimulada() as ApiCasca;
   a.esquema = {
     ...(a.esquema ?? ({} as NonNullable<ApiCasca['esquema']>)),
     ativo: async () => {
       n.esquema++;
-      if (o.falhaEsquema) return { erro: 'sem-projeto' } as const;
+      if (o.falhaEsquema || estado.falha) return { erro: 'sem-projeto' } as const;
       return estado.ativo;
     },
   };
@@ -55,7 +56,7 @@ function apiCom(o: { ativo?: Esquema | null; mudouLote?: Mudou[]; mudouDesfazer?
       return estado.atores;
     },
   };
-  a.historico = { consultar: async () => [{ n: 42, lote: 7, autor: 'x', criadoEm: '', tipo: 'estado.mudar', alvo: 'L:C0001' }] as never };
+  a.historico = { ...a.historico!, consultar: async () => [{ n: 42, lote: 7, autor: 'x', criadoEm: '', tipo: 'estado.mudar', alvo: 'L:C0001' }] as never };
   a.lote = { aplicar: async () => ({ lote: 2, avisos: [], alvos: [], pilha: PILHA, mudou: o.mudouLote ?? [] }) };
   a.desfazer = async () => ({ lote: 2, resumo: 'x', avisos: [], alvos: [], pilha: PILHA, mudou: o.mudouDesfazer ?? [] });
   const tabelaObter = a.tabela?.obter;
@@ -154,6 +155,45 @@ describe('esquema ativo e atores', () => {
     const { n } = apiCom({ mudouLote: ['esquema', 'atores'] });
     await aplicarLote('x', [op]);
     expect(n).toMatchObject({ esquema: 0, atores: 0 });
+  });
+});
+
+describe('só o esquema ativo (a Ficha)', () => {
+  it('lê o esquema uma vez por projeto, sem os atores, e o `mudou` o mantém em dia', async () => {
+    const { n, estado } = apiCom({ ativo: PROPOSTA, mudouLote: ['esquema'] });
+    await carregarEsquemaAtivo('p1');
+    await carregarEsquemaAtivo('p1');
+    expect(n).toMatchObject({ esquema: 1, atores: 0 });
+    expect(lojaAnalise.obter()).toMatchObject({ esquemaProjeto: 'p1', esquemaFalhou: false, esquemaAtivo: PROPOSTA, projeto: null });
+    estado.ativo = null;
+    expect(await aplicarLote('Desaplicar', [op])).toBe(true);
+    expect(n).toMatchObject({ esquema: 2, atores: 0 });
+    expect(lojaAnalise.obter().esquemaAtivo).toBeNull();
+  });
+
+  it('uma releitura que falha marca esquemaFalhou (o esquema velho não vale); a nova tentativa lê de novo', async () => {
+    const { n, estado } = apiCom({ ativo: PROPOSTA, mudouLote: ['esquema'] });
+    await carregarEsquemaAtivo('p1');
+    estado.falha = true;
+    await aplicarLote('x', [op]);
+    expect(lojaAnalise.obter()).toMatchObject({ esquemaFalhou: true, esquemaAtivo: PROPOSTA });
+    // sem a análise carregada, a falha da Ficha não vira "falhou" da análise
+    expect(lojaAnalise.obter().falhou).toBe(false);
+    estado.falha = false;
+    estado.ativo = null;
+    await carregarEsquemaAtivo('p1');
+    expect(n.esquema).toBe(3);
+    expect(lojaAnalise.obter()).toMatchObject({ esquemaFalhou: false, esquemaAtivo: null });
+  });
+
+  it('a primeira leitura que falha também marca esquemaFalhou, e a análise carrega os atores depois', async () => {
+    apiCom({ falhaEsquema: true });
+    await carregarEsquemaAtivo('p1');
+    expect(lojaAnalise.obter()).toMatchObject({ esquemaProjeto: 'p1', esquemaFalhou: true });
+    const { n } = apiCom({ ativo: PROPOSTA });
+    await carregarAnalise('p1');
+    expect(n).toMatchObject({ esquema: 1, atores: 1 });
+    expect(lojaAnalise.obter()).toMatchObject({ projeto: 'p1', esquemaFalhou: false, esquemaAtivo: PROPOSTA });
   });
 });
 

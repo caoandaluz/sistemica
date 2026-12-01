@@ -27,6 +27,8 @@ jobs:
       - run: npm ci
       - name: Nenhum dado real no repositório
         run: node scripts/checar-dados.mjs
+      - name: Atalhos dos testes de ponta a ponta com ControlOrMeta
+        run: node scripts/checar-atalhos.mjs
       - run: npm audit --audit-level=high
       - run: npm run tipos
       - run: npx vitest run

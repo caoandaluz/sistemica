@@ -10,7 +10,7 @@ import ExcelJS from 'exceljs';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { campo } from '../../../src/exportar/csv';
 import {
-  destinoDoDialogo, destinoNaPasta, gravarComParcial, ExportarGraficoZ, ExportarTabelaZ, exportarGrafico, exportarTabela, forcarExtensao, LIMITE_PNG, nomeAba, prepararPng,
+  destinoDoDialogo, destinoNaPasta, ExportarGraficoZ, ExportarTabelaZ, exportarGrafico, exportarTabela, forcarExtensao, LIMITE_PNG, nomeAba, prepararPng,
   sanearNome, type DecodificarPng, type EntradaTabela, type EscolherDestino,
 } from '../../../src/main/exportar/canais';
 
@@ -258,21 +258,6 @@ describe('exportar.tabela: arquivo', () => {
     expect(campo({ formula: 'A1/2', valor: 4.5 }, ';', true)).toBe('4,5');
     // com a vírgula como separador, o ponto continua
     expect(campo(4.5, ',', true)).toBe('4.5');
-  });
-
-  it('falha no meio da gravação: nem o destino nem o .parcial ficam, e o erro original sobe', async () => {
-    const p = pasta();
-    const destino = join(p, 'tabela.xlsx');
-    const erro = new Error('falhou no meio');
-    await expect(
-      gravarComParcial(destino, (parcial) => {
-        writeFileSync(parcial, 'metade');
-        throw erro;
-      }),
-    ).rejects.toBe(erro);
-    expect(existsSync(destino)).toBe(false);
-    expect(existsSync(`${destino}.parcial`)).toBe(false);
-    expect(readdirSync(p)).toEqual([]);
   });
 
   it('o nome vai saneado e com a extensão do formato; cancelar o diálogo não grava nada', async () => {

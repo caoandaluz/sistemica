@@ -1,5 +1,6 @@
 // Só para desenvolvimento e testes de unidade: nunca é o caminho de produção (ver api.ts).
-import type { BackupInfo, PilhaEstado, PontoInfo, Preferencias, RespostaAbrirProjeto } from '../compartilhado/tipos';
+import { ROTULO_ESTADO, ROTULO_POSICAO } from '../compartilhado/rotulos';
+import type { AnaliseImportacao, BackupInfo, LinhaTabela, PilhaEstado, PontoInfo, Preferencias, Progresso, RespostaAbrirProjeto } from '../compartilhado/tipos';
 import type { ApiCasca, ProjetoInstalado, RespostaDesfazer } from './api';
 import { CODIGOS_SIMULADOS, fichaSimulada, gruposSimulados, LINHAS_SIMULADAS } from './dados-simulados';
 
@@ -10,6 +11,42 @@ function backupsIniciais(): BackupInfo[] {
     { id: '20261128-090000-e8-abertura', criadoEm: '2026-11-28T12:00:00.000Z', evento: 8, motivo: 'abertura', bytes: 3_300_000, protegido: false },
     { id: '20261127-180000-e0-danificado', criadoEm: '2026-11-27T21:00:00.000Z', evento: 0, motivo: 'danificado', bytes: 1_000_000, protegido: true },
   ];
+}
+
+/**
+ * Uma análise fictícia de importação (Tarefa 11): um código novo do ATLAS.ti com uma aplicação que depende dele, duas
+ * mudanças sem conflito, um conflito (desmarcado), um aviso e um erro do item.
+ */
+function analiseSimulada(n: number): AnaliseImportacao {
+  const [l0, l1, l2, l3] = LINHAS_SIMULADAS as [LinhaTabela, LinhaTabela, LinhaTabela, LinhaTabela];
+  const alvo = (l: LinhaTabela) => ({ video: l.video, id: l.id });
+  const rotulo = (l: LinhaTabela) => `${l.video === 'L' ? 'Laje' : 'Eduardo'} ${l.id}`;
+  const outraPosicao = l1.posicao === 'C' ? 'A' : 'C';
+  return {
+    idAnalise: `simulada-${n}`, formato: 'xlsx', arquivo: 'planilha-simulada.xlsx', sha256: '0'.repeat(64),
+    marca: { idProjeto: 'teste', ultimoEvento: 1, hashUltimoEvento: '0'.repeat(64) }, eventoAtual: 1, hashAtual: '0'.repeat(64),
+    itens: [
+      { id: 'codigo:ATLAS-1', alvo: null, codigo: 'ATLAS-1', tipo: 'codigo.criar', situacao: 'muda', base: '', arquivo: 'Código novo do ATLAS.ti', atual: '', marcado: true, dependeDe: [] },
+      {
+        id: `${l0.video}:${l0.id}:nova:1`, alvo: alvo(l0), codigo: 'ATLAS-1', tipo: 'codigo.adicionar', situacao: 'muda', base: '', arquivo: 'trecho fictício', atual: '', marcado: true,
+        dependeDe: ['codigo:ATLAS-1'],
+      },
+      {
+        id: `${l1.video}:${l1.id}:posicao`, alvo: alvo(l1), codigo: null, tipo: 'posicao.mudar', situacao: 'muda', base: ROTULO_POSICAO[l1.posicao], arquivo: ROTULO_POSICAO[outraPosicao],
+        atual: ROTULO_POSICAO[l1.posicao], marcado: true, dependeDe: [],
+      },
+      {
+        id: `${l2.video}:${l2.id}:comentario_rapido`, alvo: alvo(l2), codigo: null, tipo: 'comentario_rapido.mudar', situacao: 'muda', base: l2.comentarioRapido, arquivo: 'rever com calma',
+        atual: l2.comentarioRapido, marcado: true, dependeDe: [],
+      },
+      {
+        id: `${l3.video}:${l3.id}:estado`, alvo: alvo(l3), codigo: null, tipo: 'estado.mudar', situacao: 'conflito', base: ROTULO_ESTADO.nao_revisado, arquivo: ROTULO_ESTADO.confiavel,
+        atual: ROTULO_ESTADO.analisar, marcado: false, dependeDe: [],
+      },
+    ],
+    avisos: [`Linhas apagadas na aba Códigos (nada foi retirado): 1 — ${rotulo(l3)} (aplicação 30).`],
+    erros: [`Comentários, linha 9, coluna J (${rotulo(l2)}): o estado de revisão não existe; nada da célula foi importado.`],
+  };
 }
 
 /**
@@ -27,6 +64,8 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
     abertoEm: {},
     filtrosSalvos: {},
     pastaCopias: null,
+    pastaExportacao: null,
+    intervaloBackup: 30,
   };
   const projetos: ProjetoInstalado[] = [{ idProjeto: 'teste', titulo: 'Projeto de teste', ultimaAbertura: null }];
   let backups = backupsIniciais();
@@ -43,6 +82,32 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
     ultimoLoteEm: feitos > 0 ? new Date().toISOString() : null,
   });
   const grupos = gruposSimulados();
+  // trabalhos fora da janela (Tarefa 11): um de cada vez, com o progresso para quem se inscreveu e "Cancelar"
+  const ouvintesProgresso = new Set<(p: Progresso) => void>();
+  let proximoTrabalho = 1;
+  let emAndamento: string | null = null;
+  let cancelado = false;
+  async function trabalho<T>(rotulo: string, passos: number, fim: () => T): Promise<T | { erro: 'cancelado' }> {
+    const id = `simulado-${proximoTrabalho++}`;
+    emAndamento = id;
+    cancelado = false;
+    const enviar = (feito: number, total: number | null) => {
+      for (const f of [...ouvintesProgresso]) f({ id, rotulo, feito, total });
+    };
+    try {
+      enviar(0, null);
+      for (let i = 1; i <= passos; i++) {
+        await new Promise((r) => setTimeout(r, 40));
+        if (cancelado) return { erro: 'cancelado' };
+        enviar(i, passos);
+      }
+      return fim();
+    } finally {
+      emAndamento = null;
+    }
+  }
+  let analiseGuardada: AnaliseImportacao | null = null;
+  let proximaAnalise = 1;
   const membrosDe = (grupo: string) => LINHAS_SIMULADAS.filter((l) => l.grupos.includes(grupo)).map((l) => ({ video: l.video, id: l.id }));
   return {
     contadores,
@@ -65,6 +130,9 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
         if (idProjeto === 'cadeia') return { somenteLeitura: true, motivo: 'O registro de mudanças não confere.', videoDisponivel: { L: true, E: false }, backups };
         return { somenteLeitura: false, videoDisponivel: { L: true, E: false } };
       },
+      // o pacote do projeto: a simulação só mostra o progresso e não grava nada
+      exportarPacote: async () => trabalho('Exportando o pacote do projeto', 5, () => ({ ok: true as const })),
+      tamanhoPacote: async () => ({ semVideos: 3_800_000, comVideos: 812_000_000 }),
       restaurarGuiado: async ({ idProjeto, idBackup }) => {
         if (!quebrados.has(idProjeto)) return { erro: 'recusado', detalhe: 'Este projeto não está esperando uma restauração.' };
         if (!backups.some((b) => b.id === idBackup && b.motivo !== 'danificado')) return { erro: 'recusado', detalhe: 'Backup não encontrado.' };
@@ -129,10 +197,67 @@ export function criarApiSimulada(): ApiCasca & { contadores: { desfazer: number;
       listar: async () => [],
       classificar: async () => ({ recusado: true, motivo: 'A simulação não classifica atores.', pilha: pilha() }),
     },
-    historico: { consultar: async () => [] },
-    exportar: { tabela: async () => ({ erro: 'cancelado' }), grafico: async () => ({ erro: 'cancelado' }) },
+    historico: {
+      consultar: async () => [],
+      buscar: async () => ({ lotes: [], proximo: null }),
+      eventos: async () => ({ eventos: [], proximo: null }),
+      autores: async () => [],
+      exportar: async () => ({ erro: 'cancelado' }),
+    },
+    exportar: {
+      tabela: async () => ({ erro: 'cancelado' }),
+      grafico: async () => ({ erro: 'cancelado' }),
+      planilha: async () => trabalho('Exportando a tabela mestre', 5, () => ({ ok: true as const })),
+      qdpx: async () => trabalho('Exportando o QDPX', 5, () => ({ ok: true as const })),
+      escolherPasta: async () => ({ erro: 'cancelado' as const }),
+    },
+    // importar (Tarefa 11): uma análise fictícia; aplicar só conta um passo na pilha (nada muda nas linhas)
+    importar: {
+      analisar: async ({ formato }) => {
+        if (!prefs.modoAdministrador) return { recusado: true, motivo: 'Ligue o modo administrador em Configurações para importar.', pilha: pilha() };
+        if (formato === 'qdpx') return { recusado: true, motivo: 'A importação do QDPX ainda não está disponível nesta versão.', pilha: pilha() };
+        analiseGuardada = null;
+        return trabalho('Analisando a planilha', 4, () => (analiseGuardada = analiseSimulada(proximaAnalise++)));
+      },
+      aplicar: async ({ idAnalise, escolhidos }) => {
+        if (!prefs.modoAdministrador) return { recusado: true, motivo: 'Ligue o modo administrador em Configurações para importar.', pilha: pilha() };
+        if (!analiseGuardada || analiseGuardada.idAnalise !== idAnalise) {
+          return {
+            recusado: true,
+            motivo: 'Esta análise não está mais guardada (outra a substituiu, o projeto foi fechado ou ela já foi aplicada). Analise o arquivo de novo.',
+            pilha: pilha(),
+          };
+        }
+        const itens = analiseGuardada.itens.filter((i) => escolhidos.includes(i.id));
+        analiseGuardada = null;
+        feitos++;
+        desfeitos = 0;
+        return { lote: feitos, avisos: [], alvos: itens.flatMap((i) => (i.alvo ? [i.alvo] : [])), pilha: { ...pilha(), desfazer: 'Importação da planilha (planilha-simulada.xlsx)' }, mudou: [] };
+      },
+      descartar: async ({ idAnalise }) => {
+        if (analiseGuardada?.idAnalise === idAnalise) analiseGuardada = null;
+        return { ok: true as const };
+      },
+    },
+    tarefa: {
+      cancelar: async ({ id }) => {
+        if (emAndamento !== id) return { ok: false };
+        cancelado = true;
+        return { ok: true };
+      },
+      aoProgresso: (fn) => {
+        ouvintesProgresso.add(fn);
+        return () => {
+          ouvintesProgresso.delete(fn);
+        };
+      },
+    },
     tabela: { obter: async () => LINHAS_SIMULADAS.map((l) => ({ ...l })) },
-    livro: { obter: async () => CODIGOS_SIMULADOS.map((c) => ({ ...c })) },
+    livro: {
+      obter: async () => CODIGOS_SIMULADOS.map((c) => ({ ...c })),
+      regras: async () => ({ regras: [], harmonizacao: [], criterioHarmonizacao: '' }),
+      exemplos: async () => [],
+    },
     comentario: { obter: async (alvo) => fichaSimulada(alvo.video, alvo.id) },
     verificar: {
       grupos: async () => grupos.map((g) => ({ ...g })),

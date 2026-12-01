@@ -124,16 +124,31 @@ test('Janelas laterais com o projeto fictício: Agrupar na coluna, Bolhas, L × 
     await lista.getByRole('button', { name: `Entrar na supercategoria ${alvoSuper.nome}: ${plural(alvoSuper.uniao)}`, exact: true }).click();
     await j.getByRole('button', { name: 'Todas as supercategorias', exact: true }).click();
     await expect(j.getByRole('button', { name: 'Todas as supercategorias', exact: true })).toHaveCount(0);
-    // sem a supercategoria no recorte, sair é forçado e o foco não se mexe
-    const semLaje = comUniao.find((sc) => sc.filhas.every((c) => c.L.length === 0));
-    if (semLaje) {
-      await lista.getByRole('button', { name: `Entrar na supercategoria ${semLaje.nome}: ${plural(semLaje.uniao)}`, exact: true }).click();
-      await expect(j.getByTestId('bolhas-trilha')).toContainText(semLaje.nome);
-      await mudarVideo(page, 'Laje');
-      await expect(j.getByRole('button', { name: 'Todas as supercategorias', exact: true })).toHaveCount(0);
-      await expect(j.getByTestId('bolhas-trilha')).not.toBeFocused();
-      await mudarVideo(page, 'Os dois vídeos');
-    } else console.log('sem supercategoria só de Eduardo no projeto fictício');
+    // sem a supercategoria no recorte, sair é forçado e o foco não se mexe (o passo não pode ser pulado: o projeto
+    // fictício tem de ter uma supercategoria de um vídeo só)
+    const soDeUm = comUniao
+      .map((sc) => ({ sc, outro: sc.filhas.every((c) => c.L.length === 0) ? ('Laje' as const) : sc.filhas.every((c) => c.E.length === 0) ? ('Eduardo' as const) : null }))
+      .find((x) => x.outro !== null);
+    expect(soDeUm, 'uma supercategoria com comentários de um vídeo só, para a saída forçada').toBeTruthy();
+    const { sc: semOutro, outro } = soDeUm!;
+    const entrarSemOutro = () => lista.getByRole('button', { name: `Entrar na supercategoria ${semOutro.nome}: ${plural(semOutro.uniao)}`, exact: true }).click();
+    await entrarSemOutro();
+    await expect(j.getByTestId('bolhas-trilha')).toContainText(semOutro.nome);
+    await mudarVideo(page, outro!);
+    await expect(j.getByRole('button', { name: 'Todas as supercategorias', exact: true })).toHaveCount(0);
+    await expect(j.getByTestId('bolhas-trilha')).not.toBeFocused();
+    await mudarVideo(page, 'Os dois vídeos');
+    // com o foco no que sai da tela (o botão "Todas as supercategorias" da trilha), a saída forçada leva o foco para a
+    // trilha, e não para o corpo da página (onde Ctrl+Z agiria por trás): o recorte muda por um clique de programa, que
+    // não move o foco
+    await entrarSemOutro();
+    const todas = j.getByRole('button', { name: 'Todas as supercategorias', exact: true });
+    await todas.focus();
+    await expect(todas).toBeFocused();
+    await recorte(page).getByLabel(outro!).evaluate((el) => (el as HTMLInputElement).click());
+    await expect(j.getByRole('button', { name: 'Todas as supercategorias', exact: true })).toHaveCount(0);
+    await expect(j.getByTestId('bolhas-trilha')).toBeFocused();
+    await mudarVideo(page, 'Os dois vídeos');
 
     // clicar numa bolha de supercategoria entra nela também
     const bolhaSuper = await j.locator('svg.grafico-svg').getByRole('button', { name: new RegExp(`^Supercategoria ${alvoSuper.nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `) }).boundingBox();
@@ -706,10 +721,10 @@ test('Atores com o projeto fictício: corrigir o país muda a janela na hora, en
     expect(await page.evaluate(() => window.sistemica.atores.listar())).toContainEqual({ ator: 'Prefeito Fictício', pais: 'Argentina', tipo: 'pessoa', fonte: 'pesquisador', comSugestao: true });
 
     // Ctrl+Z restaura, como um passo só; Ctrl+Y refaz
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => estruturaDaTela(j)).toEqual(original);
     expect(await pilha(page)).toMatchObject({ desfazer: null, refazer: expect.stringContaining('Prefeito Fictício') });
-    await page.keyboard.press('Control+y');
+    await page.keyboard.press('ControlOrMeta+y');
     await expect.poll(() => estruturaDaTela(j)).toEqual(corrigida);
 
     // ---- "Voltar à sugestão": um passo que Ctrl+Z desfaz ----
@@ -721,7 +736,7 @@ test('Atores com o projeto fictício: corrigir o país muda a janela na hora, en
     // o desfazer do próprio campo (o programa não age)
     await expect(form).toHaveCount(0);
     await expect(botaoEditar(j, 'Prefeito Fictício')).toBeFocused();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => estruturaDaTela(j)).toEqual(corrigida);
     // a lista do país aberta segue a correção: o Prefeito (Eduardo) já está na Argentina
     await j.getByRole('button', { name: 'Ver os comentários do país Argentina', exact: true }).click();
@@ -735,7 +750,7 @@ test('Atores com o projeto fictício: corrigir o país muda a janela na hora, en
     await form.getByRole('button', { name: 'Salvar', exact: true }).click();
     await expect(j.locator('tr[data-ator="Concejal Ejemplo"]')).toContainText('País ou governo');
     await expect(j.locator('tr[data-ator="Concejal Ejemplo"]')).toHaveAttribute('data-marca', 'corrigido');
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(j.locator('tr[data-ator="Concejal Ejemplo"]')).toHaveAttribute('data-marca', 'sugestão');
 
     // ---- confirmar a sugestão: os mesmos país e tipo, agora "corrigido" (Ana fica assim até o fim do teste) ----
@@ -745,6 +760,9 @@ test('Atores com o projeto fictício: corrigir o país muda a janela na hora, en
     await expect(form.getByRole('button', { name: 'Confirmar sugestão', exact: true })).toBeEnabled();
     await form.getByLabel('País', { exact: true }).fill('Chile'); // mexeu no campo: confirmar a sugestão "como está" fica desligado
     await expect(form.getByRole('button', { name: 'Confirmar sugestão', exact: true })).toBeDisabled();
+    // desligado, diz por quê (escrito ao lado e ligado ao botão)
+    await expect(form.getByRole('button', { name: 'Confirmar sugestão', exact: true })).toHaveAccessibleDescription('Salve as mudanças, ou desfaça-as, para confirmar a sugestão como ela está.');
+    await expect(form.getByText('Salve as mudanças, ou desfaça-as, para confirmar a sugestão como ela está.')).toBeVisible();
     await form.getByLabel('País', { exact: true }).fill('Brasil');
     await expect(form.getByRole('button', { name: 'Confirmar sugestão', exact: true })).toBeEnabled();
     await form.getByRole('button', { name: 'Confirmar sugestão', exact: true }).click();

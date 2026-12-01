@@ -21,10 +21,16 @@ export type EstadoAnalise = {
   atores: AtorInfo[];
   carregando: boolean;
   falhou: boolean;
+  /**
+   * Projeto de que o esquema ativo foi pedido (pela análise ou só pela Ficha, `carregarEsquemaAtivo`) e se a última
+   * leitura dele falhou: com falha, `esquemaAtivo` pode estar velho e quem só mostra o esquema (a Ficha) não o mostra.
+   */
+  esquemaProjeto: string | null;
+  esquemaFalhou: boolean;
 };
 
 function inicial(): EstadoAnalise {
-  return { projeto: null, esquemaAtivo: null, atores: [], carregando: false, falhou: false };
+  return { projeto: null, esquemaAtivo: null, atores: [], carregando: false, falhou: false, esquemaProjeto: null, esquemaFalhou: false };
 }
 
 export const lojaAnalise = criarLoja<EstadoAnalise>(inicial());
@@ -44,16 +50,20 @@ aoAbrirProjeto(reiniciarAnalise);
 /** Lê o esquema ativo. `false` se não deu (sem ligação, sem projeto, erro do canal). */
 async function lerEsquemaAtivo(): Promise<boolean> {
   const n = ++geracao.esquema;
+  const falha = (): false => {
+    if (n === geracao.esquema) lojaAnalise.definir({ esquemaFalhou: true });
+    return false;
+  };
   const ativo = api()?.esquema?.ativo;
-  if (!ativo) return false;
+  if (!ativo) return falha();
   try {
     const r = await ativo();
     if (n !== geracao.esquema) return true;
-    if (r !== null && 'erro' in r) return false;
-    lojaAnalise.definir({ esquemaAtivo: r });
+    if (r !== null && 'erro' in r) return falha();
+    lojaAnalise.definir({ esquemaAtivo: r, esquemaFalhou: false });
     return true;
   } catch {
-    return false;
+    return falha();
   }
 }
 
@@ -76,17 +86,30 @@ async function lerAtores(): Promise<boolean> {
 async function reler(mudou: readonly Mudou[]): Promise<void> {
   const leituras: Promise<boolean>[] = [];
   if (mudou.includes('esquema')) leituras.push(lerEsquemaAtivo());
-  if (mudou.includes('atores')) leituras.push(lerAtores());
+  if (mudou.includes('atores') && lojaAnalise.obter().projeto !== null) leituras.push(lerAtores());
   if (leituras.length === 0) return;
   const ok = (await Promise.all(leituras)).every(Boolean);
-  if (!ok) lojaAnalise.definir({ falhou: true });
+  if (!ok && lojaAnalise.obter().projeto !== null) lojaAnalise.definir({ falhou: true });
 }
 
-// só relê o que já foi lido: sem projeto carregado na análise, nada na tela depende do esquema nem dos atores
+// só relê o que já foi lido: sem projeto carregado na análise (nem o esquema pedido pela Ficha), nada na tela depende do
+// esquema nem dos atores
 aoMudar(async (mudou) => {
-  if (lojaAnalise.obter().projeto === null) return;
+  const s = lojaAnalise.obter();
+  if (s.projeto === null && s.esquemaProjeto === null) return;
   await reler(mudou);
 });
+
+/**
+ * Só o esquema ativo, para a Ficha (que não precisa dos atores: não atrasa a abertura): uma vez por projeto, e de novo
+ * se a leitura anterior falhou. Depois, o `mudou` de cada lote o mantém em dia.
+ */
+export async function carregarEsquemaAtivo(idProjeto: string): Promise<void> {
+  const s = lojaAnalise.obter();
+  if (s.esquemaProjeto === idProjeto && !s.esquemaFalhou) return;
+  lojaAnalise.definir({ esquemaProjeto: idProjeto });
+  await lerEsquemaAtivo();
+}
 
 /**
  * Lê esquema ativo e atores do projeto, uma vez (de novo só se o projeto mudou ou a leitura anterior falhou; depois,
@@ -96,7 +119,7 @@ export async function carregarAnalise(idProjeto: string): Promise<void> {
   const s = lojaAnalise.obter();
   if (s.projeto === idProjeto && (s.carregando || !s.falhou)) return;
   const n = ++geracao.carga;
-  lojaAnalise.definir({ projeto: idProjeto, carregando: true, falhou: false });
+  lojaAnalise.definir({ projeto: idProjeto, esquemaProjeto: idProjeto, carregando: true, falhou: false });
   const [esquemaOk, atoresOk] = await Promise.all([lerEsquemaAtivo(), lerAtores()]);
   // outra carga começou no meio (outro projeto, ou o mesmo aberto de novo): quem fecha o estado é ela
   if (n !== geracao.carga) return;

@@ -435,7 +435,9 @@ function DialogoSalvar({
           </div>
           <div className="campo">
             <label htmlFor={idNome}>Nome do esquema</label>
-            <input id={idNome} ref={campo} type="text" value={nome} onChange={(e) => setNome(e.target.value)} aria-describedby={erro ? idErro : undefined} autoComplete="off" />
+            {/* a recusa é anunciada uma vez só, pelo alerta; o campo (onde o foco volta depois de Substituir) não a repete na
+                descrição (revisão da Etapa 3) */}
+            <input id={idNome} ref={campo} type="text" value={nome} onChange={(e) => setNome(e.target.value)} aria-invalid={erro !== null} autoComplete="off" />
             <span className={tamanho > MAXIMO_NOME ? 'contador contador-excedido' : 'contador suave'}>
               {tamanho}/{MAXIMO_NOME}
             </span>

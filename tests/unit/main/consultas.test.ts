@@ -4,6 +4,7 @@ import type { Alvo } from '../../../src/compartilhado/tipos';
 import type { Banco } from '../../../src/main/db/abrir';
 import { codigosComContagem, ficha, historicoDoAlvo, linhasTabela } from '../../../src/main/db/consultas';
 import { aplicarLote, ErroOperacao } from '../../../src/main/db/motor';
+import { Pilha } from '../../../src/main/db/pilha';
 import { lerCsv } from '../../../src/origem/csv';
 import { lerTempoMomento } from '../../../src/origem/momentos';
 import { fixture } from '../origem/fixture';
@@ -269,5 +270,34 @@ describe('historicoDoAlvo', () => {
     expect(historicoDoAlvo(banco, undefined, 2)).toEqual([]);
     expect(() => historicoDoAlvo(banco, undefined, -1)).toThrow(ErroOperacao);
     expect(() => historicoDoAlvo(banco, undefined, 1.5)).toThrow(ErroOperacao);
+  });
+
+  test('cada evento traz o desfazLote do seu lote (null no que não desfaz nem refaz), para a Ficha juntar um passo agrupado', () => {
+    const { banco } = novoProjeto();
+    const ctx = contexto();
+    const p = new Pilha();
+    const r = aplicarLote(banco, { descricao: 'Marcar', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0001'), valor: 'analisar' }] }, ctx);
+    p.registrar(r.lote, 'Marcar', banco);
+    const d = p.desfazer(banco, ctx);
+    if ('recusado' in d) throw new Error(d.motivo);
+    const h = historicoDoAlvo(banco, L('C0001'), 0);
+    expect(h.map((e) => [e.lote, e.desfazLote])).toEqual([
+      [d.lote, r.lote],
+      [r.lote, null],
+    ]);
+  });
+
+  test('cada evento traz quantos eventos o lote tem no todo (também os de outros comentários), para a Ficha não juntar um lote que toca dois', () => {
+    const { banco } = novoProjeto();
+    const ctx = contexto();
+    const dois = aplicarLote(banco, { descricao: 'Dois', operacoes: [
+      { tipo: 'anotacao.criar', alvo: L('C0001'), texto: 'a' },
+      { tipo: 'anotacao.criar', alvo: L('C0002'), texto: 'b' },
+    ] }, ctx);
+    const um = aplicarLote(banco, { descricao: 'Um', operacoes: [{ tipo: 'estado.mudar', alvo: L('C0001'), valor: 'analisar' }] }, ctx);
+    expect(historicoDoAlvo(banco, L('C0001'), 0).map((e) => [e.lote, e.eventosDoLote])).toEqual([
+      [um.lote, 1],
+      [dois.lote, 2],
+    ]);
   });
 });

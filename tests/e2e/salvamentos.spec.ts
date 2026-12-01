@@ -106,7 +106,7 @@ test('ponto pela barra do topo: criar, mudar dois estados, restaurar (modo admin
     // Histórico → Salvamentos; sem o modo administrador, Restaurar fica desligado, com o motivo
     await historico(page).click();
     await expect(page.getByTestId('salvamentos')).toBeVisible();
-    await expect(page.getByText('A linha do tempo completa chega numa próxima versão.')).toBeVisible();
+    await expect(page.getByTestId('linha-do-tempo')).toBeVisible();
     const ponto = page.getByTestId('ponto').filter({ hasText: 'Antes das mudanças' });
     await expect(ponto).toHaveCount(1);
     await expect(ponto).toContainText('Pesquisador Teste');
