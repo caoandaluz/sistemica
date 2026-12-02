@@ -5,6 +5,10 @@ import { api, type ProjetoInstalado } from '../api';
 import { DialogoConfirmar } from '../componentes/DialogoConfirmar';
 import { Info } from '../componentes/Info';
 import { Credito } from '../componentes/Credito';
+import { Progresso } from '../componentes/Progresso';
+import { ROTULOS_TRABALHO } from '../../compartilhado/rotulos-trabalho';
+import { comProgresso } from '../estado/historicoTarefa';
+import { mensagemDoPacote } from './mensagemPacote';
 import { abrirProjetoDetalhado, carregarPreferencias, lojaApp, mudarPreferencia, restaurarGuiado, type ResultadoAbertura } from '../estado/app';
 import { dataHora, tamanho } from '../historico/formatos';
 import { useLoja } from '../estado/loja';
@@ -36,6 +40,8 @@ export function Inicio() {
   const [restaurando, setRestaurando] = useState(false);
   /** "Restaurar este" pergunta antes (o padrão é Cancelar). */
   const [confirmando, setConfirmando] = useState<BackupInfo | null>(null);
+  /** "Abrir pacote" em andamento (o diálogo, a instalação e a conferência do banco do pacote, que se pode cancelar). */
+  const [instalando, setInstalando] = useState(false);
   const a = api();
 
   // o projeto que estava aberto deixou de estar (restauração que falhou): a mensagem aparece aqui, uma vez
@@ -115,26 +121,31 @@ export function Inicio() {
     setErro(null);
     setAviso(null);
     setJaInstalado(null);
+    setInstalando(true);
     try {
-      const r = await a.projeto.abrirPacote();
+      // a conferência do banco de um pacote com o trabalho manda progresso e se pode cancelar (contrato 4.3)
+      const abrirPacoteDoPrincipal = a.projeto.abrirPacote;
+      const r = await comProgresso(ROTULOS_TRABALHO.bancoDoPacote, () => abrirPacoteDoPrincipal(), 'Instalando o pacote');
       if (!('erro' in r)) avisoDoEmbutidoEncerrado = true; // um aviso do embutido que chegue depois não aparece mais
       if ('erro' in r) {
-        if (r.erro === 'cancelado') return; // fechou o diálogo sem escolher: nada a dizer
         if (r.erro === 'ja-instalado') {
           setErro(`${r.detalhe} Use o projeto da lista ou abra-o por aqui.`);
           setJaInstalado(r.idProjeto);
           setProjetos(await a.projeto.listar());
-        } else if (r.erro === 'invalido') {
-          setErro(`Este pacote não pode ser instalado. ${r.detalhe ?? 'O arquivo não é um pacote do Sistemica.'}`);
-        } else {
-          setErro(r.detalhe ?? 'Não foi possível instalar o pacote. Confira o espaço livre no disco e tente de novo.');
+          return;
         }
+        // cancelado no diálogo: nada a dizer; cancelado na conferência: o detalhe, como aviso
+        const m = mensagemDoPacote(r);
+        if (m?.tipo === 'aviso') setAviso(m.texto);
+        else if (m) setErro(m.texto);
         return;
       }
       setProjetos(await a.projeto.listar());
       await abrir(r.idProjeto);
     } catch {
       setErro('Não foi possível abrir o pacote. Tente de novo.');
+    } finally {
+      setInstalando(false);
     }
   };
 
@@ -190,10 +201,11 @@ export function Inicio() {
           ))}
         </ul>
         <div className="linha">
-          <button type="button" className="botao botao-principal" onClick={() => void abrirPacote()}>
+          <button type="button" className="botao botao-principal" disabled={instalando} onClick={() => void abrirPacote()}>
             Abrir pacote
           </button>
-          <Info texto="O pacote é o arquivo .zip que você recebeu do pesquisador. Ele é instalado neste computador e fica na lista acima." />
+          <Info texto="O pacote é o arquivo .zip que você recebeu do pesquisador. Ele é instalado neste computador e fica na lista acima. Um pacote com o trabalho de outro computador é conferido antes de instalar; essa conferência pode levar um tempo e tem Cancelar." />
+          {instalando && <Progresso testid="inicio-progresso" aceita={(r) => r === ROTULOS_TRABALHO.bancoDoPacote} />}
         </div>
         {erro && (
           <div role="alert" data-testid="inicio-erro">

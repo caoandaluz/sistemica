@@ -1,10 +1,11 @@
 // Consultas de leitura sobre as tabelas de estado (contrato 4: `tabela.obter`, `tabela.linhas`, `comentario.obter`,
 // `livro.obter`, `historico.consultar`, `revisao.revisadosHoje`). Só leem; nenhuma muda o banco. A tabela inteira sai
 // de poucas consultas em lote (uma por tabela), montadas em memória, para as 4.335 linhas reais saírem de uma vez.
-import type { AplicacaoFicha, Alvo, CodigoInfo, EventoResumo, Ficha, Ironia, LinhaTabela, Posicao, EstadoRevisao, VideoId } from '../../compartilhado/tipos';
+import type { AplicacaoFicha, Alvo, CodigoInfo, EventoDaFicha, Ficha, Ironia, LinhaTabela, Posicao, EstadoRevisao, VideoId } from '../../compartilhado/tipos';
 import { localizarCitacao } from '../../origem/texto';
 import type { Banco } from './abrir';
 import { instrucao } from './aplicar';
+import { emLeitura, totalEventosDoLote } from './historico';
 import { ErroOperacao } from './motor';
 
 export const EVENTOS_POR_PAGINA = 50;
@@ -191,11 +192,20 @@ export function ficha(banco: Banco, alvo: Alvo): Ficha {
   };
 }
 
-/** Todos os códigos (ativos e desativados), na ordem, com o nº de comentários distintos com o código ativo. */
+/**
+ * Todos os códigos (ativos e desativados), na ordem, com o nº de comentários distintos com o código ativo. Comentário
+ * excluído não conta: é o mesmo conjunto das linhas da Tabela mestre (`linhasTabela`, `exclusao = ''`) e de `livro.exemplos`.
+ */
 export function codigosComContagem(banco: Banco): CodigoInfo[] {
   const contagem = new Map(
     (
-      instrucao(banco, 'SELECT codigo, count(*) AS n FROM (SELECT DISTINCT codigo, video, comentario FROM aplicacao WHERE ativa = 1) GROUP BY codigo').all() as {
+      instrucao(
+        banco,
+        `SELECT codigo, count(*) AS n FROM (
+           SELECT DISTINCT a.codigo, a.video, a.comentario FROM aplicacao a JOIN comentario c ON c.video = a.video AND c.id = a.comentario
+           WHERE a.ativa = 1 AND c.exclusao = ''
+         ) GROUP BY codigo`,
+      ).all() as {
         codigo: string;
         n: number;
       }[]
@@ -215,13 +225,20 @@ export function codigosComContagem(banco: Banco): CodigoInfo[] {
  * Eventos (de dados e de registro), mais recentes primeiro, 50 por página; `pagina` começa em 0.
  * Com `alvo`, só os eventos daquele comentário.
  */
-export function historicoDoAlvo(banco: Banco, alvo: Alvo | undefined, pagina: number): EventoResumo[] {
+export function historicoDoAlvo(banco: Banco, alvo: Alvo | undefined, pagina: number): EventoDaFicha[] {
   if (!Number.isSafeInteger(pagina) || pagina < 0) throw new ErroOperacao(`página inválida: ${pagina}`);
-  const sql = `SELECT e.n, e.lote, l.autor, l.criado_em AS criadoEm, e.tipo, e.alvo, e.antes, e.depois, l.descricao AS descricaoLote
+  const sql = `SELECT e.n, e.lote, l.autor, l.criado_em AS criadoEm, e.tipo, e.alvo, e.antes, e.depois, l.descricao AS descricaoLote,
+       l.desfaz_lote AS desfazLote
      FROM evento e JOIN lote l ON l.n = e.lote${alvo ? ' WHERE e.alvo = ?' : ''} ORDER BY e.n DESC LIMIT ? OFFSET ?`;
   const params: (string | number)[] = alvo ? [chave(alvo.video, alvo.id)] : [];
   params.push(EVENTOS_POR_PAGINA, pagina * EVENTOS_POR_PAGINA);
-  return (instrucao(banco, sql).all(...params) as EventoResumo[]).map((e) => ({ ...e }));
+  return emLeitura(banco, () => {
+    const linhas = instrucao(banco, sql).all(...params) as Omit<EventoDaFicha, 'eventosDoLote'>[];
+    // o total de cada lote (os eventos de outros comentários contam): uma busca por lote distinto da página
+    const totais = new Map<number, number>();
+    for (const e of linhas) if (!totais.has(e.lote)) totais.set(e.lote, totalEventosDoLote(banco, e.lote));
+    return linhas.map((e) => ({ ...e, eventosDoLote: totais.get(e.lote)! }));
+  });
 }
 
 /**

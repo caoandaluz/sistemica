@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, statSync, truncateSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import type { BackupInfo, LinhaTabela, PontoInfo } from '../../src/compartilhado/tipos';
 import { entrarNoProjeto, lancar, pacoteFicticio, pastaTemporaria } from './ajuda';
@@ -16,8 +17,8 @@ async function capturar(page: Page, nome: string): Promise<void> {
   if (pasta) await page.screenshot({ path: join(pasta, nome) });
 }
 
-async function abrir(): Promise<{ app: ElectronApplication; page: Page; dadosApp: string }> {
-  const r = await lancar({ pacote: await pacoteFicticio() });
+async function abrir(opcoes: { exportarPara?: string } = {}): Promise<{ app: ElectronApplication; page: Page; dadosApp: string }> {
+  const r = await lancar({ pacote: await pacoteFicticio(), ...opcoes });
   await entrarNoProjeto(r.page, 'Pesquisador Teste');
   await expect(r.page.getByTestId('grade')).toBeVisible();
   return r;
@@ -106,7 +107,7 @@ test('ponto pela barra do topo: criar, mudar dois estados, restaurar (modo admin
     // Histórico → Salvamentos; sem o modo administrador, Restaurar fica desligado, com o motivo
     await historico(page).click();
     await expect(page.getByTestId('salvamentos')).toBeVisible();
-    await expect(page.getByText('A linha do tempo completa chega numa próxima versão.')).toBeVisible();
+    await expect(page.getByTestId('linha-do-tempo')).toBeVisible();
     const ponto = page.getByTestId('ponto').filter({ hasText: 'Antes das mudanças' });
     await expect(ponto).toHaveCount(1);
     await expect(ponto).toContainText('Pesquisador Teste');
@@ -164,7 +165,8 @@ test('ponto pela barra do topo: criar, mudar dois estados, restaurar (modo admin
 });
 
 test('backups: lista com motivo em português, Fazer backup agora acrescenta uma linha, Exportar grava o arquivo, Restaurar volta o estado', async () => {
-  const { app, page } = await abrir();
+  const exportarPara = pastaTemporaria('sistemica-e2e-exportar-');
+  const { app, page } = await abrir({ exportarPara });
   try {
     await historico(page).click();
     await expect(page.getByTestId('salvamentos')).toBeVisible();
@@ -186,15 +188,24 @@ test('backups: lista com motivo em português, Fazer backup agora acrescenta uma
     await expect(manual).toContainText(/\d+(,\d)? (KB|MB)/);
     const idManual = (await manual.getAttribute('data-backup-id'))!;
 
-    // Exportar…: o diálogo de salvar é do principal (aqui trocado por um destino fixo)
-    const destino = join(pastaTemporaria('sistemica-e2e-exportar-'), 'copia.sqlite');
-    await app.evaluate(({ dialog }, f) => {
-      dialog.showSaveDialog = (async () => ({ canceled: false, filePath: f })) as never;
-    }, destino);
+    // Exportar…: com o gancho SISTEMICA_EXPORTAR_PARA não há diálogo (contrato 4.1, v1.9); se um diálogo aparecer, ele
+    // cancela. O arquivo é `<id>.sqlite` (o nome sugerido, com a extensão forçada), gravado pelo `.parcial`: uma
+    // exportação anterior com o mesmo nome é substituída e não sobra `.parcial`
+    await app.evaluate(({ dialog }) => {
+      dialog.showSaveDialog = (async () => ({ canceled: true, filePath: '' })) as never;
+    });
+    const destino = join(exportarPara, `${idManual}.sqlite`);
+    writeFileSync(destino, 'exportação anterior');
     await manual.getByRole('button', { name: 'Exportar…' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Backup exportado.' })).toBeVisible();
-    expect(existsSync(destino)).toBe(true);
-    expect(statSync(destino).size).toBeGreaterThan(0);
+    expect(readdirSync(exportarPara)).toEqual([`${idManual}.sqlite`]);
+    expect(readFileSync(destino).subarray(0, 16).toString('latin1')).toBe('SQLite format 3\u0000');
+    const exportado = new DatabaseSync(destino, { readOnly: true });
+    try {
+      expect((exportado.prepare('PRAGMA integrity_check').get() as { integrity_check: string }).integrity_check).toBe('ok');
+    } finally {
+      exportado.close();
+    }
 
     // um estado mudado depois do backup manual; Restaurar o backup exige o modo administrador
     await page.evaluate(() => window.sistemica.lote.aplicar({ descricao: 'Mudar estado', operacoes: [{ tipo: 'estado.mudar', alvo: { video: 'L', id: 'C0001' }, valor: 'analisar' }] }));

@@ -382,6 +382,21 @@ test('Agrupar com o projeto fictício: teclado, arraste, números pela união e 
     await expect(j.getByTestId('origem-rascunho')).toHaveText('(começou vazio: não há esquema ativo)');
     await expect(lb.locator('[role=option][tabindex="0"]')).toBeFocused();
 
+    // ---- o último "Desfazer no rascunho" desliga o botão: o foco vai para o seletor de esquema, não para o corpo da
+    // página (revisão da Etapa 3) ----
+    // cada passo espera o foco a que chega (não só a visibilidade): o foco do cartão espera um quadro, e na janela fria do
+    // primeiro teste do CI esse quadro podia cair depois do focus() ou do Enter abaixo
+    await arrastar(page, opcao(cats[1]!), j.getByTestId('novo-grupo'));
+    await expect(j.getByRole('textbox', { name: 'Nome do grupo' })).toBeFocused();
+    await page.keyboard.press('Escape'); // fica com o nome sugerido
+    await expect(j.getByRole('region', { name: 'Grupo Novo grupo', exact: true })).toBeFocused();
+    const desfazerRascunho = j.getByRole('button', { name: 'Desfazer no rascunho' });
+    await desfazerRascunho.focus();
+    await page.keyboard.press('Enter');
+    await expect(j.getByText('nenhum grupo ainda')).toBeVisible();
+    await expect(desfazerRascunho).toBeDisabled();
+    await expect(j.getByTestId('menu-esquemas').getByRole('button').first()).toBeFocused();
+
     expect(await j.innerText()).not.toMatch(/NaN|Infinity|undefined/);
 
     // ---- fechar e abrir de novo: o rascunho continua (é da sessão do projeto) ----
@@ -421,11 +436,11 @@ test('Agrupar depois de desfazer e refazer a aplicação de um esquema: o rascun
 
     // Ctrl+Z fora de campo de texto desfaz a aplicação (mudou: esquema): o rascunho sem mudanças acompanha
     await j.getByRole('heading', { level: 1 }).click();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(j.getByTestId('agrupar-mensagem')).toHaveText('O esquema ativo foi tirado; o rascunho recomeçou vazio.');
     await expect(obra).toHaveCount(0);
     await expect(j.getByTestId('origem-rascunho')).toHaveText('(começou vazio: não há esquema ativo)');
-    await page.keyboard.press('Control+y');
+    await page.keyboard.press('ControlOrMeta+y');
     await expect(j.getByTestId('agrupar-mensagem')).toHaveText('O esquema ativo mudou; o rascunho agora parte de "Obras".');
     await expect(obra).toBeVisible();
 
@@ -433,7 +448,7 @@ test('Agrupar depois de desfazer e refazer a aplicação de um esquema: o rascun
     await obra.getByRole('radio', { name: 'Fundir' }).check();
     await expect(j.getByTestId('origem-rascunho')).toHaveText('(com mudanças ainda não salvas)');
     await j.getByRole('heading', { level: 1 }).click();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(j.getByTestId('agrupar-mensagem')).toHaveText('O esquema ativo mudou. O seu rascunho continua como estava; use "Recomeçar do esquema ativo" para partir do novo.');
     await expect(obra.getByRole('radio', { name: 'Fundir' })).toBeChecked();
     expect(await page.evaluate(() => window.sistemica.esquema.ativo())).toBeNull();
@@ -849,7 +864,7 @@ test('Agrupar (9b): impacto, sugestões, salvar, simular (o Painel muda, a expor
     await aba(page, 'Painel').click();
     await expect(barraGrupo).toBeVisible();
     await page.getByTestId('painel').getByRole('heading', { level: 1 }).click();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect(barraGrupo).toHaveCount(0);
     await expect(page.getByTestId('painel').getByTestId('barra-recorte')).toContainText('Sem esquema de agrupamento');
     expect(await page.evaluate(() => window.sistemica.esquema.ativo())).toBeNull();
@@ -932,6 +947,16 @@ test('Agrupar depois de restaurar um backup pela interface (Salvamentos): o rasc
     await expect(campoNome).toHaveValue('Esquema restaurado (cópia)');
     await dialogo.getByRole('radio', { name: 'Substituir o esquema salvo "Esquema restaurado"' }).check();
     await expect(campoNome).toHaveValue('Esquema restaurado');
+    // a recusa de Substituir (nome de outro esquema salvo) é anunciada uma vez só: o alerta, e o campo (onde o foco
+    // volta) não a repete na descrição (revisão da Etapa 3)
+    await campoNome.fill('Proposta do especialista');
+    await dialogo.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await substituir.getByRole('button', { name: 'Substituir', exact: true }).click();
+    await expect(dialogo.getByRole('alert')).toHaveText('Já existe um esquema salvo com esse nome.');
+    await expect(campoNome).toBeFocused();
+    await expect(campoNome).toHaveAccessibleDescription('');
+    await expect(campoNome).toHaveAttribute('aria-invalid', 'true');
+    await campoNome.fill('Esquema restaurado');
     await dialogo.getByRole('button', { name: 'Salvar', exact: true }).click();
     await substituir.getByRole('button', { name: 'Substituir', exact: true }).click();
     await expect(dialogo).toHaveCount(0);

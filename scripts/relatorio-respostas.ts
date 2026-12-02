@@ -3,7 +3,7 @@
 // respostas (vídeo, ID, operação legível e o texto do comentário) e a aba "Conferência" com o SHA-256 das respostas de
 // cada grupo, como guardadas no banco. Lê uma cópia do banco numa pasta temporária: nada é gravado na pasta do projeto.
 // A saída fica FORA do repositório e fora da pasta do projeto. O console só mostra números, ids de grupo e hashes.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,30 @@ const REPOSITORIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 function dentro(pasta: string, alvo: string): boolean {
   const relativo = path.relative(pasta, alvo);
   return relativo === '' || (!relativo.startsWith('..') && !path.isAbsolute(relativo));
+}
+
+/**
+ * O caminho real (`realpath`), atravessando junções e links: da parte do caminho que já existe, mais o resto como
+ * está (o arquivo de saída, e talvez pastas, ainda não existem).
+ */
+function caminhoReal(p: string): string {
+  const resto: string[] = [];
+  let atual = path.resolve(p);
+  for (;;) {
+    try {
+      return path.join(realpathSync.native(atual), ...resto.reverse());
+    } catch {
+      const acima = path.dirname(atual);
+      if (acima === atual) return path.resolve(p);
+      resto.push(path.basename(atual));
+      atual = acima;
+    }
+  }
+}
+
+/** `alvo` cai em `pasta`, pelo caminho escrito ou pelo real (junções e links). */
+function dentroDeVerdade(pasta: string, alvo: string): boolean {
+  return dentro(pasta, alvo) || dentro(caminhoReal(pasta), caminhoReal(alvo));
 }
 
 export type GrupoRelatorio = { id: string; titulo: string; membros: number; operacoesNao: number; operacoesSim: number; sha256: string };
@@ -137,8 +161,8 @@ export async function gerarRelatorio(pastaProjeto: string, saida: string): Promi
   const destino = path.resolve(saida);
   if (path.extname(destino).toLowerCase() !== '.xlsx') throw new Error('A saída tem de ser um arquivo .xlsx.');
   // dado real nunca entra no repositório; e nada se grava na pasta do projeto
-  if (dentro(REPOSITORIO, destino)) throw new Error(`Saída dentro do repositório (${REPOSITORIO}); use uma pasta fora dele.`);
-  if (dentro(pasta, destino)) throw new Error('Saída dentro da pasta do projeto; use uma pasta fora dela.');
+  if (dentroDeVerdade(REPOSITORIO, destino)) throw new Error(`Saída dentro do repositório (${REPOSITORIO}); use uma pasta fora dele.`);
+  if (dentroDeVerdade(pasta, destino)) throw new Error('Saída dentro da pasta do projeto; use uma pasta fora dela.');
   const banco = path.join(pasta, 'projeto.sqlite');
   if (!existsSync(banco)) throw new Error(`Não há projeto.sqlite em ${pasta}.`);
   if (existsSync(`${banco}-journal`)) throw new Error('O projeto tem uma gravação pela metade (projeto.sqlite-journal). Abra e feche o projeto no Sistemica e tente de novo.');

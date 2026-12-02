@@ -1,5 +1,5 @@
 // Processo filho dos testes de morte de backups.test.ts, rodado com `node --import tsx`: faz um backup ou uma
-// restauração e para no rename que interessa (o do `.sqlite.parcial` do backup, ou o do `projeto.sqlite.restaurando`
+// restauração e para no rename (síncrono ou assíncrono) que interessa (o do `.sqlite.parcial` do backup, ou o do `projeto.sqlite.restaurando`
 // da restauração). Ali grava o arquivo de marca e fica parado até o pai matá-lo, como uma queda de energia.
 // Uso: backup-filho.ts <marca> backup <pastaProjeto> | backup-filho.ts <marca> restaurar <pastaProjeto> <idBackup>
 import fs from 'node:fs';
@@ -23,6 +23,15 @@ fs.renameSync = ((de: fs.PathLike, para: fs.PathLike) => {
   }
   original(de, para);
 }) as typeof fs.renameSync;
+// o fim do backup renomeia pelo `rename` de `node:fs/promises` (assíncrono, revisão final da Etapa 4, A-M2)
+const originalAssinc = fs.promises.rename;
+fs.promises.rename = (async (de: fs.PathLike, para: fs.PathLike) => {
+  if (parar(String(de))) {
+    fs.writeFileSync(marca, '');
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); // parado aqui até morrer
+  }
+  return originalAssinc(de, para);
+}) as typeof fs.promises.rename;
 syncBuiltinESMExports();
 
 void (async () => {

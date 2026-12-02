@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { CodigoOrigem } from '../../origem/codigos';
 import { lerCorpus } from '../../origem/corpus';
 import type { GrupoVerificar } from '../../origem/grupos';
@@ -22,11 +22,17 @@ export type ResultadoCriacao = { eventos: number; aplicacoes: number; comentario
 /**
  * Cria `projeto.sqlite` a partir de `origem/` (contrato 2.1): tudo numa transação, sem normalizar a origem,
  * com o evento 1 `projeto.criar`. O banco nasce na versão atual (v1.8: v2, com `ator_info` vazia); `versao` = 1 fabrica
- * o banco das Etapas 0 a 2, para os testes da migração. Recusa se o banco já existir.
+ * o banco das Etapas 0 a 2, para os testes da migração. Recusa se o banco já existir. `destino` (v1.9, `montarEstado`)
+ * cria o banco em outro arquivo, lendo a origem e o manifesto de `pastaProjeto` sem gravar nada nela.
  */
-export function criarBancoDaOrigem(pastaProjeto: string, agora: string = new Date().toISOString(), versao: number = VERSAO_BANCO): ResultadoCriacao {
+export function criarBancoDaOrigem(
+  pastaProjeto: string,
+  agora: string = new Date().toISOString(),
+  versao: number = VERSAO_BANCO,
+  destino: string = join(pastaProjeto, 'projeto.sqlite'),
+): ResultadoCriacao {
   const o = (arq: string) => join(pastaProjeto, 'origem', arq);
-  const caminhoBanco = join(pastaProjeto, 'projeto.sqlite');
+  const caminhoBanco = destino;
   if (existsSync(caminhoBanco)) throw new Error(`o banco já existe: ${caminhoBanco}`);
 
   const manifesto = lerJson<ManifestoLido>(join(pastaProjeto, 'manifesto.json'));
@@ -115,7 +121,7 @@ export function criarBancoDaOrigem(pastaProjeto: string, agora: string = new Dat
     sincronizarArquivo(provisorio);
     if (existsSync(caminhoBanco)) throw new Error(`o banco já existe: ${caminhoBanco}`);
     renameSync(provisorio, caminhoBanco);
-    sincronizarPasta(pastaProjeto);
+    sincronizarPasta(dirname(caminhoBanco));
     return { eventos: 1, aplicacoes: nAplic, comentarios: corpus.length, momentos: nMomentos };
   } catch (e) {
     try {

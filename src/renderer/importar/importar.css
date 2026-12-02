@@ -1,0 +1,72 @@
+/* Aba Importar e exportar e tela de diferenças. Contraste de texto >= 4,5:1 nas duas aparências (tokens do tema; o amarelo
+   do conflito é o mesmo par fundo/texto do Histórico). Laje e Eduardo vão na cor e no nome: texto branco sobre #2f6fb3 e
+   #b3562f passa de 4,5:1. */
+.tela.imp-tela { max-width: 1100px; }
+.imp-secao { margin: 18px 0 28px; }
+.imp-secao h2 { margin: 0; }
+.imp-cartoes { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin: 10px 0; align-items: start; }
+.imp-cartao { padding: 14px 16px; display: grid; gap: 8px; justify-items: start; }
+.imp-cartao h3 { margin: 0; font-size: 1.05rem; }
+.imp-opcao { display: inline-flex; align-items: center; gap: 6px; }
+.imp-nota { margin: 0; font-size: 0.9rem; }
+.imp-mensagem { margin: 8px 0; font-weight: 600; }
+.imp-mensagem-erro { color: #b3261e; }
+body.tema-escuro .imp-mensagem-erro { color: #ff8a80; }
+.imp-avisos { padding-left: 1.2em; display: grid; gap: 4px; overflow-wrap: anywhere; max-height: 18em; overflow: auto; }
+
+.form-planilha { display: grid; gap: 2px; justify-items: start; }
+.form-planilha .campo { margin: 6px 0; flex-direction: column; align-items: flex-start; gap: 4px; }
+.form-planilha-nota { font-size: 0.85rem; max-width: 34em; }
+
+.progresso { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.progresso-barra { width: 160px; height: 10px; accent-color: var(--acento); }
+
+/* diferenças */
+.diferencas-tela { margin-top: 12px; }
+.diferencas-tela h2 { margin: 0; }
+.dif-arquivo { overflow-wrap: anywhere; font-weight: 600; }
+.dif-resumo { margin: 12px 0; padding: 14px 16px; }
+.dif-resumo h3 { margin: 0; font-size: 1rem; }
+.dif-numeros { display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 8px 0 0; }
+.dif-numeros div { display: grid; }
+.dif-numeros dt { font-size: 0.85rem; color: var(--suave); }
+.dif-numeros dd { margin: 0; font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dif-alerta { background: var(--amarelo-fundo); color: var(--amarelo-texto); border: 1px solid var(--amarelo-borda); border-radius: 8px; padding: 8px 10px; margin: 10px 0 0; }
+.dif-controles { flex-wrap: wrap; margin: 6px 0; }
+.dif-filtro { margin: 4px 16px 4px 0; }
+.dif-agrupar { display: inline-flex; align-items: center; gap: 6px; }
+.dif-rodape { margin: 12px 0; flex-wrap: wrap; }
+
+.dif-rolagem { position: relative; height: min(62vh, 760px); min-height: 260px; overflow: auto; border: 1px solid var(--linha); border-radius: 10px; background: var(--fundo); }
+.dif-miolo { position: relative; }
+.dif-linha { position: absolute; left: 0; right: 0; padding: 4px 10px; box-sizing: border-box; }
+.dif-linha-grupo { padding-top: 12px; }
+.dif-grupo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dif-chip { display: inline-flex; border-radius: 6px; overflow: hidden; color: #ffffff; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.dif-chip > span { padding: 1px 8px; }
+.dif-chip-video { font-weight: 700; background: rgb(0 0 0 / 0.22); }
+
+.dif-item { background: var(--superficie); border: 1px solid var(--linha); border-radius: 8px; padding: 8px 12px; }
+.dif-item:focus-within { box-shadow: 0 0 0 2px var(--foco); }
+.dif-conflito { border-left: 4px solid var(--amarelo-borda); }
+.dif-item-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.dif-item-cab input[type='checkbox'] { width: 18px; height: 18px; }
+.dif-item-titulo { display: inline-flex; gap: 8px; align-items: baseline; font-weight: 600; cursor: pointer; }
+.dif-codigo { font-weight: 400; overflow-wrap: anywhere; }
+.dif-selo-desmarcada { background: var(--amarelo-fundo); color: var(--amarelo-texto); border-color: var(--amarelo-borda); font-weight: 600; font-size: 0.8rem; }
+.dif-selo-conflito { background: var(--amarelo-fundo); color: var(--amarelo-texto); border-color: var(--amarelo-borda); font-weight: 600; font-size: 0.8rem; }
+.dif-depende { margin: 4px 0 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+.dif-valores { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 6px 0 0; }
+.dif-valores dt { font-size: 0.8rem; color: var(--suave); }
+.dif-valores dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dif-valor-arquivo dd { font-weight: 600; }
+.dif-valor-agora-conflito dd { background: var(--amarelo-fundo); color: var(--amarelo-texto); border-radius: 4px; padding: 0 4px; }
+.dif-vazio { font-style: italic; }
+
+.dif-erros { display: grid; gap: 10px; }
+.dif-mensagens h3 { font-size: 1rem; margin: 4px 0; }
+.dif-mensagens ul { margin: 0; padding-left: 1.2em; display: grid; gap: 3px; max-height: 24em; overflow: auto; overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+  .dif-valores { grid-template-columns: 1fr; }
+}

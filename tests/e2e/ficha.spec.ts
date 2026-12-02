@@ -1,4 +1,4 @@
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { entrarNoProjeto, lancar, pacoteFicticio } from './ajuda';
 
 // Ficha do comentário com o preload real e o pacote fictício (48 comentários elegíveis).
@@ -247,4 +247,133 @@ test('Ficha: criar uma anotação e editá-la duas vezes logo depois é um passo
   await expect(page.getByTestId('anotacao')).toContainText('rascunho melhor ainda');
 
   await app.close();
+});
+
+/** Contraste WCAG entre a cor do texto e o fundo efetivo de um elemento. */
+async function contrasteDe(el: Locator): Promise<number> {
+  return el.evaluate((e) => {
+    const rgb = (s: string) => (s.match(/[\d.]+/g) ?? []).map(Number);
+    const lum = ([r, g, b]: number[]) => {
+      const c = [r!, g!, b!].map((x) => {
+        const v = x / 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!;
+    };
+    let fundo: number[] | null = null;
+    for (let n: Element | null = e; n && !fundo; n = n.parentElement) {
+      const b = rgb(getComputedStyle(n).backgroundColor);
+      if (b.length === 3 || (b.length === 4 && b[3]! > 0.9)) fundo = b.slice(0, 3);
+    }
+    const a = lum(rgb(getComputedStyle(e).color));
+    const b = lum(fundo ?? [255, 255, 255]);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+}
+
+const rail = (page: Page, nome: string) => page.getByRole('navigation', { name: 'Painéis laterais' }).getByRole('button', { name: nome, exact: true });
+
+test('Ficha: com esquema ativo, cada código mostra o grupo (agrupar ou fundir); a simulação não muda; ControlOrMeta+z e some, ControlOrMeta+y volta', async () => {
+  test.setTimeout(180_000);
+  const { app, page } = await abrir();
+  try {
+    await entrarNaTabela(page);
+    const agoraNao = page.getByRole('button', { name: 'Agora não' });
+    if (await agoraNao.isVisible()) await agoraNao.click();
+
+    // dois esquemas salvos (o salvar não grava no registro); nenhum ativo ainda
+    const elogios = { formato: 1 as const, nome: 'Elogios', grupos: [{ id: 'elogios', nome: 'Elogios em geral', modo: 'agrupar' as const, codigos: ['ELOGIO-DEBATE', 'ELOGIO-VIDEO'] }] };
+    const fundido = { formato: 1 as const, nome: 'Elogio único', grupos: [{ id: 'elogio-unico', nome: 'Elogio fundido', modo: 'fundir' as const, codigos: ['ELOGIO-DEBATE', 'ELOGIO-VIDEO'] }] };
+    for (const e of [elogios, fundido]) expect(await page.evaluate((c) => window.sistemica.esquema.salvar({ conteudo: c }), e)).toEqual({ id: expect.any(Number) });
+
+    // sem esquema ativo: a Ficha não mostra nada do esquema
+    await abrirFicha(page, 'Muy clara la explicación');
+    await expect(page.getByTestId('cartao-codigo')).toHaveCount(1);
+    await expect(page.getByTestId('esquema-ativo-ficha')).toHaveCount(0);
+    await expect(page.getByTestId('cartao-grupo')).toHaveCount(0);
+
+    // modo administrador (Configurações), depois aplicar o esquema "Elogios" pela janela Agrupar
+    await page.getByRole('button', { name: 'Configurações' }).click();
+    await page.getByLabel('Modo administrador').check();
+    await expect.poll(async () => (await page.evaluate(() => window.sistemica.preferencias.obter())).modoAdministrador).toBe(true);
+    await page.getByRole('button', { name: 'Voltar', exact: true }).click();
+    await expect(page.getByTestId('ficha')).toBeVisible();
+    await rail(page, 'Agrupar').click();
+    const j = page.getByTestId('janela-agrupar');
+    await expect(j.getByTestId('agrupar-listbox')).toBeVisible();
+    const barra = j.getByTestId('barra-esquema');
+    await barra.getByRole('button', { name: /^Esquema: .*, abrir outro esquema no rascunho$/ }).click();
+    await page.getByRole('menu', { name: 'Esquemas' }).getByRole('menuitem', { name: 'Elogios', exact: true }).click();
+    await expect(j.getByTestId('nome-rascunho')).toHaveText('Elogios');
+    await barra.getByRole('button', { name: 'Aplicar', exact: true }).click();
+    await page.getByTestId('dialogo-confirmar').getByRole('button', { name: 'Aplicar', exact: true }).click();
+    await expect(j.getByTestId('agrupar-mensagem')).toContainText('Esquema "Elogios" aplicado');
+
+    // a Ficha aberta por baixo já mostra o esquema e o grupo do código, sem recarregar
+    await page.getByRole('button', { name: 'Fechar janela' }).click();
+    await expect(page.getByTestId('esquema-ativo-ficha')).toHaveText('Esquema ativo: Elogios');
+    const cartao = page.getByTestId('cartao-codigo');
+    await expect(cartao).toHaveCount(1);
+    await expect(cartao.getByTestId('cartao-grupo')).toHaveText('Grupo: Elogios em geral (agrupar)');
+    expect(await contrasteDe(cartao.getByTestId('cartao-grupo'))).toBeGreaterThanOrEqual(4.5);
+    expect(await contrasteDe(page.getByTestId('esquema-ativo-ficha'))).toBeGreaterThanOrEqual(4.5);
+    // e no tema escuro
+    await page.evaluate(() => document.body.classList.add('tema-escuro'));
+    expect(await contrasteDe(cartao.getByTestId('cartao-grupo'))).toBeGreaterThanOrEqual(4.5);
+    expect(await contrasteDe(page.getByTestId('esquema-ativo-ficha'))).toBeGreaterThanOrEqual(4.5);
+    await page.evaluate(() => document.body.classList.remove('tema-escuro'));
+    // os códigos do comentário continuam os originais
+    await expect(cartao).toContainText('Elogio ao vídeo');
+    // o "i" diz que a Ficha segue o esquema ativo, nunca a simulação
+    const infoEsquema = faixa(page).getByTestId('esquema-ativo-ficha').locator('xpath=following-sibling::*[1]').getByRole('button', { name: 'Explicação' });
+    await infoEsquema.click();
+    await expect(page.getByRole('tooltip')).toContainText('uma simulação');
+    await expect(page.getByRole('tooltip')).toContainText('sempre o esquema ativo');
+    await page.keyboard.press('Escape');
+
+    // a simulação de outro esquema não muda o que a Ficha mostra (A14)
+    await rail(page, 'Agrupar').click();
+    await expect(j.getByTestId('agrupar-listbox')).toBeVisible();
+    await barra.getByRole('button', { name: /^Esquema: .*, abrir outro esquema no rascunho$/ }).click();
+    await page.getByRole('menu', { name: 'Esquemas' }).getByRole('menuitem', { name: 'Elogio único', exact: true }).click();
+    await expect(j.getByTestId('nome-rascunho')).toHaveText('Elogio único');
+    await barra.getByTestId('botao-simular').click();
+    await expect(page.getByTestId('faixa-simulacao')).toContainText('Simulação do esquema Elogio único');
+    await page.getByRole('button', { name: 'Fechar janela' }).click();
+    await expect(page.getByTestId('esquema-ativo-ficha')).toHaveText('Esquema ativo: Elogios');
+    await expect(cartao.getByTestId('cartao-grupo')).toHaveText('Grupo: Elogios em geral (agrupar)');
+    await page.getByTestId('faixa-simulacao').getByRole('button', { name: 'Parar simulação em todas as telas' }).click();
+    await expect(page.getByTestId('faixa-simulacao')).toHaveCount(0);
+
+    // outro esquema ativo, no modo fundir: o rótulo muda; e o grupo some com o ControlOrMeta+z
+    await rail(page, 'Agrupar').click();
+    await expect(j.getByTestId('agrupar-listbox')).toBeVisible();
+    const confirmar = page.getByTestId('dialogo-confirmar');
+    if ((await j.getByTestId('nome-rascunho').innerText()) !== 'Elogio único') {
+      await barra.getByRole('button', { name: /^Esquema: .*, abrir outro esquema no rascunho$/ }).click();
+      await page.getByRole('menu', { name: 'Esquemas' }).getByRole('menuitem', { name: 'Elogio único', exact: true }).click();
+      if (await confirmar.isVisible()) await confirmar.getByRole('button', { name: 'Abrir', exact: true }).click();
+    }
+    await expect(j.getByTestId('nome-rascunho')).toHaveText('Elogio único');
+    await barra.getByRole('button', { name: 'Aplicar', exact: true }).click();
+    await confirmar.getByRole('button', { name: 'Aplicar', exact: true }).click();
+    await expect(j.getByTestId('agrupar-mensagem')).toContainText('Esquema "Elogio único" aplicado');
+    await page.getByRole('button', { name: 'Fechar janela' }).click();
+    await expect(page.getByTestId('esquema-ativo-ficha')).toHaveText('Esquema ativo: Elogio único');
+    await expect(cartao.getByTestId('cartao-grupo')).toHaveText('Grupo: Elogio fundido (fundir)');
+
+    await page.getByTestId('ficha-id').click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.getByTestId('esquema-ativo-ficha')).toHaveText('Esquema ativo: Elogios');
+    await expect(cartao.getByTestId('cartao-grupo')).toHaveText('Grupo: Elogios em geral (agrupar)');
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.getByTestId('esquema-ativo-ficha')).toHaveCount(0);
+    await expect(page.getByTestId('cartao-grupo')).toHaveCount(0);
+    expect(await page.evaluate(() => window.sistemica.esquema.ativo())).toBeNull();
+    // refazer traz o grupo de volta
+    await page.keyboard.press('ControlOrMeta+y');
+    await expect(cartao.getByTestId('cartao-grupo')).toHaveText('Grupo: Elogios em geral (agrupar)');
+  } finally {
+    await app.close();
+  }
 });

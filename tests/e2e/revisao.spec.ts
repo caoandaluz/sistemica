@@ -124,27 +124,70 @@ test('Recusar todos em r13-h3 pede confirmação, tira os códigos e um Ctrl+Z d
   }
 });
 
-test('a recusa do principal aparece com o motivo, sem ser engolida', async () => {
+test('troca com um comentário mexido à mão (D1): o diálogo lista o rótulo, Cancelar não grava, Confirmar vale para o grupo inteiro e Ctrl+Z devolve a correção', async () => {
   const { app, page } = await abrir('*');
   try {
-    // "sim" em r10-h4 marca os membros como Confiável; depois, um membro é mexido à mão (modo administrador não é
-    // preciso para o estado) e a troca da resposta é recusada com o motivo do principal
+    // "sim" em r10-h4 leva os membros a Confiável; depois, um membro é mexido à mão (o estado não pede o modo
+    // administrador) e a troca para "não" pede confirmação, com o rótulo dele
     await page.getByTestId('chip-r10-h4').click();
     await page.getByRole('button', { name: 'Aprovar todos (sim)' }).click();
     await expect(page.getByTestId('resposta-atual')).toHaveText('sim');
-    const membros = (await page.evaluate(() => window.sistemica.verificar.membros({ grupo: 'r10-h4' }))) as Alvo[];
-    const alvo = membros[0]!;
+    const alvo = { video: 'L' as const, id: 'C0018' };
     const r = await page.evaluate((a) => window.sistemica.lote.aplicar({ descricao: 'à mão', operacoes: [{ tipo: 'estado.mudar', alvo: a, valor: 'analisar' }] }), alvo);
     expect(r).toMatchObject({ lote: expect.any(Number) });
+    const estadoDe = async () => (await linhasDe(page, [alvo]))[0]!.estado;
+    const ultimoLote = async () => (await page.evaluate(() => window.sistemica.historico.consultar({ pagina: 0 })) as { lote: number }[])[0]!.lote;
+    const loteAntes = await ultimoLote();
 
     await page.getByRole('button', { name: 'Recusar todos (não)' }).click();
     await page.getByRole('button', { name: 'Confirmar recusa' }).click();
-    const recusa = page.getByTestId('resposta-recusa');
-    await expect(recusa).toContainText('Não foi possível responder');
-    await expect(recusa).toContainText(/mudou depois da resposta atual/);
-    // o aviso da janela também mostra o motivo
-    await expect(page.getByRole('status')).toContainText(/mudou depois da resposta atual/);
+    const dialogo = page.getByTestId('confirmar-pedido');
+    await expect(dialogo).toBeVisible();
+    await expect(page.getByTestId('texto-pedido')).toHaveText(
+      'Estes comentários foram mexidos à mão, ou por outra resposta ou importação: Laje C0018. Trocar a resposta vale para o grupo inteiro e substitui essas mudanças. Ctrl+Z desfaz.',
+    );
+    // o foco começa em Cancelar
+    await expect(dialogo.getByRole('button', { name: 'Cancelar' })).toBeFocused();
+    // Ctrl+Z com o diálogo aberto não faz nada, nem com o foco fora dele
+    const pilhaAntes = await page.evaluate(() => window.sistemica.pilha.obter());
+    await page.keyboard.press('ControlOrMeta+z');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(dialogo).toBeVisible();
+    expect(await page.evaluate(() => window.sistemica.pilha.obter())).toEqual(pilhaAntes);
+    expect(await ultimoLote()).toBe(loteAntes);
+    expect(await estadoDe()).toBe('analisar');
+    await dialogo.getByRole('button', { name: 'Cancelar' }).click();
+    await expect(dialogo).toHaveCount(0);
     await expect(page.getByTestId('resposta-atual')).toHaveText('sim');
+    expect(await ultimoLote()).toBe(loteAntes);
+    expect(await estadoDe()).toBe('analisar');
+    // o foco volta ao botão que abriu o pedido
+    await expect(page.getByRole('button', { name: 'Recusar todos (não)' })).toBeFocused();
+
+    // Esc fecha como Cancelar, sem gravar
+    await page.getByRole('button', { name: 'Recusar todos (não)' }).click();
+    await page.getByRole('button', { name: 'Confirmar recusa' }).click();
+    await expect(dialogo).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialogo).toHaveCount(0);
+    expect(await ultimoLote()).toBe(loteAntes);
+
+    // de novo, e Confirmar: o grupo inteiro fica como o "não" pede, inclusive o membro mexido à mão
+    await page.getByRole('button', { name: 'Recusar todos (não)' }).click();
+    await page.getByRole('button', { name: 'Confirmar recusa' }).click();
+    await dialogo.getByRole('button', { name: 'Confirmar' }).click();
+    await expect(page.getByTestId('resposta-atual')).toHaveText('não');
+    await expect(page.getByTestId('resposta-avisos')).toContainText('Mudanças substituídas em: Laje C0018');
+    expect(await estadoDe()).toBe('nao_revisado');
+
+    // um Ctrl+Z devolve a resposta e exatamente a correção manual
+    await page.getByRole('heading', { name: 'Revisão', exact: true }).click();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(page.getByTestId('resposta-atual')).toHaveText('sim');
+    expect(await estadoDe()).toBe('analisar');
+    // o resultado da resposta desfeita sai da tela (revisão da Etapa 2): os avisos falavam de uma resposta que não vale mais
+    await expect(page.getByTestId('resposta-avisos')).toHaveCount(0);
   } finally {
     await app.close();
   }
@@ -337,7 +380,7 @@ test('teclado: Enter salva e avança, Enter no campo de comentário quebra a lin
 
     // Ctrl+Enter no campo de comentário também salva e avança
     await campo.fill('ok');
-    await campo.press('Control+Enter');
+    await campo.press('ControlOrMeta+Enter');
     await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(c!));
     expect((await fichaDe(page, b!)).anotacoes.map((x) => x.texto)).toEqual(['ok']);
 
@@ -518,6 +561,8 @@ test('com mudanças não gravadas, o "x" e o Pular perguntam antes; "Abrir ficha
     await janela(page).getByRole('button', { name: 'Pular' }).click();
     await pergunta.getByRole('button', { name: 'Descartar', exact: true }).click();
     await expect(page.getByTestId('rapida-titulo')).toHaveText(tituloDe(b!));
+    // o botão Descartar saiu da tela: o foco fica na janela, não no corpo da página (revisão da Etapa 2)
+    await expect(janela(page)).toBeFocused();
     expect(await n(app, 'lote.aplicar')).toBe(0);
     expect((await fichaDe(page, a!)).anotacoes).toEqual([]);
 

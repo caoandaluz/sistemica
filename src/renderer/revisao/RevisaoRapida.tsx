@@ -176,7 +176,11 @@ function Janela({ alvo }: { alvo: Alvo }) {
     const o = descartar;
     setDescartar(null);
     if (o === 'fechar') fecharRapida();
-    else if (o === 'pular') avancar();
+    else if (o === 'pular') {
+      avancar();
+      // o botão Descartar sai da tela: o foco fica na janela, e não no corpo da página (revisão da Etapa 2)
+      caixa.current?.focus();
+    }
   };
   // "Abrir ficha completa" grava antes o que há no rascunho, como um lote só; se o principal recusar, fica aqui (o aviso traz o motivo)
   const abrirFicha = async () => {

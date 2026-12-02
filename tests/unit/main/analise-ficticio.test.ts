@@ -37,9 +37,9 @@ describe('projeto fictício: os excluídos ficam fora de tudo', () => {
       ).map((r) => [`cat:${r.codigo}`, r.n]),
     );
     for (const c of porCategoria(ix)) expect([c.id, c.total]).toEqual([c.id, sql.get(c.id) ?? 0]);
-    // a contagem do livro (que olha todos os comentários) tem a aplicação do excluído; o índice não
+    // (Tarefa 13) a contagem do livro também deixa de fora o excluído: é a mesma do índice, das linhas da Tabela e de livro.exemplos
     const apoio = porCategoria(ix).find((c) => c.id === 'cat:APOIO-OBRA')!;
-    expect(livro.find((c) => c.id === 'APOIO-OBRA')!.comentarios).toBe(apoio.total + 1);
+    expect(livro.find((c) => c.id === 'APOIO-OBRA')!.comentarios).toBe(apoio.total);
   });
 });
 

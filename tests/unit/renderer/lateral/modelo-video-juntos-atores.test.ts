@@ -12,6 +12,7 @@ import {
   listaDeVideo,
   minutosDoEixo,
   paisesEmUso,
+  motivoConfirmarDesligado,
   pedidoDeConfirmacao,
   pontosDoVideo,
   semMomentoNoVideo,
@@ -162,6 +163,13 @@ describe('Atores', () => {
     expect(pedidoDeConfirmacao(a('Carla'))).toEqual({ ator: 'Carla', pais: 'Argentina', tipo: 'governo' });
     expect(pedidoDeConfirmacao(a('Bruno'))).toBeNull(); // já corrigido
     expect(pedidoDeConfirmacao(a('Desconhecido'))).toBeNull(); // sem classificação: nada a confirmar
+  });
+
+  test('"Confirmar sugestão" desligado sempre diz por quê: gravando, ou com os campos mexidos; ligado, sem motivo', () => {
+    expect(motivoConfirmarDesligado({ salvando: true, mexido: false })).toBe('Gravando a classificação…');
+    expect(motivoConfirmarDesligado({ salvando: true, mexido: true })).toBe('Gravando a classificação…');
+    expect(motivoConfirmarDesligado({ salvando: false, mexido: true })).toBe('Salve as mudanças, ou desfaça-as, para confirmar a sugestão como ela está.');
+    expect(motivoConfirmarDesligado({ salvando: false, mexido: false })).toBeNull();
   });
 
   test('desfazer a correção: "Voltar à sugestão" se a lista embutida tem sugestão, "Limpar classificação" se não; só para o corrigido', () => {

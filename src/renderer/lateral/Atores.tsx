@@ -23,6 +23,7 @@ import {
   edicaoDeAtor,
   grupoDePaises,
   listaDeAtores,
+  motivoConfirmarDesligado,
   paisesEmUso,
   pedidoDeConfirmacao,
   tabelaDeAtores,
@@ -58,8 +59,10 @@ function FormDoAtor({ ator, idLista, salvando, aoSalvar, aoVoltar, aoCancelar }:
   const idPais = useId();
   const idTipo = useId();
   const idErro = useId();
+  const idMotivo = useId();
   const edicao = edicaoDeAtor(ator.ator, { pais: ator.paisEscrito, tipo: ator.tipo }, { pais, tipo });
   const confirmacao = pedidoDeConfirmacao(ator);
+  const motivoConfirmar = confirmacao ? motivoConfirmarDesligado({ salvando, mexido: edicao.pode }) : null;
   const volta = acaoDeVolta(ator);
   useEffect(() => campo.current?.focus(), []);
 
@@ -109,12 +112,17 @@ function FormDoAtor({ ator, idLista, salvando, aoSalvar, aoVoltar, aoCancelar }:
         <button
           type="button"
           className="botao"
-          disabled={salvando || edicao.pode}
-          title={edicao.pode ? 'Salve as mudanças, ou desfaça-as, para confirmar a sugestão como ela está.' : undefined}
+          disabled={motivoConfirmar !== null}
+          aria-describedby={motivoConfirmar ? idMotivo : undefined}
           onClick={() => aoSalvar(confirmacao)}
         >
           Confirmar sugestão
         </button>
+      )}
+      {motivoConfirmar && (
+        <span id={idMotivo} className="atores-form-motivo suave">
+          {motivoConfirmar}
+        </span>
       )}
       {volta && (
         <button type="button" className="botao" disabled={salvando} onClick={aoVoltar}>

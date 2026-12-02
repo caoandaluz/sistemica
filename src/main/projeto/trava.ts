@@ -6,7 +6,7 @@ import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { removerComTentativas, renomearComTentativas } from '../backup/backups';
+import { removerComTentativas, renomearComTentativas } from '../tentativas';
 
 export const ARQUIVO_TRAVA = 'projeto.trava';
 /** Sem renovação por mais que isto, a trava é velha. */

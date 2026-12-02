@@ -9,10 +9,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import type { BackupInfo, MotivoBackup } from '../../../src/compartilhado/tipos';
 import {
-  classificarFalhaDoBanco, comTentativas, conferirCopia, copiarBancoFechado, criarBackup, ErroBackup, exportarBackup, limparSobras, listarBackups,
+  classificarFalhaDoBanco, comTentativas, conferirCopia, copiarBancoFechado, criarBackup, ErroBackup, exportarBackup, guardarComoBackup, limparSobras, listarBackups,
   recuperarRestauracaoInterrompida, restaurarBackup, rotacionar, usarTrabalhadorBackup,
 } from '../../../src/main/backup/backups';
-import { abrirBanco, type Banco } from '../../../src/main/db/abrir';
+import { abrirBanco, copiaInstantanea, type Banco } from '../../../src/main/db/abrir';
 import { aplicarLote } from '../../../src/main/db/motor';
 import { abrirProjeto, fecharProjeto } from '../../../src/main/projeto/projetos';
 import { contexto, limparProjetos, novoProjeto, um } from './projeto-teste';
@@ -169,6 +169,24 @@ describe('criarBackup e listarBackups', () => {
     expect(lerArquivo(arq)).toEqual({ integro: 'ok', evento: ultimo(banco) });
     expect(nomes(pastaBackups(pasta))).toEqual([`${id}.json`, `${id}.sqlite`]);
     expect(listarBackups(pasta)).toEqual([info]);
+  });
+
+  test('lote gravado enquanto o backup está em andamento: o evento do nome e do .json é o último evento que está na cópia', async () => {
+    const { pasta, banco } = novoProjeto();
+    try {
+      const antes = ultimo(banco);
+      const backup = criarBackup(banco, pasta, 'manual');
+      // um lote que chega pelo IPC na primeira espera do backup (o principal é uma thread só)
+      mudarEstado(banco, 'C0001', 'confiavel');
+      const { info } = await backup;
+      expect(ultimo(banco)).toBe(antes + 1);
+      const copia = lerArquivo(join(pastaBackups(pasta), `${info.id}.sqlite`));
+      expect(info.evento).toBe(copia.evento);
+      expect(info.id).toMatch(new RegExp(`-e${copia.evento}-manual(-\\d+)?$`));
+      expect(info.evento).toBe(antes); // a cópia sai antes de qualquer espera
+    } finally {
+      banco.fechar();
+    }
   });
 
   test('dois backups no mesmo segundo recebem ids distintos; a lista vem do mais recente para o mais antigo', async () => {
@@ -350,10 +368,43 @@ describe('criarBackup e listarBackups', () => {
     const { info } = await criarBackup(banco, pasta, 'manual');
     const destino = join(novaPasta('exportado'), 'copia.sqlite');
     mkdirSync(dirname(destino), { recursive: true });
-    exportarBackup(pasta, info.id, destino);
+    await exportarBackup(pasta, info.id, destino);
     expect(sha(destino)).toBe(sha(join(pastaBackups(pasta), `${info.id}.sqlite`)));
-    expect(() => exportarBackup(pasta, '20990101-000000-e1-manual', destino)).toThrow(ErroBackup);
-    expect(() => exportarBackup(pasta, '../projeto', destino)).toThrow(ErroBackup);
+    expect(nomes(dirname(destino))).toEqual(['copia.sqlite']);
+    await expect(exportarBackup(pasta, '20990101-000000-e1-manual', destino)).rejects.toThrow(ErroBackup);
+    await expect(exportarBackup(pasta, '../projeto', destino)).rejects.toThrow(ErroBackup);
+  });
+
+  test('exportarBackup grava por .parcial: a cópia que falha no meio deixa intacto o arquivo anterior com o mesmo nome e não deixa .parcial', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    const destino = join(novaPasta('exportado-falha'), `${info.id}.sqlite`);
+    mkdirSync(dirname(destino), { recursive: true });
+    const anterior = Buffer.from('exportação anterior, que tem de ficar como está');
+    writeFileSync(destino, anterior);
+    let copiouPara = '';
+    const copiar = async (de: string, para: string) => {
+      copiouPara = para;
+      // metade do arquivo gravada, e o pen drive sai
+      writeFileSync(para, readFileSync(de).subarray(0, 4096));
+      throw Object.assign(new Error('ENOSPC: simulado'), { code: 'ENOSPC' });
+    };
+    await expect(exportarBackup(pasta, info.id, destino, { copiar })).rejects.toMatchObject({ name: 'ErroBackup', message: 'Não foi possível exportar o backup.' });
+    expect(copiouPara).toBe(`${destino}.parcial`); // a cópia nunca escreve no destino
+    expect(readFileSync(destino).equals(anterior)).toBe(true);
+    expect(nomes(dirname(destino))).toEqual([`${info.id}.sqlite`]);
+  });
+
+  test('exportarBackup substitui o arquivo anterior com o mesmo nome quando a cópia termina', async () => {
+    const { pasta, banco } = novoProjeto();
+    const { info } = await criarBackup(banco, pasta, 'manual');
+    const destino = join(novaPasta('exportado-substitui'), `${info.id}.sqlite`);
+    mkdirSync(dirname(destino), { recursive: true });
+    writeFileSync(destino, 'velho');
+    await exportarBackup(pasta, info.id, destino);
+    expect(sha(destino)).toBe(sha(join(pastaBackups(pasta), `${info.id}.sqlite`)));
+    expect(lerArquivo(destino).integro).toBe('ok');
+    expect(nomes(dirname(destino))).toEqual([`${info.id}.sqlite`]);
   });
 
   test('exportarBackup recusa a cópia danificado (ela só vale com o diário ao lado)', async () => {
@@ -365,13 +416,13 @@ describe('criarBackup e listarBackups', () => {
     mkdirSync(dirname(destino), { recursive: true });
     let e: unknown;
     try {
-      exportarBackup(pasta, danificado.id, destino);
+      await exportarBackup(pasta, danificado.id, destino);
     } catch (x) {
       e = x;
     }
     expect(e).toBeInstanceOf(ErroBackup);
     expect(e).toMatchObject({ codigo: 'invalido', message: 'Esta cópia guarda um banco danificado e não pode ser exportada.' });
-    expect(existsSync(destino)).toBe(false);
+    expect(nomes(dirname(destino))).toEqual([]);
   });
 
   test('a rotação nunca apaga o backup que acabou de ser criado, mesmo com o relógio voltado', async () => {
@@ -410,6 +461,62 @@ describe('backup manual protegido', () => {
     expect(existsSync(join(pastaBackups(pasta), `${manualVelho}.sqlite`))).toBe(true);
     expect(listarBackups(pasta).find((b) => b.id === manualVelho)).toMatchObject({ protegido: true });
     expect(ids).not.toContain(primeiro.info.id); // o de abertura de 1/10, comum, saiu na mesma rotação
+  });
+});
+
+describe('guardarComoBackup (reconstrucao, contrato 3.5, v1.9)', () => {
+  /** Um banco num arquivo à parte (como o banco montado pela reconstrução) e o SHA-256 dele. */
+  function arquivoMontado(banco: Banco): { arquivo: string; sha256: string } {
+    const p = novaPasta('montado');
+    mkdirSync(p, { recursive: true });
+    const arquivo = join(p, 'reconstruido.sqlite');
+    copiaInstantanea(banco, arquivo);
+    return { arquivo, sha256: sha(arquivo) };
+  }
+
+  test('cópia conferida com o .json, protegida, igual byte a byte ao arquivo; aparece na lista e restaura', async () => {
+    const { pasta, banco } = novoProjeto();
+    mudarEstado(banco, 'C0003', 'analisar');
+    const evento = ultimo(banco);
+    const m = arquivoMontado(banco);
+    const info = await guardarComoBackup(pasta, m.arquivo, 'reconstrucao', evento, { sha256: m.sha256, agora: new Date(2026, 10, 30, 10) });
+    expect(info).toMatchObject({ id: `${carimbo(new Date(2026, 10, 30, 10))}-e${evento}-reconstrucao`, motivo: 'reconstrucao', evento, protegido: true });
+    expect(sha(join(pastaBackups(pasta), `${info.id}.sqlite`))).toBe(m.sha256);
+    expect(JSON.parse(readFileSync(join(pastaBackups(pasta), `${info.id}.json`), 'utf8'))).toMatchObject({ sha256: m.sha256, protegido: true });
+    expect(listarBackups(pasta).map((b) => b.id)).toEqual([info.id]);
+    expect(nomes(pastaBackups(pasta)).filter((n) => n.endsWith('.parcial'))).toEqual([]);
+    banco.fechar();
+    await restaurarBackup(pasta, info.id, 'Pesquisador Teste');
+    expect(sha(join(pasta, 'projeto.sqlite'))).toBe(m.sha256);
+  });
+
+  test('protegido pelo nome: a rotação nunca o apaga, mesmo com .json protegido: false', () => {
+    const info = (d: Date, motivo: MotivoBackup, protegido = false): BackupInfo => ({
+      id: `${carimbo(d)}-e1-${motivo}`, criadoEm: d.toISOString(), evento: 1, motivo, bytes: 1, protegido,
+    });
+    const velho = info(new Date(2026, 8, 1, 9, 0), 'reconstrucao', false);
+    const comuns = Array.from({ length: 30 }, (_, i) => info(new Date(2026, 10, 25, 22, 59 - i), 'periodico'));
+    expect(rotacionar([...comuns, velho], new Date(2026, 10, 30))).not.toContain(velho.id);
+  });
+
+  test('SHA-256 diferente do esperado, evento diferente ou arquivo que não é banco: ErroBackup conferencia, nada fica em backups/', async () => {
+    const { pasta, banco } = novoProjeto();
+    const m = arquivoMontado(banco);
+    const evento = ultimo(banco);
+    await expect(guardarComoBackup(pasta, m.arquivo, 'reconstrucao', evento, { sha256: 'f'.repeat(64) })).rejects.toMatchObject({ codigo: 'conferencia' });
+    await expect(guardarComoBackup(pasta, m.arquivo, 'reconstrucao', evento + 1, { sha256: m.sha256 })).rejects.toMatchObject({ codigo: 'conferencia' });
+    const lixo = join(novaPasta('lixo'), 'lixo.sqlite');
+    mkdirSync(dirname(lixo), { recursive: true });
+    writeFileSync(lixo, 'isto não é um banco');
+    await expect(guardarComoBackup(pasta, lixo, 'reconstrucao', evento)).rejects.toMatchObject({ codigo: 'conferencia' });
+    expect(nomes(pastaBackups(pasta))).toEqual([]);
+  });
+
+  test('espaço insuficiente: ErroBackup espaco, nada gravado', async () => {
+    const { pasta, banco } = novoProjeto();
+    const m = arquivoMontado(banco);
+    await expect(guardarComoBackup(pasta, m.arquivo, 'reconstrucao', ultimo(banco), { espacoLivre: () => 10 })).rejects.toMatchObject({ codigo: 'espaco' });
+    expect(nomes(pastaBackups(pasta))).toEqual([]);
   });
 });
 
@@ -691,6 +798,25 @@ describe('antes-restauracao que não se grava', () => {
     expect(nomes(pastaBackups(pasta))).toEqual(antesDosBackups);
     expect(sha(arq)).toBe(shaAntes);
     expect(existsSync(`${arq}.restaurando`)).toBe(false);
+  });
+
+  test('a cópia crua (danificado) que não se grava: diz que a cópia não foi gravada, sem "o trabalho continua"', async () => {
+    const { pasta, banco } = novoProjeto();
+    await criarBackup(banco, pasta, 'manual');
+    banco.fechar();
+    const antesDosBackups = nomes(pastaBackups(pasta));
+    const erro = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const rodou = await semGravarNaPasta(pastaBackups(pasta), async () => {
+        await expect(copiarBancoFechado(pasta, 'danificado')).rejects.toMatchObject({
+          name: 'ErroBackup', codigo: 'disco', message: 'Não foi possível gravar a cópia de segurança. Confira o espaço livre no disco.',
+        });
+      });
+      if (!rodou) return;
+    } finally {
+      erro.mockRestore();
+    }
+    expect(nomes(pastaBackups(pasta))).toEqual(antesDosBackups);
   });
 });
 

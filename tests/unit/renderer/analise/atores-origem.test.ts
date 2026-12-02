@@ -87,6 +87,15 @@ describe('normalizarOrigem', () => {
     expect(um('Lugar (declarado); PR (bandeira)')).toEqual([{ pais: 'Lugar', reconhecido: false }, { pais: 'Porto Rico', reconhecido: true }]);
   });
 
+  test('UF repetida no mesmo comentário (sozinha, em "Cidade, UF" e junto com "Brasil") conta Brasil uma vez só', () => {
+    const brasil = [{ pais: 'Brasil', reconhecido: true }];
+    expect(um('SP (declarado); SP (declarado)')).toEqual(brasil);
+    expect(um('Cidade Fictícia, RJ (declarado); RJ (declarado); MG (declarado)')).toEqual(brasil);
+    expect(um('Brasil (declarado); BA (declarado); BR (bandeira)')).toEqual(brasil);
+    const x = indexar(linhasBase().map((l) => ({ ...l, origem: l.id === 'L1' ? 'SP (declarado); Cidade Fictícia, SP (declarado); RS (declarado)' : '' })), LIVRO, recorte());
+    expect(origemPorVideo(x).paises).toEqual([{ pais: 'Brasil', L: 1, E: 0, total: 1 }]);
+  });
+
   test('leitura tolerante: sem espaço antes do parêntese, sigla em minúsculas', () => {
     expect(um('BR(bandeira)')).toEqual([{ pais: 'Brasil', reconhecido: true }]);
     expect(um('br (declarado)')).toEqual([{ pais: 'Brasil', reconhecido: true }]);

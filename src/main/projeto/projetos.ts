@@ -238,21 +238,33 @@ export function abrirProjeto(raiz: string, idProjeto: string, opcoes: OpcoesAber
   // a trava, só para escrita e só com tudo decidido: só leitura nunca grava a trava
   let trava: ProjetoAberto['trava'] = null;
   if (!motivo) {
+    let t: ReturnType<typeof adquirirTrava>;
     try {
-      const t = adquirirTrava(pasta);
-      if (t.ok) trava = t;
-      else if (t.situacao === 'em-uso') {
-        fecharSemErro(banco);
-        return { erro: 'em-uso', detalhe: MENSAGEM_EM_USO };
-      } else {
-        // outra máquina gravou a trava no meio da abertura
-        motivo = t.motivo;
-        fecharSemErro(banco);
-        banco = abrirBanco(arquivoBanco, { somenteLeitura: true });
-      }
+      t = adquirirTrava(pasta);
     } catch (e) {
       fecharSemErro(banco);
       return { erro: 'sem-acesso', detalhe: `${MENSAGEM_SEM_ACESSO} (trava: ${codigoDe(e)})` };
+    }
+    if (t.ok) trava = t;
+    else if (t.situacao === 'em-uso') {
+      fecharSemErro(banco);
+      return { erro: 'em-uso', detalhe: MENSAGEM_EM_USO };
+    } else {
+      // outra máquina gravou a trava no meio da abertura: reabre só para leitura; uma falha nessa reabertura é
+      // classificada como as da abertura (em uso, danificado, sem acesso), nunca como falha da trava
+      motivo = t.motivo;
+      fecharSemErro(banco);
+      let soLeitura: Banco | null = null;
+      try {
+        soLeitura = abrirBanco(arquivoBanco, { somenteLeitura: true, esperaMs: ESPERA_ABERTURA_MS });
+        soLeitura.exec(`PRAGMA busy_timeout=${ESPERA_OCUPADO_MS}`);
+        banco = soLeitura;
+      } catch (e) {
+        fecharSemErro(soLeitura);
+        const tipo = classificarErroAbertura(e);
+        const detalhe = `banco não abre (${codigoDe(e)})`;
+        return tipo === 'banco-danificado' ? { erro: tipo, backups: backupsDaPasta(pasta), detalhe } : { erro: tipo, detalhe };
+      }
     }
   }
   const somenteLeitura = motivo !== undefined;

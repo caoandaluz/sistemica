@@ -1,5 +1,6 @@
-// Agenda dos backups do projeto aberto para escrita (contrato 3.5): periódico a cada 30 min, só se houve lote desde o
-// último backup; `fazerAgora` para o de abertura. Um backup por vez. Falha avisa uma vez por motivo (o código do
+// Agenda dos backups do projeto aberto para escrita (contrato 3.5): periódico a cada `intervaloBackup` minutos (15, 30
+// ou 60; padrão 30; v1.9), só se houve lote desde o último backup; `reprogramar` troca o intervalo na hora (a
+// preferência mudou); `fazerAgora` para o de abertura. Um backup por vez. Falha avisa uma vez por motivo (o código do
 // `ErroBackup`, ou falha genérica) nesta sessão do projeto; o trabalho continua. `parar()` espera o backup em andamento.
 import type { MotivoBackup } from '../../compartilhado/tipos';
 import { ErroBackup } from './backups';
@@ -18,7 +19,7 @@ export type OpcoesAgenda = {
 };
 
 export class AgendaBackup {
-  readonly #intervaloMs: number;
+  #intervaloMs: number;
   readonly #fazer: (motivo: MotivoBackup) => Promise<void>;
   readonly #houveLoteDesde: () => boolean;
   #relogio: ReturnType<typeof setInterval> | null = null;
@@ -35,6 +36,22 @@ export class AgendaBackup {
 
   iniciar(): void {
     if (this.#relogio || this.#parada) return;
+    this.#relogio = setInterval(() => this.#tique(), this.#intervaloMs);
+  }
+
+  /** O intervalo do backup periódico agora, em ms. */
+  get intervaloMs(): number {
+    return this.#intervaloMs;
+  }
+
+  /**
+   * Troca o intervalo (a preferência `intervaloBackup` mudou; contrato 2.4, v1.9). Com o relógio ligado, ele recomeça
+   * a contar agora com o intervalo novo; antes de `iniciar()`, só guarda o valor; depois de `parar()`, não religa.
+   */
+  reprogramar(intervaloMs: number): void {
+    this.#intervaloMs = intervaloMs;
+    if (!this.#relogio || this.#parada) return;
+    clearInterval(this.#relogio);
     this.#relogio = setInterval(() => this.#tique(), this.#intervaloMs);
   }
 

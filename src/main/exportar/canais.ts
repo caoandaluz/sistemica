@@ -3,15 +3,15 @@
 // interface nunca manda caminho: o `nome` é saneado aqui (regra "Nome de arquivo exportado" do contrato 4) e o destino vem
 // de `EscolherDestino` (no app, o diálogo de salvar do principal ou o gancho de teste `SISTEMICA_EXPORTAR_PARA`). Este
 // módulo não importa o Electron: a decodificação do PNG (`nativeImage`) entra por `DecodificarPng`.
-import { closeSync, existsSync, mkdirSync, openSync, writeFileSync, writeSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { closeSync, existsSync, openSync, writeSync } from 'node:fs';
+import { extname, join } from 'node:path';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import type { CelulaExportada, EntradaExportarGrafico, EntradaExportarTabela, ResultadoExportar } from '../../compartilhado/tipos';
 import { campo } from '../../exportar/csv';
-import { removerComTentativas, renomearComTentativas } from '../backup/backups';
+import { gravarBytes, gravarComParcial } from './destino';
 
-export type Formato = 'xlsx' | 'csv' | 'png';
+export type Formato = 'xlsx' | 'csv' | 'ods' | 'png' | 'zip' | 'qdpx' | 'sqlite';
 export type EntradaTabela = EntradaExportarTabela;
 export type EntradaGrafico = EntradaExportarGrafico;
 
@@ -135,7 +135,10 @@ export async function destinoDoDialogo(
  * Onde gravar `nomeArquivo` (já saneado e com a extensão): o caminho escolhido, ou `null` se o diálogo foi fechado sem
  * escolher.
  */
-export type EscolherDestino = (nomeArquivo: string, formato: Formato) => Promise<string | null>;
+export type EscolherDestino = (nomeArquivo: string, formato: Formato, filtro?: Filtro) => Promise<string | null>;
+
+/** Um filtro do diálogo de salvar. */
+export type Filtro = { name: string; extensions: string[] };
 
 /** Gancho de teste `SISTEMICA_EXPORTAR_PARA` (contrato 4.1): o arquivo vai para `pasta`, com o nome saneado. */
 export function destinoNaPasta(pasta: string): EscolherDestino {
@@ -143,32 +146,19 @@ export function destinoNaPasta(pasta: string): EscolherDestino {
 }
 
 /** Filtro do diálogo de salvar por formato. */
-export const FILTROS: Record<Formato, { name: string; extensions: string[] }> = {
+export const FILTROS: Record<Formato, Filtro> = {
   xlsx: { name: 'Planilha do Excel', extensions: ['xlsx'] },
   csv: { name: 'Texto separado por ponto e vírgula', extensions: ['csv'] },
+  ods: { name: 'Planilha OpenDocument (LibreOffice)', extensions: ['ods'] },
   png: { name: 'Imagem PNG', extensions: ['png'] },
+  zip: { name: 'Pacote do Sistemica', extensions: ['zip'] },
+  qdpx: { name: 'Projeto do ATLAS.ti (QDPX)', extensions: ['qdpx'] },
+  /** `backup.exportar` (contrato 4, v1.9). */
+  sqlite: { name: 'Banco do Sistemica', extensions: ['sqlite'] },
 };
 
-/**
- * Grava `escrever(parcial)` num `.parcial` ao lado e só então dá o nome final, com novas tentativas em `EPERM`/`EBUSY`
- * (contrato 3.5). Numa falha, tenta apagar o parcial (sem deixar essa limpeza esconder o erro) e relança o erro original.
- */
-export async function gravarComParcial(destino: string, escrever: (parcial: string) => void | Promise<void>): Promise<void> {
-  mkdirSync(dirname(destino), { recursive: true });
-  const parcial = `${destino}.parcial`;
-  removerComTentativas(parcial);
-  try {
-    await escrever(parcial);
-    renomearComTentativas(parcial, destino);
-  } catch (e) {
-    try {
-      removerComTentativas(parcial);
-    } catch {
-      /* a limpeza é o melhor esforço: vale o erro original */
-    }
-    throw e;
-  }
-}
+/** O filtro do csv da tabela mestre com o separador `,` (`exportar.planilha`). */
+export const FILTRO_CSV_VIRGULA: Filtro = { name: 'Texto separado por vírgula', extensions: ['csv'] };
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Tabela
@@ -307,6 +297,6 @@ export async function exportarGrafico(g: EntradaGrafico, escolher: EscolherDesti
   if ('erro' in png) return png;
   const destino = await escolher(sanearNome(g.nome, 'png'), 'png');
   if (!destino) return { erro: 'cancelado' };
-  await gravarComParcial(destino, (parcial) => writeFileSync(parcial, png.bytes));
+  await gravarBytes(destino, png.bytes);
   return { ok: true };
 }

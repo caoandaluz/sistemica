@@ -337,3 +337,159 @@ describe('aplicarLote', () => {
     expect(cadeiaQuebrada(b)).toBeNull();
   });
 });
+
+describe('categoria.renomear (contrato 3.2, v1.9) e mudou: livro', () => {
+  const renomear = (codigo: string, nome: string): Operacao => ({ tipo: 'categoria.renomear', codigo, nome });
+  const nomeDe = (b: Banco, id: string) => um<{ nome: string }>(b, 'SELECT nome FROM codigo WHERE id = ?', id).nome;
+  const aplicar = (b: Banco, op: Operacao) => aplicarLote(b, { descricao: 'Renomear', operacoes: [op] }, contexto());
+
+  test('vazio, só espaços, 81 grafemas e nome de outro código sem maiúsculas nem acentos: recusados, nada gravado', () => {
+    const { banco: b } = novoProjeto();
+    const outro = nomeDe(b, 'CUSTO-OBRA'); // "Custo da obra"
+    const recusados = [
+      renomear('SEG', ''),
+      renomear('SEG', '   '),
+      renomear('SEG', 'é'.repeat(81)),
+      renomear('SEG', '👍🏽'.repeat(81)),
+      renomear('SEG', outro),
+      renomear('SEG', ` ${outro.toUpperCase()} `),
+      renomear('SEG', 'CÚSTO DA ÓBRA'),
+    ];
+    for (const op of recusados) expect(() => aplicar(b, op), JSON.stringify(op)).toThrow(ErroOperacao);
+    expect(conta(b, 'SELECT count(*) n FROM evento')).toBe(1);
+    expect(nomeDe(b, 'SEG')).toBe('Segurança');
+  });
+
+  test('80 grafemas (emoji com tom de pele conta um) passam, com trim; a mensagem diz o motivo', () => {
+    const { banco: b } = novoProjeto();
+    const longo = '👍🏽'.repeat(80);
+    expect(aplicar(b, renomear('SEG', `  ${longo}  `)).lote).toBe(2);
+    expect(nomeDe(b, 'SEG')).toBe(longo);
+    expect(() => aplicar(b, renomear('PRESO', 'custo da obra'))).toThrow(/Já existe outro código com esse nome \(CUSTO-OBRA\)/);
+    expect(() => aplicar(b, renomear('PRESO', 'x'.repeat(81)))).toThrow('O nome do código precisa ter de 1 a 80 caracteres.');
+    expect(() => aplicar(b, { tipo: 'codigo.criar', id: 'K9', nome: 'x'.repeat(81), supercategoria: 'S' })).toThrow('O nome do código precisa ter de 1 a 80 caracteres.');
+  });
+
+  test('o próprio código não conta: só mudar maiúsculas ou acentos do próprio nome vale; igual ao atual é pulado', () => {
+    const { banco: b } = novoProjeto();
+    const r = aplicar(b, renomear('SEG', 'SEGURANÇA'));
+    expect(r.mudou).toEqual(['livro']);
+    expect(nomeDe(b, 'SEG')).toBe('SEGURANÇA');
+    const igual = aplicar(b, renomear('SEG', ' SEGURANÇA '));
+    expect(igual).toEqual({ lote: 0, avisos: ['o código SEG já se chamava SEGURANÇA'], alvos: [], mudou: [] });
+  });
+
+  test('um código inativo conta como colisão; supercategoria e grupo de esquema não contam', () => {
+    const { banco: b } = novoProjeto();
+    aplicar(b, { tipo: 'codigo.criar', id: 'NOVO', nome: 'Código novo', supercategoria: 'Outros' });
+    b.prepare("UPDATE codigo SET ativo = 0 WHERE id = 'NOVO'").run(); // como um codigo.criar desfeito
+    expect(() => aplicar(b, renomear('SEG', 'codigo novo'))).toThrow(ErroOperacao);
+    // nome de supercategoria ("Risco", a do próprio SEG; "Custo", de outros) não colide
+    expect(aplicar(b, renomear('SEG', 'Risco')).lote).toBeGreaterThan(0);
+    expect(aplicar(b, renomear('PRESO', 'Custo')).lote).toBeGreaterThan(0);
+  });
+
+  test('nome de um código desativado: a recusa diz que é desativado, sem o id que o livro não lista; o ativo tem prioridade', () => {
+    const { banco: b } = novoProjeto();
+    aplicar(b, { tipo: 'codigo.criar', id: 'ATLAS-7', nome: 'Código antigo', supercategoria: 'Outros' });
+    b.prepare("UPDATE codigo SET ativo = 0 WHERE id = 'ATLAS-7'").run();
+    let erro: unknown;
+    try {
+      aplicar(b, renomear('SEG', 'CÓDIGO ANTIGO'));
+    } catch (e) {
+      erro = e;
+    }
+    expect(erro).toBeInstanceOf(ErroOperacao);
+    expect((erro as Error).message).toBe('Já existe um código desativado com esse nome, que o livro não mostra. Escolha outro nome.');
+    expect((erro as Error).message).not.toContain('ATLAS-7');
+    // dois com o mesmo nome (um ativo e um desativado): a mensagem cita o ativo
+    b.prepare("UPDATE codigo SET nome = 'Duplo' WHERE id IN ('ATLAS-7', 'PRESO')").run();
+    expect(() => aplicar(b, renomear('SEG', 'duplo'))).toThrow('Já existe outro código com esse nome (PRESO). Escolha outro nome.');
+  });
+
+  test('codigo.criar passa pela mesma validação do nome', () => {
+    const { banco: b } = novoProjeto();
+    const criar = (id: string, nome: string): Operacao => ({ tipo: 'codigo.criar', id, nome, supercategoria: 'Outros' });
+    for (const op of [criar('K1', 'Segurança'), criar('K2', 'segurança'), criar('K3', 'x'.repeat(81))]) expect(() => aplicar(b, op), JSON.stringify(op)).toThrow(ErroOperacao);
+    const r = aplicar(b, criar('K4', '  Nome novo  '));
+    expect(r.mudou).toEqual(['livro']);
+    expect(nomeDe(b, 'K4')).toBe('Nome novo');
+  });
+
+  test("mudou: ['livro'] ao renomear, ao desfazer e ao refazer; o esquema ativo continua igual e com o código", async () => {
+    const { banco: b } = novoProjeto();
+    const { salvarEsquema, ativarEsquema, esquemaAtivo, valorAtivo } = await import('../../../src/main/db/esquemas');
+    const { Pilha } = await import('../../../src/main/db/pilha');
+    const { id } = salvarEsquema(b, { conteudo: { formato: 1, nome: 'E', grupos: [{ id: 'g1', nome: 'Riscos', modo: 'agrupar', codigos: ['SEG', 'PRESO'] }] } }, '2026-11-27T10:00:00.000Z');
+    await ativarEsquema(b, id, contexto(), async () => undefined);
+    const ativoAntes = valorAtivo(b);
+    const pilha = new Pilha();
+    const r = aplicar(b, renomear('SEG', 'Riscos')); // igual ao nome do grupo: vale
+    pilha.registrar(r.lote, 'Renomear', b);
+    expect(r.mudou).toEqual(['livro']);
+    expect(valorAtivo(b)).toBe(ativoAntes);
+    expect(esquemaAtivo(b)!.grupos[0]!.codigos).toEqual(['SEG', 'PRESO']);
+    const d = pilha.desfazer(b, contexto());
+    expect(d).toMatchObject({ mudou: ['livro'] });
+    expect(nomeDe(b, 'SEG')).toBe('Segurança');
+    const f = pilha.refazer(b, contexto());
+    expect(f).toMatchObject({ mudou: ['livro'] });
+    expect(nomeDe(b, 'SEG')).toBe('Riscos');
+    expect(valorAtivo(b)).toBe(ativoAntes);
+    // um lote com esquema, atores e livro lista os três, nessa ordem
+    const { mudouDosTipos } = await import('../../../src/main/db/eventos');
+    expect(mudouDosTipos(['categoria.renomear', 'atores.mudar', 'esquema.ativar'])).toEqual(['esquema', 'atores', 'livro']);
+  });
+});
+
+describe('codigo.criar reaproveita um código desativado que não é da origem (contrato 3.2, v1.9; Tarefa 9)', () => {
+  const criar = (id: string, nome: string, supercategoria = 'Novos do ATLAS.ti'): Operacao => ({ tipo: 'codigo.criar', id, nome, supercategoria });
+  const linha = (b: Banco, id: string) => um<{ nome: string; supercategoria: string; ativo: number; criado_por: string }>(b, 'SELECT nome, supercategoria, ativo, criado_por FROM codigo WHERE id = ?', id);
+
+  test('criar, desfazer e criar de novo o mesmo id: reativa a linha com o nome e a supercategoria novos, antes null; reconstruir igual', async () => {
+    const { pasta, banco: b } = novoProjeto();
+    const { Pilha } = await import('../../../src/main/db/pilha');
+    const { conferirReconstrucao } = await import('../../../src/main/db/reconstruir');
+    const pilha = new Pilha();
+    const r1 = aplicarLote(b, { descricao: 'Criar', operacoes: [criar('ATLAS-1', 'Teste reajuste')] }, contexto());
+    pilha.registrar(r1.lote, 'Criar', b);
+    const criadoPor = linha(b, 'ATLAS-1').criado_por;
+    pilha.desfazer(b, contexto());
+    expect(linha(b, 'ATLAS-1').ativo).toBe(0);
+    const r2 = aplicarLote(b, { descricao: 'Criar de novo', operacoes: [criar('ATLAS-1', 'Teste reajuste outro', 'Custo')] }, contexto());
+    expect(r2.lote).toBeGreaterThan(0);
+    expect(r2.mudou).toEqual(['livro']);
+    const e = eventos(b, r2.lote)[0]!;
+    expect(e).toMatchObject({ tipo: 'codigo.criar', alvo: 'codigo:ATLAS-1', antes: 'null' });
+    expect(linha(b, 'ATLAS-1')).toEqual({ nome: 'Teste reajuste outro', supercategoria: 'Custo', ativo: 1, criado_por: criadoPor });
+    // o reativado se desfaz e se refaz como um código criado
+    pilha.registrar(r2.lote, 'Criar de novo', b);
+    pilha.desfazer(b, contexto());
+    expect(linha(b, 'ATLAS-1').ativo).toBe(0);
+    pilha.refazer(b, contexto());
+    expect(linha(b, 'ATLAS-1')).toMatchObject({ nome: 'Teste reajuste outro', ativo: 1 });
+    expect(conferirReconstrucao(pasta, b)).toEqual({ igual: true, diferencas: [] });
+    expect(cadeiaQuebrada(b)).toBeNull();
+  });
+
+  test('o nome do reativado passa pela validação (o próprio não conta; outro código ativo ou desativado conta)', () => {
+    const { banco: b } = novoProjeto();
+    aplicarLote(b, { descricao: 'x', operacoes: [criar('ATLAS-1', 'Primeiro'), criar('ATLAS-2', 'Segundo')] }, contexto());
+    b.prepare("UPDATE codigo SET ativo = 0 WHERE id IN ('ATLAS-1', 'ATLAS-2')").run(); // como um codigo.criar desfeito
+    expect(() => aplicarLote(b, { descricao: 'x', operacoes: [criar('ATLAS-1', 'segundo')] }, contexto())).toThrow(ErroOperacao);
+    expect(() => aplicarLote(b, { descricao: 'x', operacoes: [criar('ATLAS-1', 'Segurança')] }, contexto())).toThrow(/Já existe outro código com esse nome \(SEG\)/);
+    expect(aplicarLote(b, { descricao: 'x', operacoes: [criar('ATLAS-1', ' PRIMEIRO ')] }, contexto()).lote).toBeGreaterThan(0);
+    expect(linha(b, 'ATLAS-1')).toMatchObject({ nome: 'PRIMEIRO', ativo: 1 });
+  });
+
+  test('código ativo com o mesmo id, código da origem desativado e id reservado: recusados, nada gravado', () => {
+    const { banco: b } = novoProjeto();
+    aplicarLote(b, { descricao: 'x', operacoes: [criar('ATLAS-1', 'Primeiro')] }, contexto());
+    const eventosAntes = conta(b, 'SELECT count(*) n FROM evento');
+    expect(() => aplicarLote(b, { descricao: 'x', operacoes: [criar('ATLAS-1', 'Outro nome')] }, contexto())).toThrow('o código ATLAS-1 já existe');
+    b.prepare("UPDATE codigo SET ativo = 0 WHERE id = 'SEG'").run();
+    expect(() => aplicarLote(b, { descricao: 'x', operacoes: [criar('SEG', 'Outro nome')] }, contexto())).toThrow('o código SEG já existe');
+    expect(() => aplicarLote(b, { descricao: 'x', operacoes: [criar('super:Custo', 'Outro nome')] }, contexto())).toThrow(/reservado/);
+    expect(conta(b, 'SELECT count(*) n FROM evento')).toBe(eventosAntes);
+  });
+});

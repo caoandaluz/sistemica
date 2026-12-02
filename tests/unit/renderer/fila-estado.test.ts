@@ -39,3 +39,11 @@ describe('Ficha aberta por outro caminho que não a Tabela nem a Revisão', () =
     expect(lojaFila.obter().alvos).toEqual([a('C0001')]);
   });
 });
+
+describe("fila do livro de códigos (origem 'livro')", () => {
+  beforeEach(reiniciarFila);
+  it('a lista "N comentários" de um código guarda a origem e os alvos na ordem da lista', () => {
+    definirFila('livro', [a('C0003'), a('C0001')]);
+    expect(lojaFila.obter()).toEqual({ origem: 'livro', alvos: [a('C0003'), a('C0001')] });
+  });
+});

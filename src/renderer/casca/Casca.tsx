@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
 import { desfazer, refazer } from '../estado/app';
-import { alvoEhCampoDeTexto, alvoEmConfirmacao } from '../estado/atalhos';
+import { alvoEhCampoDeTexto, alvoEmConfirmacao, confirmacaoModalAberta } from '../estado/atalhos';
 import { Voltar } from '../componentes/Voltar';
 import { useLoja } from '../estado/loja';
 import { lojaNavegacao, type Lateral } from '../estado/navegacao';
 import { ConviteCopias } from '../componentes/ConviteCopias';
+import { Info } from '../componentes/Info';
 import { DialogoPonto } from '../componentes/DialogoPonto';
 import { FaixaSimulacao } from '../componentes/FaixaSimulacao';
 import { FaixaSoLeitura } from '../componentes/FaixaSoLeitura';
@@ -18,12 +19,16 @@ import { LxE } from '../lateral/LxE';
 import { Origem } from '../lateral/Origem';
 import { Posicao } from '../lateral/Posicao';
 import { Video } from '../lateral/Video';
+import { LinhaDoTempo } from '../historico/LinhaDoTempo';
+import { Reconstruir } from '../historico/Reconstruir';
 import { Salvamentos } from '../historico/Salvamentos';
+import { LivroDeCodigos } from '../livro/LivroDeCodigos';
 import { TabelasGraficos } from '../graficos/TabelasGraficos';
 import { Painel } from '../painel/Painel';
 import { Revisao } from '../revisao/Revisao';
 import { TabelaMestre } from '../tabela/TabelaMestre';
 import { Configuracoes } from '../telas/Configuracoes';
+import { ImportarExportar } from '../importar/ImportarExportar';
 import { BarraTopo } from './BarraTopo';
 import { ColunaLateral, ROTULOS_LATERAIS } from './ColunaLateral';
 import { EmBreve } from './EmBreve';
@@ -34,7 +39,7 @@ function useAtalhos() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (e.repeat) return; // segurar a tecla não dispara várias chamadas
       const alvo = e.target instanceof Element ? e.target : null;
-      if (alvoEhCampoDeTexto(alvo) || alvoEmConfirmacao(alvo)) return;
+      if (alvoEhCampoDeTexto(alvo) || alvoEmConfirmacao(alvo) || confirmacaoModalAberta(document)) return;
       const tecla = e.key.toLowerCase();
       if (tecla === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -49,16 +54,20 @@ function useAtalhos() {
   }, []);
 }
 
-/** Aba Histórico: os salvamentos; a linha do tempo completa ainda não existe. */
+/** Aba Histórico: a linha do tempo com filtros, os salvamentos (pontos e backups) e Reconstruir. */
 function Historico() {
   return (
     <section className="tela" aria-labelledby="titulo-historico">
       <div className="tela-topo">
         <Voltar />
       </div>
-      <h1 id="titulo-historico">Histórico</h1>
+      <div className="linha">
+        <h1 id="titulo-historico">Histórico</h1>
+        <Info texto="O registro de tudo o que mudou no projeto. Aqui você vê a linha do tempo (com filtros e exportação), guarda e restaura pontos de salvamento e backups, e confere o banco com a origem." />
+      </div>
+      <LinhaDoTempo />
       <Salvamentos />
-      <p className="suave">A linha do tempo completa chega numa próxima versão.</p>
+      <Reconstruir />
     </section>
   );
 }
@@ -114,13 +123,13 @@ export function Casca() {
         tela = <TabelasGraficos />;
         break;
       case 'importar':
-        tela = <EmBreve titulo="Importar e exportar" />;
+        tela = <ImportarExportar />;
         break;
       case 'historico':
         tela = <Historico />;
         break;
       case 'livro':
-        tela = <EmBreve titulo="Livro de códigos" />;
+        tela = <LivroDeCodigos />;
         break;
     }
 

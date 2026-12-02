@@ -1,4 +1,4 @@
-import type { Alvo, BackupInfo, Mudou, PilhaEstado, Preferencias, RespostaAbrirProjeto, SemProjeto } from '../../compartilhado/tipos';
+import type { Alvo, BackupInfo, Mudou, PilhaEstado, Preferencias, Recusa, RecusaReaberta, RespostaAbrirProjeto, SemProjeto } from '../../compartilhado/tipos';
 import { api, type RespostaDesfazer } from '../api';
 import { reiniciarFila } from './fila';
 import { criarLoja } from './loja';
@@ -80,6 +80,13 @@ export async function recarregarTudo(): Promise<void> {
   atualizar();
   await Promise.allSettled([...[...ouvintesDeRecarga].map((f) => f()), avisarMudou(['esquema', 'atores'])]);
 }
+
+// (v1.9) Um nome de código mudou (`categoria.renomear`) ou um código entrou (`codigo.criar`): a Tabela mestre, a Ficha,
+// a análise e o livro de códigos releem o livro por `atualizar` (contrato 3.2, `mudou: 'livro'`). `recarregarTudo` não
+// passa por aqui: o `atualizar` dela já relê o livro.
+aoMudar((mudou) => {
+  if (mudou.includes('livro')) atualizar();
+});
 
 export async function carregarPreferencias(): Promise<void> {
   const a = api();
@@ -253,6 +260,20 @@ export async function retomarAposRestauracao(r: RespostaAbrirProjeto | SemProjet
   await entrarNoProjeto(id, r, false);
   await recarregarTudo();
   return true;
+}
+
+/**
+ * Recusa de `backup.restaurar` ou `reconstruir.substituir`: com `reaberto` (o projeto foi fechado e reaberto sem trocar
+ * o banco), a casca segue o que a reabertura disse, como numa restauração; sem ele, só a pilha. Relê tudo e mostra o
+ * motivo da recusa (depois da reabertura, que limpa o aviso).
+ */
+export async function seguirRecusaDeRestauracao(r: Recusa | RecusaReaberta): Promise<void> {
+  if ('reaberto' in r) await retomarAposRestauracao(r.reaberto);
+  else {
+    lojaApp.definir({ pilha: r.pilha });
+    await recarregarTudo();
+  }
+  mostrarAviso({ texto: r.motivo });
 }
 
 /** Sai da casca para o Início; `mensagem` aparece lá (o projeto que estava aberto deixou de estar). */

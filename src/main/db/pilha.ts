@@ -27,6 +27,8 @@ function descreverAlvo(alvo: string): string {
   if (alvo.startsWith('grupo:')) return `a resposta do grupo ${alvo.slice('grupo:'.length)}`;
   if (alvo === 'projeto:esquema_ativo') return 'o esquema aplicado';
   if (alvo.startsWith('ator:')) return `a classificação de ${alvo.slice('ator:'.length)}`;
+  // v1.9: o GUID de uma importação do QDPX; a chave pode ter o nome de um usuário do ATLAS.ti, que não é citado
+  if (alvo.startsWith('qdpx:')) return 'um identificador do ATLAS.ti';
   return alvo;
 }
 

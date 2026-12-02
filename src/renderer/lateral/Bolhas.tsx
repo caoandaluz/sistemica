@@ -76,12 +76,14 @@ type PropsPronto = {
   entrada: string | null;
   /** Entrar ou sair por uma ação do usuário (pede o foco na trilha). */
   aoMudarEntrada: (id: string | null) => void;
-  /** Sair porque o recorte tirou a supercategoria: o foco fica onde está. */
+  /** Sair porque o recorte tirou a supercategoria: o foco fica onde está (salvo se ele caiu no corpo da página). */
   aoForcarSaida: () => void;
   foco: MutableRefObject<boolean>;
+  /** A última mudança de entrada foi uma saída forçada pelo recorte. */
+  forcada: MutableRefObject<boolean>;
 };
 
-function BolhasPronto({ ix, mostrarGrupos, entrada, aoMudarEntrada, aoForcarSaida, foco }: PropsPronto) {
+function BolhasPronto({ ix, mostrarGrupos, entrada, aoMudarEntrada, aoForcarSaida, foco, forcada }: PropsPronto) {
   const dentro = useMemo(() => entradaDeBolhas(ix, entrada), [ix, entrada]);
   // a supercategoria em que se entrou deixou o recorte (esquema, vídeo ou R17 mudou): volta para todas
   useEffect(() => {
@@ -107,13 +109,17 @@ function BolhasPronto({ ix, mostrarGrupos, entrada, aoMudarEntrada, aoForcarSaid
   const sair = useCallback(() => aoMudarEntrada(null), [aoMudarEntrada]);
 
   // quando o usuário entra ou sai, o foco vai para a trilha (o que ele clicou deixou a tela); uma saída forçada pelo recorte
-  // não mexe no foco
+  // não mexe no foco, salvo se ele estava no que saiu da tela e caiu no corpo da página, onde Ctrl+Z agiria por trás
+  // (revisão da Etapa 3): então vai para a trilha também
   const trilha = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!foco.current) return;
+    const pedido = foco.current;
+    const saiuForcado = forcada.current;
     foco.current = false;
-    trilha.current?.focus();
-  }, [dentro, foco]);
+    forcada.current = false;
+    const perdido = !document.activeElement || document.activeElement === document.body;
+    if (pedido || (saiuForcado && perdido)) trilha.current?.focus();
+  }, [dentro, foco, forcada]);
 
   const titulo = dentro === null ? 'Todas as supercategorias' : nomeEntrada;
   return (
@@ -179,7 +185,13 @@ export function Bolhas() {
     foco.current = true;
     setEntrada(id);
   }, []);
-  const forcarSaida = useCallback(() => setEntrada(null), []);
+  const forcada = useRef(false);
+  // saída forçada: o pedido de foco de uma entrada que não chegou a valer cai (o foco não pula depois, sem motivo)
+  const forcarSaida = useCallback(() => {
+    foco.current = false;
+    forcada.current = true;
+    setEntrada(null);
+  }, []);
   const voltarUmNivel = useCallback(() => mudarEntrada(null), [mudarEntrada]);
   return (
     <Janela
@@ -190,7 +202,7 @@ export function Bolhas() {
       controles={entrada === null ? <Chave rotulo="Mostrar supercategorias" ligada={mostrarGrupos} aoMudar={setMostrarGrupos} /> : null}
       aoVoltar={entrada !== null ? voltarUmNivel : undefined}
     >
-      {(a) => <BolhasPronto ix={a.indice} mostrarGrupos={mostrarGrupos} entrada={entrada} aoMudarEntrada={mudarEntrada} aoForcarSaida={forcarSaida} foco={foco} />}
+      {(a) => <BolhasPronto ix={a.indice} mostrarGrupos={mostrarGrupos} entrada={entrada} aoMudarEntrada={mudarEntrada} aoForcarSaida={forcarSaida} foco={foco} forcada={forcada} />}
     </Janela>
   );
 }

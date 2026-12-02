@@ -1,10 +1,11 @@
 // `instalacao.json` (contrato 1.6, v1.6): tamanho e data dos vídeos instalados, para a conferência rápida ao abrir.
 // Toda gravação é por provisório + rename. Só a instalação e a abertura para escrita gravam.
 import { closeSync, fsyncSync, openSync, readFileSync, statSync, writeSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { VideoId } from '../../compartilhado/tipos';
-import { removerComTentativas, renomearComTentativas } from '../backup/backups';
+import { removerAssinc, removerComTentativas, renomearAssinc, renomearComTentativas } from '../tentativas';
 
 export const ARQUIVO_INSTALACAO = 'instalacao.json';
 
@@ -41,6 +42,29 @@ export function gravarInstalacao(pasta: string, dados: Instalacao): void {
   } catch (e) {
     try {
       removerComTentativas(parcial);
+    } catch {
+      /* o erro que importa é `e` */
+    }
+    throw e;
+  }
+}
+
+/** Como `gravarInstalacao`, sem segurar o laço do principal (a instalação de um pacote). */
+export async function gravarInstalacaoAssinc(pasta: string, dados: Instalacao): Promise<void> {
+  const destino = join(pasta, ARQUIVO_INSTALACAO);
+  const parcial = `${destino}.parcial`;
+  try {
+    const f = await open(parcial, 'w');
+    try {
+      await f.writeFile(`${JSON.stringify(InstalacaoZ.parse(dados), null, 2)}\n`);
+      await f.sync();
+    } finally {
+      await f.close();
+    }
+    await renomearAssinc(parcial, destino);
+  } catch (e) {
+    try {
+      await removerAssinc(parcial);
     } catch {
       /* o erro que importa é `e` */
     }

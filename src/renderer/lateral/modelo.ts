@@ -407,6 +407,16 @@ export function pedidoDeConfirmacao(a: LinhaAtor): { ator: string; pais: string;
 }
 
 /**
+ * Por que "Confirmar sugestão" está desligado (escrito ao lado do botão e ligado a ele por `aria-describedby`; revisão
+ * da Etapa 3): gravando, ou com os campos mexidos (então vale Salvar). `null` quando está ligado.
+ */
+export function motivoConfirmarDesligado(o: { salvando: boolean; mexido: boolean }): string | null {
+  if (o.salvando) return 'Gravando a classificação…';
+  if (o.mexido) return 'Salve as mudanças, ou desfaça-as, para confirmar a sugestão como ela está.';
+  return null;
+}
+
+/**
  * O que desfazer a correção se chama: "Voltar à sugestão" quando a lista embutida tem sugestão para o ator, "Limpar
  * classificação" quando não tem (o ator fica sem classificação). Só existe para o que está "corrigido".
  */

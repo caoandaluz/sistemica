@@ -298,7 +298,8 @@ test('checagens ao abrir e restauração guiada pelo IPC: trava, cadeia quebrada
     expect(await page.evaluate((a) => window.sistemica.lote.aplicar({ descricao: 'x', operacoes: [{ tipo: 'estado.mudar', alvo: a, valor: 'analisar' }] }), L1)).toMatchObject({
       recusado: true, motivo: 'Este projeto está aberto só para leitura: O registro de mudanças não confere.',
     });
-    expect(await page.evaluate(() => window.sistemica.backup.criar())).toEqual({ erro: expect.stringContaining('só para leitura') });
+    // v1.9 (contrato 4.2): backup.criar grava, então em só leitura volta Recusa, antes de qualquer cópia
+    expect(await page.evaluate(() => window.sistemica.backup.criar())).toMatchObject({ recusado: true, motivo: expect.stringContaining('só para leitura') });
     expect(await page.evaluate((x) => window.sistemica.projeto.restaurarGuiado(x), { idProjeto, idBackup: '20990101-000000-e1-manual' })).toEqual({
       erro: 'recusado', detalhe: 'Backup não encontrado.',
     });
@@ -342,7 +343,7 @@ test('Verificar pelo IPC: sem o gancho recusa; com SISTEMICA_CONFERIDAS responde
   const responder = (page: Page, grupo: string, resposta: 'sim' | 'nao' | null) =>
     page.evaluate((x) => window.sistemica.verificar.responder(x), { grupo, resposta });
 
-  // sem o gancho vale RESPOSTAS_CONFERIDAS, vazia: nada conferido, responder recusa
+  // sem o gancho vale RESPOSTAS_CONFERIDAS (hashes do pacote real; o pacote fictício não casa): nada conferido, responder recusa
   const sem = await lancar({ pacote });
   try {
     const { page } = sem;

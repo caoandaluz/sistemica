@@ -1,12 +1,12 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { abrirBanco, type Banco } from '../../../src/main/db/abrir';
 import { criarBancoDaOrigem } from '../../../src/main/db/criar';
-import { exportarCsv } from '../../../src/exportar/csv';
-import { exportarOds, FRASE_FORMULAS, FRASE_ODS } from '../../../src/exportar/ods';
-import { exportarXlsx } from '../../../src/exportar/xlsx';
+import { gerarCsv } from '../../../src/exportar/csv';
+import { lerModelo } from '../../../src/exportar/modelo';
+import { FRASE_FORMULAS, FRASE_ODS, gerarOds } from '../../../src/exportar/ods';
+import { gerarXlsx } from '../../../src/exportar/xlsx';
 import { prepararProjeto } from '../../../src/origem/preparar';
 import { fixture, RAIZ_FICTICIO, VIDEO_TESTE } from '../origem/fixture';
 import { lerPlanilha } from './ler';
@@ -19,7 +19,7 @@ const CABECALHO_BASE = [
   'Temas do vídeo (R17)', 'Supercategorias', 'Posição', 'Ironia', 'Atores', 'Origem declarada', 'Regras usadas', 'Momento do vídeo',
   'Tempo escrito no comentário', 'Dúvida do codificador', 'Nota', 'Possível ação coordenada', 'Amostra', 'Origem do registro', 'Nº de correções',
 ];
-const NOVAS = ['Estado de revisão', 'Comentário rápido', 'Anotações'];
+const NOVAS = ['Estado de revisão', 'Comentário rápido', 'Anotações', 'Grupos do esquema ativo'];
 
 const TEXTOS = {
   formula: '=SOMA(A1)',
@@ -66,11 +66,8 @@ describe('exportação (banco fictício)', () => {
   afterAll(() => banco.fechar()); // banco aberto prende o arquivo no Windows e a pasta não sai
 
   const marca = { idProjeto: 'projeto-ficticio-1', ultimoEvento: 1, hashUltimoEvento: 'a'.repeat(64) };
-  const gerar = async () => {
-    const destino = join(raiz, `saida-${Math.random().toString(36).slice(2)}.xlsx`);
-    await exportarXlsx(banco, destino, marca);
-    return { destino, p: lerPlanilha(destino) };
-  };
+  const modelo = () => lerModelo(banco, marca);
+  const gerar = async () => ({ p: lerPlanilha(await gerarXlsx(modelo())) });
   const linhaDe = (p: ReturnType<typeof lerPlanilha>, id: string, video = 'Laje') => {
     const l = p.linhas('Comentários');
     const cab = l[0]!;
@@ -85,16 +82,16 @@ describe('exportação (banco fictício)', () => {
     expect(p.ocultas).toEqual(['_sistemica']);
   });
 
-  test('colunas de Comentários: as 24 da v1.4, os 33 códigos 0/1 e as 3 novas no fim', async () => {
+  test('colunas de Comentários: as 24 da v1.4, os 33 códigos 0/1 e as 4 novas no fim', async () => {
     const { p } = await gerar();
     const cab = p.linhas('Comentários')[0]!;
     expect(cab.slice(0, 24)).toEqual(CABECALHO_BASE);
     expect(cab.slice(24, 24 + 33)).toHaveLength(33);
     const codigos = (banco.prepare("SELECT id FROM codigo WHERE id <> 'SEM' ORDER BY ordem, id").all() as { id: string }[]).map((r) => r.id);
     expect(cab.slice(24, 24 + 33)).toEqual(codigos);
-    expect(cab.slice(-3)).toEqual(NOVAS);
+    expect(cab.slice(-4)).toEqual(NOVAS);
     expect(cab).not.toContain('SEM');
-    expect(cab).toHaveLength(24 + 33 + 3);
+    expect(cab).toHaveLength(24 + 33 + 4);
   });
 
   test('texto perigoso fica texto, idêntico, sem apóstrofo', async () => {
@@ -149,7 +146,7 @@ describe('exportação (banco fictício)', () => {
   test('Códigos: sem SEM, fonte com acento como na v1.4, e ID da aplicação no fim', async () => {
     const { p } = await gerar();
     const l = p.linhas('Códigos');
-    expect(l[0]).toEqual(['Vídeo', 'ID', 'Código', 'Nome', 'Supercategoria', 'Citação literal', 'Fonte', 'Regra', 'Trecho do vídeo', 'Camada', 'ID da aplicação']);
+    expect(l[0]).toEqual(['Vídeo', 'ID', 'Código', 'Nome', 'Supercategoria', 'Citação literal', 'Fonte', 'Regra', 'Trecho do vídeo', 'Camada', 'ID da aplicação', 'Grupo do esquema ativo', 'Retirar']);
     const dados = l.slice(1);
     expect(dados.every((r) => r[2] !== 'SEM')).toBe(true);
     expect(new Set(dados.map((r) => r[6]))).toEqual(new Set(['comentário', 'vídeo']));
@@ -175,9 +172,11 @@ describe('exportação (banco fictício)', () => {
     expect(visivel).toContain(String(marca.ultimoEvento));
     expect(visivel).toContain(marca.hashUltimoEvento);
     expect(p.linhas('_sistemica')).toEqual([
+      ['formato', 2],
       ['idProjeto', marca.idProjeto],
       ['ultimoEvento', marca.ultimoEvento],
       ['hashUltimoEvento', marca.hashUltimoEvento],
+      ['vista', 'nao'],
     ]);
   });
 
@@ -194,28 +193,9 @@ describe('exportação (banco fictício)', () => {
     expect(p.filtro('Contagens')).toBeUndefined();
   });
 
-  test('exporta da cópia: o banco de origem não muda e a cópia temporária some', async () => {
-    const arq = join(pasta, 'projeto.sqlite');
-    const antes = readFileSync(arq);
-    const arquivosAntes = readdirSync(tmpdir()).filter((n) => n.startsWith('sis-exportacao-')).length;
-    await gerar();
-    expect(readFileSync(arq).equals(antes)).toBe(true);
-    expect(readdirSync(tmpdir()).filter((n) => n.startsWith('sis-exportacao-')).length).toBe(arquivosAntes);
-  });
-
-  test('não deixa arquivo parcial nem sobrescreve em caso de falha', async () => {
-    const destino = join(raiz, 'inexistente', 'x', 'saida.xlsx');
-    await exportarXlsx(banco, destino, marca); // cria as pastas
-    expect(existsSync(destino)).toBe(true);
-    expect(existsSync(`${destino}.parcial`)).toBe(false);
-    expect(statSync(destino).size).toBeGreaterThan(1000);
-  });
-
   test('ods abre e tem as mesmas abas, com texto idêntico; Contagens vai só com os valores (o SheetJS não grava fórmula entre abas em ODF válido)', async () => {
-    const destino = join(raiz, 'saida.ods');
-    await exportarOds(banco, destino);
-    const p = lerPlanilha(destino);
-    expect(p.nomes).toEqual(['Leia primeiro', 'Comentários', 'Códigos', 'Contagens', 'Livro de códigos', 'Excluídos', '_sistemica']);
+    const p = lerPlanilha(gerarOds(modelo()));
+    expect(p.nomes).toEqual(['Leia primeiro', 'Comentários', 'Códigos', 'Contagens', 'Livro de códigos', 'Excluídos']);
     expect(linhaDe(p, ids[0]!)('Texto original')).toBe(TEXTOS.formula);
     expect(linhaDe(p, ids[3]!)('Texto original')).toBe(TEXTOS.menos);
     const { p: px } = await gerar();
@@ -224,38 +204,32 @@ describe('exportação (banco fictício)', () => {
       expect(p.celula('Contagens', ref).tipo, ref).toBe('numero');
       expect(p.valor('Contagens', ref), ref).toBe(px.valor('Contagens', ref));
     }
-    expect(p.linhas('_sistemica')[0]).toEqual(['idProjeto', expect.any(String)]);
-    expect(p.linhas('_sistemica')[1]).toEqual(['ultimoEvento', 1]);
+    // a marca vai na Leia primeiro (a _sistemica só vai no xlsx)
+    expect(p.linhas('Leia primeiro').find((l) => l[0] === 'Projeto')).toEqual(['Projeto', marca.idProjeto]);
     const leia = p.linhas('Leia primeiro').flat().filter((v): v is string => typeof v === 'string').join('\n');
     expect(leia).not.toContain(FRASE_FORMULAS);
     expect(leia).toContain(FRASE_ODS);
   });
 
   test('csv com ponto e vírgula, BOM, aspas e quebra de linha entre aspas', async () => {
-    const destino = join(raiz, 'saida.csv');
-    await exportarCsv(banco, destino, { separador: ';' });
-    const bytes = readFileSync(destino);
+    const bytes = Buffer.from(gerarCsv(modelo(), { separador: ';' }));
     expect([...bytes.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const txt = bytes.toString('utf8').slice(1);
     const cab = txt.split('\r\n')[0]!.split(';');
     expect(cab.slice(0, 24)).toEqual(CABECALHO_BASE);
-    expect(cab.slice(-3)).toEqual(NOVAS);
-    expect(cab).toHaveLength(60);
+    expect(cab.slice(-4)).toEqual(NOVAS);
+    expect(cab).toHaveLength(61);
     expect(txt).toContain(`"'${TEXTOS.menos}"`);
     expect(txt).toContain("\"'=nota rápida com \"\"aspas\"\"; e ponto e vírgula\"");
   });
 
   test('csv com vírgula como separador', async () => {
-    const destino = join(raiz, 'saida-virgula.csv');
-    await exportarCsv(banco, destino, { separador: ',' });
-    const txt = readFileSync(destino, 'utf8').slice(1);
+    const txt = Buffer.from(gerarCsv(modelo(), { separador: ',' })).toString('utf8').slice(1);
     expect(txt.split('\r\n')[0]!.startsWith('Vídeo,ID,Tipo,')).toBe(true);
   });
 
   test('csv sem proteção de fórmula grava o texto exato', async () => {
-    const destino = join(raiz, 'saida-crua.csv');
-    await exportarCsv(banco, destino, { separador: ';', protegerFormulas: false });
-    const txt = readFileSync(destino, 'utf8');
+    const txt = Buffer.from(gerarCsv(modelo(), { separador: ';', protegerFormulas: false })).toString('utf8');
     expect(txt).toContain(';=SOMA(A1);');
   });
 });

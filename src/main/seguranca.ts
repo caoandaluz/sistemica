@@ -27,7 +27,11 @@ export function requisicaoPermitida(url: string, origemDev?: string): boolean {
   return false;
 }
 
-export function opcoesJanela(preload: string): BrowserWindowConstructorOptions {
+/**
+ * Opções da janela. `empacotado` (`app.isPackaged`): sem DevTools na versão final (desenho S5; revisão final do Fable,
+ * I1); na build de teste ele fica, como sempre esteve.
+ */
+export function opcoesJanela(preload: string, o: { empacotado: boolean }): BrowserWindowConstructorOptions {
   return {
     width: 1440,
     height: 900,
@@ -49,6 +53,7 @@ export function opcoesJanela(preload: string): BrowserWindowConstructorOptions {
       webviewTag: false,
       navigateOnDragDrop: false,
       safeDialogs: true,
+      devTools: !o.empacotado,
     },
   };
 }

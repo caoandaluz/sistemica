@@ -2,12 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ROTULO_ESTADO, ROTULO_POSICAO } from '../../compartilhado/rotulos';
 import type { Alvo, ColunaId, EstadoRevisao, Posicao } from '../../compartilhado/tipos';
 import { Voltar } from '../componentes/Voltar';
-import { lojaApp, lojaAtualizacao } from '../estado/app';
+import { Info } from '../componentes/Info';
+import { Progresso } from '../componentes/Progresso';
+import { ROTULOS_TRABALHO } from '../../compartilhado/rotulos-trabalho';
+import { FormularioPlanilha } from '../importar/FormularioPlanilha';
+import { focarSeOFocoSumiu } from '../importar/exportar';
+
+import { lojaApp, lojaAtualizacao, mostrarAviso } from '../estado/app';
 import { definirFila } from '../estado/fila';
 import { useLoja } from '../estado/loja';
 import { ir } from '../estado/navegacao';
 import { AcoesSelecionados } from './AcoesSelecionados';
-import { BarraFiltros } from './BarraFiltros';
+import { BarraFiltros, Menu } from './BarraFiltros';
 import { Detalhes } from './Detalhes';
 import { EditorCodigosCelula, EditorEscolha } from './EditorEscolha';
 import { descricaoDoLote, operacoesDeCodigos } from './edicao';
@@ -142,7 +148,28 @@ export function TabelaMestre() {
       <div className="barra-linha barra-acoes">
         <LocalizarSubstituir />
         <AcoesSelecionados />
+        <Menu rotulo="Exportar" testid="menu-exportar-tabela">
+          {(fechar) => (
+            <>
+              <div className="popover-cab">
+                <strong>Exportar a tabela mestre</strong>
+                <Info texto="A tabela inteira ou só a vista de agora (os comentários que passam nos filtros, na ordem da classificação). O xlsx é o que volta pela importação, em Importar e exportar. O QDPX e o pacote do projeto estão lá." />
+              </div>
+              <FormularioPlanilha
+                soVistaInicial
+                aoComecar={fechar}
+                aoTerminar={(r) => {
+                  mostrarAviso({ texto: r.texto });
+                  // o menu fechou e a descarga tirou o foco: ele volta ao botão "Exportar", se ainda estiver perdido
+                  focarSeOFocoSumiu(document.querySelector<HTMLElement>('[data-testid="menu-exportar-tabela"]'));
+                }}
+              />
+            </>
+          )}
+        </Menu>
+        <Progresso testid="progresso-exportar-tabela" aceita={(r) => r === ROTULOS_TRABALHO.planilha} />
       </div>
+
       {!carregado && <p className="suave tabela-aviso">Carregando a tabela…</p>}
       {falhou && <p className="tabela-aviso" role="alert">Não foi possível carregar a tabela. Tente Atualizar.</p>}
       {carregado && !falhou && vista.length === 0 && (

@@ -1,0 +1,36 @@
+{
+  "auditReportVersion": 2,
+  "vulnerabilities": {
+    "tar": {
+      "name": "tar",
+      "severity": "high",
+      "isDirect": false,
+      "via": [{ "source": 2, "name": "tar", "dependency": "tar", "title": "alerta fictício", "url": "https://example.invalid/2", "severity": "high", "range": "<99.0.0" }],
+      "effects": [],
+      "range": "<99.0.0",
+      "nodes": ["node_modules/tar"],
+      "fixAvailable": false
+    },
+    "electron-builder": {
+      "name": "electron-builder",
+      "severity": "moderate",
+      "isDirect": true,
+      "via": ["app-builder-lib"],
+      "effects": [],
+      "range": "*",
+      "nodes": ["node_modules/electron-builder"],
+      "fixAvailable": false
+    },
+    "uuid": {
+      "name": "uuid",
+      "severity": "moderate",
+      "isDirect": false,
+      "via": [{ "source": 3, "name": "uuid", "dependency": "uuid", "title": "alerta fictício", "url": "https://example.invalid/3", "severity": "moderate", "range": "<99.0.0" }],
+      "effects": ["exceljs"],
+      "range": "<99.0.0",
+      "nodes": ["node_modules/uuid"],
+      "fixAvailable": false
+    }
+  },
+  "metadata": { "vulnerabilities": { "info": 0, "low": 0, "moderate": 2, "high": 1, "critical": 0, "total": 3 } }
+}

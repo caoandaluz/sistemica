@@ -1,0 +1,40 @@
+/* Aba Histórico: linha do tempo, filtros em etiquetas e Reconstruir. Contraste de texto >= 4,5:1 nas duas aparências;
+   Laje e Eduardo vão na cor e no nome (texto branco sobre #2f6fb3 e #b3562f passa de 4,5:1). */
+.linha-do-tempo, .reconstruir { margin: 0 0 28px; }
+.filtros-historico { display: grid; gap: 8px; margin: 8px 0; }
+.filtros-historico-form { display: grid; gap: 4px; }
+.filtros-historico-linha { flex-wrap: wrap; }
+.filtros-historico-numero { width: 8em; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--borda); background: var(--superficie); }
+.filtros-historico-linha input[type='date'] { padding: 4px 8px; border-radius: 8px; border: 1px solid var(--borda); background: var(--superficie); }
+.filtros-historico-erro { margin: 0; color: #b3261e; font-weight: 600; }
+body.tema-escuro .filtros-historico-erro { color: #ff8a80; }
+.exportar-registro { flex-wrap: wrap; margin: 8px 0; }
+
+.lotes { list-style: none; padding: 0; margin: 12px 0; display: grid; gap: 10px; }
+.lote { background: var(--superficie); border: 1px solid var(--linha); border-radius: 10px; padding: 10px 14px; }
+.lote[data-marca] { border-left: 4px solid var(--acento); }
+.lote-cab { display: grid; gap: 2px; }
+.lote-titulo { font-size: 1rem; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lote-n { font-variant-numeric: tabular-nums; font-weight: 700; }
+.lote-descricao { overflow-wrap: anywhere; }
+.lote-quando { font-size: 0.85rem; }
+.lote-cab .selo { justify-self: start; }
+.lote-nota { margin: 6px 0 0; font-size: 0.9rem; }
+.selo-desfazer, .selo-refazer { border-color: var(--acento); color: var(--acento); font-weight: 600; font-size: 0.8rem; padding: 0 8px; }
+.eventos-lote { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+.evento { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 3px 6px; border-radius: 6px; }
+.evento-frase { overflow-wrap: anywhere; min-width: 0; }
+.evento-do-filtro { background: var(--amarelo-fundo); color: var(--amarelo-texto); outline: 1px solid var(--amarelo-borda); }
+.evento-do-filtro .selo { color: var(--amarelo-texto); border-color: var(--amarelo-borda); }
+.alvo-outro { min-width: 4.5em; font-size: 0.85rem; }
+.alvo-comentario {
+  --cor-video: #4f5b69; display: inline-flex; align-items: stretch; padding: 0; border: 0; border-radius: 6px; overflow: hidden;
+  background: var(--cor-video); color: #ffffff; font-size: 0.85rem; font-variant-numeric: tabular-nums;
+}
+.alvo-comentario > span { padding: 1px 8px; }
+.alvo-rotulo { font-weight: 700; background: rgb(0 0 0 / 0.22); }
+.alvo-comentario:hover { box-shadow: 0 0 0 2px var(--foco); }
+.lote-mais { display: flex; align-items: center; gap: 10px; margin-top: 8px; flex-wrap: wrap; }
+
+.reconstruir-acoes { flex-wrap: wrap; }
+.diferencas { margin: 6px 0 10px; padding-left: 1.2em; display: grid; gap: 2px; max-height: 18em; overflow: auto; overflow-wrap: anywhere; }

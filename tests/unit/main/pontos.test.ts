@@ -16,9 +16,16 @@ import { aplicarLote, ErroOperacao, ErroPermissao, type Contexto } from '../../.
 import { Pilha } from '../../../src/main/db/pilha';
 import { criarPonto, listarPontos, MENSAGEM_CONFLITO_RESTAURAR, restaurarPonto } from '../../../src/main/db/pontos';
 import { conferirReconstrucao } from '../../../src/main/db/reconstruir';
-import { loteDaRespostaVigente, responderGrupo } from '../../../src/main/db/verificar';
+import { loteDaRespostaVigente, responderGrupo as responderOuPedir } from '../../../src/main/db/verificar';
 import { abrirProjeto, fecharProjeto } from '../../../src/main/projeto/projetos';
 import { cadeiaQuebrada, conta, contexto, limparProjetos, novoProjeto, um } from './projeto-teste';
+
+/** Responde e exige que o lote tenha sido gravado (sem pedido de confirmação, contrato 3.2, v1.9). */
+function responderGrupo(...a: Parameters<typeof responderOuPedir>): { lote: number; avisos: string[]; alvos: { video: string; id: string }[]; mudou: string[] } {
+  const r = responderOuPedir(...a);
+  if ('confirmar' in r) throw new Error(`pedido de confirmação inesperado: ${r.total} comentários`);
+  return r;
+}
 
 // Pasta temporária própria deste arquivo (projetos e reconstruções), como em verificar.test.ts: o teste da Etapa 1 que
 // confere que a reconstrução não deixa pasta em tmpdir() olha a pasta da rodada, dividida pelos arquivos em paralelo.

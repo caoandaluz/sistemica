@@ -42,6 +42,12 @@ if (quando === 'backup') {
     if (String(de).endsWith('.sqlite.parcial')) parar();
     original(de, para);
   }) as typeof fs.renameSync;
+  // o fim do backup renomeia pelo `rename` de `node:fs/promises` (assíncrono, revisão final da Etapa 4, A-M2)
+  const originalAssinc = fs.promises.rename;
+  fs.promises.rename = (async (de: fs.PathLike, para: fs.PathLike) => {
+    if (String(de).endsWith('.sqlite.parcial')) parar();
+    return originalAssinc(de, para);
+  }) as typeof fs.promises.rename;
   syncBuiltinESMExports();
 }
 

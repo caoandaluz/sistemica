@@ -6,7 +6,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { COR_VIDEO, ROTULO_VIDEO } from '../../compartilhado/rotulos';
 import { chaveAlvo, type Alvo, type LinhaTabela } from '../../compartilhado/tipos';
-import { definirFila } from '../estado/fila';
+import { definirFila, type OrigemFila } from '../estado/fila';
 import { useLoja } from '../estado/loja';
 import { ir } from '../estado/navegacao';
 import '../graficos/graficos.css';
@@ -81,10 +81,12 @@ export type PropsListaComentarios = {
   alvos: readonly Alvo[];
   /** Texto do "i"; tem um padrão. */
   info?: string;
+  /** De onde a fila da Ficha vem (`grafico` por padrão; o Livro de códigos usa `livro`). */
+  origemFila?: Extract<OrigemFila, 'grafico' | 'livro'>;
   aoFechar?: () => void;
 };
 
-export function ListaComentarios({ titulo, alvos, info, aoFechar }: PropsListaComentarios) {
+export function ListaComentarios({ titulo, alvos, info, origemFila = 'grafico', aoFechar }: PropsListaComentarios) {
   const linhas = useLoja(lojaTabela, (s) => s.linhas);
   const codigos = useLoja(lojaTabela, (s) => s.codigos);
   const [busca, setBusca] = useState('');
@@ -107,7 +109,7 @@ export function ListaComentarios({ titulo, alvos, info, aoFechar }: PropsListaCo
   });
 
   const abrirFicha = (a: Alvo) => {
-    definirFila('grafico', visiveis);
+    definirFila(origemFila, visiveis);
     ir({ aba: 'ficha', alvo: { video: a.video, id: a.id } });
   };
   const fecharDetalhe = useCallback(() => setDetalhe(null), []);
