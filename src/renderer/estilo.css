@@ -308,3 +308,7 @@ body.tema-escuro .contador-excedido { color: #ff8a80; }
 .lista-backups li { display: grid; grid-template-columns: 9.5em 1fr 5em auto; align-items: center; gap: 12px; }
 .cartao > .linha:first-child h2 { margin-top: 0; }
 .caminho-pasta { overflow-wrap: anywhere; }
+.cfg-admin-listas { display: grid; gap: 8px; margin: 0 0 14px; }
+.cfg-admin-listas ul { margin: 2px 0 0; padding-left: 1.3em; }
+.cfg-admin-listas p { margin: 0; }
+.cfg-lista-titulo { font-weight: 600; }

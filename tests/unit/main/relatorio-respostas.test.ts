@@ -1,6 +1,6 @@
 // Relatório das respostas de Verificar (scripts/relatorio-respostas.ts) sobre o projeto fictício.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
@@ -66,6 +66,25 @@ describe('relatorio-respostas', () => {
     expect(existsSync(join(repo, 'conferencia-teste.xlsx'))).toBe(false);
     await expect(gerarRelatorio(pasta, join(pasta, 'conferencia.xlsx'))).rejects.toThrow(/pasta do projeto/);
     await expect(gerarRelatorio(pasta, join(saidas, 'conferencia.csv'))).rejects.toThrow(/\.xlsx/);
+  });
+
+  test('recusa a saída que chega ao repositório ou à pasta do projeto por um atalho de pasta (junção ou link)', async () => {
+    const { pasta } = novoProjeto();
+    const repo = resolve(__dirname, '..', '..', '..');
+    const paraRepo = join(saidas, 'atalho-repo');
+    const paraProjeto = join(saidas, 'atalho-projeto');
+    symlinkSync(repo, paraRepo, 'junction');
+    symlinkSync(pasta, paraProjeto, 'junction');
+    try {
+      await expect(gerarRelatorio(pasta, join(paraRepo, 'conferencia-atalho.xlsx'))).rejects.toThrow(/repositório/);
+      expect(existsSync(join(repo, 'conferencia-atalho.xlsx'))).toBe(false);
+      // o arquivo ainda não existe e nem a subpasta: vale a parte do caminho que existe
+      await expect(gerarRelatorio(pasta, join(paraRepo, 'nova', 'conferencia.xlsx'))).rejects.toThrow(/repositório/);
+      await expect(gerarRelatorio(pasta, join(paraProjeto, 'conferencia.xlsx'))).rejects.toThrow(/pasta do projeto/);
+    } finally {
+      rmSync(paraRepo);
+      rmSync(paraProjeto);
+    }
   });
 
   test('recusa projeto com gravação pela metade', async () => {

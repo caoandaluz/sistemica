@@ -6,6 +6,8 @@ directories:
   buildResources: build
 files:
   - out/**
+  # o trabalhador do gancho de teste (SISTEMICA_TESTE=1, só fora do instalador): nada o carrega no instalador
+  - '!out/main/chunks/trabalhador-teste-*.js'
   - package.json
 asar: true
 extraResources:

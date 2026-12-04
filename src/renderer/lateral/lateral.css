@@ -88,3 +88,4 @@
 .atores-form-campo input { min-width: 16em; }
 .atores-form-erro { flex-basis: 100%; font-weight: 600; font-size: 0.9rem; }
 .atores-form-erro:empty { display: none; }
+.atores-form-motivo { flex-basis: 100%; font-size: 0.9rem; }

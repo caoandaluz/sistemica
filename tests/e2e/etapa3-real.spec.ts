@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import type { BackupInfo, LinhaTabela } from '../../src/compartilhado/tipos';
@@ -204,7 +204,8 @@ test('etapa 3 real: projeto da Etapa 2 (banco v1) aberto para escrita é migrado
     const novos = db.prepare('SELECT n, autor, criado_em, descricao FROM lote WHERE n > ? ORDER BY n').all(lotesAntes) as Linha[];
     expect(novos).toHaveLength(3);
     expect(novos[0]!.descricao).toBe('Atualização do banco para a versão 2');
-    expect(String(novos[1]!.descricao)).toBe('Sugestão de atores (versão 0.3.0)');
+    const versao = (JSON.parse(readFileSync(join(__dirname, '..', '..', 'package.json'), 'utf8')) as { version: string }).version;
+    expect(String(novos[1]!.descricao)).toBe(`Sugestão de atores (versão ${versao})`);
     expect(String(novos[2]!.descricao)).toMatch(/^Esquema proposto criado/);
     for (const l of novos) expect(l.autor).toBe('programa');
     const nEventos = (lote: number) => (db.prepare('SELECT count(*) AS n FROM evento WHERE lote = ?').get(lote) as { n: number }).n;

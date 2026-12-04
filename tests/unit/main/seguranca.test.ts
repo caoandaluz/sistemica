@@ -22,8 +22,13 @@ test('servidor de desenvolvimento só quando informado', () => {
   expect(requisicaoPermitida('https://example.com/', 'http://localhost:5173')).toBe(false);
 });
 
+test('DevTools: desligado na versão empacotada (desenho S5; revisão final do Fable, I1); ligado na build de teste', () => {
+  expect(opcoesJanela('/x/preload.js', { empacotado: true }).webPreferences?.devTools).toBe(false);
+  expect(opcoesJanela('/x/preload.js', { empacotado: false }).webPreferences?.devTools).toBe(true);
+});
+
 test('opções da janela', () =>
-  expect(opcoesJanela('/x/preload.js').webPreferences).toMatchObject({
+  expect(opcoesJanela('/x/preload.js', { empacotado: true }).webPreferences).toMatchObject({
     contextIsolation: true,
     nodeIntegration: false,
     sandbox: true,

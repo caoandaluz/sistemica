@@ -3,6 +3,7 @@ import { COR_VIDEO, ROTULO_VIDEO } from '../../compartilhado/rotulos';
 import { chaveAlvo, type Alvo, type CodigoInfo, type Ficha as FichaDados, type Segmento, type VideoId } from '../../compartilhado/tipos';
 import { Info } from '../componentes/Info';
 import { Voltar } from '../componentes/Voltar';
+import { carregarEsquemaAtivo, lojaAnalise } from '../analise/useAnalise';
 import { lojaApp, lojaAtualizacao } from '../estado/app';
 import { lojaFila } from '../estado/fila';
 import { useLoja } from '../estado/loja';
@@ -10,6 +11,7 @@ import { ir, lojaNavegacao } from '../estado/navegacao';
 import { lojaTabela, substituirLinhas } from '../tabela/lojaTabela';
 import { anotacoes, apiReal } from './acoes';
 import { FaixaCategorias } from './FaixaCategorias';
+import { gruposDosCodigos } from './gruposDoEsquema';
 import { vizinhos } from './fila';
 import { HistoricoFicha } from './HistoricoFicha';
 import { QuadroAnotacoes } from './QuadroAnotacoes';
@@ -49,6 +51,15 @@ export function Ficha() {
   const idProjeto = useLoja(lojaApp, (s) => s.projeto?.idProjeto ?? '');
   const videoDisponivel = useLoja(lojaApp, (s) => s.projeto?.videoDisponivel);
   const videoDoAlvo = alvo?.video ?? null;
+  // o esquema ativo (nunca a simulação, A14): lido uma vez por projeto e mantido em dia pelo `mudou` de cada lote
+  const esquemaAtivo = useLoja(lojaAnalise, (s) => s.esquemaAtivo);
+  // com a última leitura falhada o esquema pode estar velho: a Ficha não mostra nada
+  const esquemaLido = useLoja(lojaAnalise, (s) => s.esquemaProjeto === idProjeto && !s.esquemaFalhou);
+
+  // só o esquema ativo (sem os atores, que a Ficha não usa); "Atualizar" tenta de novo uma leitura que falhou
+  useEffect(() => {
+    if (idProjeto) void carregarEsquemaAtivo(idProjeto);
+  }, [idProjeto, versao]);
 
   // transcrição do vídeo do comentário aberto (lida uma vez por vídeo)
   useEffect(() => {
@@ -131,6 +142,7 @@ export function Ficha() {
   }, [alvo, chave, pilha, versao]);
 
   const codigos = useMemo(() => new Map(livro.map((c) => [c.id, c])), [livro]);
+  const grupos = useMemo(() => gruposDosCodigos(esquemaLido ? esquemaAtivo : null, livro), [esquemaLido, esquemaAtivo, livro]);
 
   if (!alvo || !chave) {
     return (
@@ -177,6 +189,8 @@ export function Ficha() {
   const naFila = fila.some((a) => a.video === alvo.video && a.id === alvo.id);
   const daRevisao = naFila && origemFila === 'revisao';
   const doGrafico = naFila && origemFila === 'grafico';
+  const doLivro = naFila && origemFila === 'livro';
+  const daImportacao = naFila && origemFila === 'importacao';
   const { anterior, proximo } = vizinhos(naFila ? fila : vistaTabela, alvo);
   const irPara = async (a: Alvo) => {
     await anotacoes.descarregar(); // a anotação em digitação é gravada antes de trocar de comentário
@@ -198,7 +212,11 @@ export function Ficha() {
         <span className="faixa-espaco" />
         <Info
           texto={
-            doGrafico
+            daImportacao
+              ? 'A fila são os comentários da tela de diferenças da importação, na ordem da lista. Voltar leva de volta às diferenças, com a escolha como estava. Se este comentário não está na fila, os botões ficam desligados.'
+              : doLivro
+              ? 'A fila é a lista de comentários do código, aberta no Livro de códigos, na ordem em que ela estava ao abrir esta ficha. Se este comentário não está na fila, os botões ficam desligados.'
+              : doGrafico
               ? 'A fila é a lista de comentários aberta de um gráfico ou quadro, na ordem em que ela estava ao abrir esta ficha. Se este comentário não está na fila, os botões ficam desligados.'
               : daRevisao
               ? 'A fila é a ordem da lista da Revisão de onde você abriu esta ficha, como ela estava naquele momento. Se este comentário não está na fila, os botões ficam desligados.'
@@ -240,6 +258,8 @@ export function Ficha() {
         ficha={ficha}
         alvo={alvo}
         codigos={livro}
+        esquemaAtivo={esquemaLido ? esquemaAtivo : null}
+        grupos={grupos}
         admin={admin}
         somenteLeitura={somenteLeitura}
         historicoAberto={historicoAberto}

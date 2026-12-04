@@ -9,6 +9,9 @@ export const AlvoZ = z.object({
 
 const Texto = z.string().max(LIMITE_TEXTO);
 
+/** Teto da lista de atores de `atores.mudar` (contrato 4): a origem real tem no máximo 29 atores num comentário. */
+export const MAXIMO_ATORES = 200;
+
 /** União discriminada espelhando a seção 4 de docs/contratos.md. */
 export const OperacaoZ = z.discriminatedUnion('tipo', [
   z.object({
@@ -33,7 +36,7 @@ export const OperacaoZ = z.discriminatedUnion('tipo', [
   z.object({
     tipo: z.literal('atores.mudar'),
     alvo: AlvoZ,
-    valor: z.array(z.object({ ator: Texto, regra: Texto }).strict()),
+    valor: z.array(z.object({ ator: Texto, regra: Texto }).strict()).max(MAXIMO_ATORES),
   }).strict(),
   z.object({ tipo: z.literal('anotacao.criar'), alvo: AlvoZ, texto: Texto }).strict(),
   z.object({ tipo: z.literal('anotacao.editar'), alvo: AlvoZ, anotacaoId: z.number().int(), texto: Texto.optional() }).strict(),

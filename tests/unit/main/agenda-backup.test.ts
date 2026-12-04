@@ -147,4 +147,46 @@ describe('AgendaBackup', () => {
     await expect(outra.parar()).resolves.toBeUndefined();
     await agenda.parar();
   });
+
+  test('reprogramar (intervaloBackup, contrato 2.4, v1.9): o relógio passa a valer o intervalo novo na hora', async () => {
+    const { agenda, estado, feitos } = cena();
+    agenda.iniciar();
+    expect(agenda.intervaloMs).toBe(30 * MIN);
+    await vi.advanceTimersByTimeAsync(20 * MIN);
+    estado.lotes++;
+    agenda.reprogramar(15 * MIN);
+    expect(agenda.intervaloMs).toBe(15 * MIN);
+    // conta de novo a partir de agora: nada aos 10 min (os 30 antigos teriam vencido), um backup aos 15
+    await vi.advanceTimersByTimeAsync(10 * MIN);
+    expect(feitos).toEqual([]);
+    await vi.advanceTimersByTimeAsync(5 * MIN);
+    expect(feitos).toEqual(['periodico']);
+    estado.lotes++;
+    agenda.reprogramar(60 * MIN);
+    await vi.advanceTimersByTimeAsync(59 * MIN);
+    expect(feitos).toEqual(['periodico']);
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    expect(feitos).toEqual(['periodico', 'periodico']);
+    await agenda.parar();
+    // parada, reprogramar não religa o relógio
+    estado.lotes++;
+    agenda.reprogramar(15 * MIN);
+    await vi.advanceTimersByTimeAsync(60 * MIN);
+    expect(feitos).toEqual(['periodico', 'periodico']);
+  });
+
+  test('intervalo pedido na criação vale desde o começo; reprogramar antes de iniciar só guarda o valor', async () => {
+    const estado = { lotes: 1, copiado: 0 };
+    const feitos: MotivoBackup[] = [];
+    const agenda = new AgendaBackup({ intervaloMs: 15 * MIN, fazer: async (m) => void feitos.push(m), houveLoteDesde: () => estado.lotes > estado.copiado });
+    agenda.reprogramar(60 * MIN);
+    await vi.advanceTimersByTimeAsync(120 * MIN);
+    expect(feitos).toEqual([]);
+    agenda.iniciar();
+    await vi.advanceTimersByTimeAsync(59 * MIN);
+    expect(feitos).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1 * MIN);
+    expect(feitos).toEqual(['periodico']);
+    await agenda.parar();
+  });
 });

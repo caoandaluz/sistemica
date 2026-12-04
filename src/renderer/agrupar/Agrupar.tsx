@@ -136,14 +136,21 @@ function Edicao({ a, ix, livro, ativo }: { a: AnalisePronta; ix: Indice; livro: 
   const registrarLista = useCallback((el: HTMLDivElement | null) => {
     lista.current = el;
   }, []);
+  // o foco espera um quadro (o cartão novo já está na tela); um pedido mais novo cancela o que ainda espera, e o cartão
+  // de um grupo que sumiu nesse meio-tempo não manda o foco para "Novo grupo" (o foco fica onde a ação seguinte o pôs)
+  const geracaoFoco = useRef(0);
   const focarCartao = useCallback(async (grupo: string | null) => {
+    const n = ++geracaoFoco.current;
     await quadro();
-    const el = cartoes.current.get(grupo) ?? cartoes.current.get(null);
+    if (n !== geracaoFoco.current) return;
+    const el = cartoes.current.get(grupo);
     el?.focus();
     el?.scrollIntoView?.({ block: 'nearest' });
   }, []);
   const focarLista = useCallback(async () => {
+    const n = ++geracaoFoco.current;
     await quadro();
+    if (n !== geracaoFoco.current) return;
     lista.current?.querySelector<HTMLElement>('[role=option][tabindex="0"]')?.focus();
   }, []);
 

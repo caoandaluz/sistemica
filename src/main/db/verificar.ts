@@ -1,16 +1,22 @@
-// Grupos de Verificar e respostas em bloco (contrato 1.3 e 3.2, item 8). Responder grava um lote só, um passo de
-// desfazer, nesta ordem: (a) os inversos, em ordem inversa e com a conferência da seção 3.3, dos eventos de dados que
-// vêm depois do `verificar.responder` no lote da resposta vigente; (b) um `verificar.responder`; (c) as operações
-// guardadas da resposta nova (com a regra do SEM) e, no "sim", Confiável para os membros `nao_revisado`. Cada operação
-// guardada só se aplica se o comentário ainda está como na origem; senão é pulada e volta em `avisos`.
+// Grupos de Verificar e respostas em bloco (contrato 1.3 e 3.2). Responder grava um lote só, um passo de desfazer, nesta
+// ordem (v1.9, D1 = C e D6 = B; uma definição só, na primeira resposta e na troca): (a') para cada evento de dados que
+// vem depois do `verificar.responder` no lote da resposta vigente, em ordem inversa, um evento do mesmo tipo que leva o
+// alvo ao valor de antes daquele evento, com `antes` = o valor atual; (b) um `verificar.responder`; (c) forçado: as
+// operações guardadas da resposta nova sem o pulo de "mexido à mão" e, no "sim", Confiável para os membros
+// `nao_revisado`; a regra do SEM no fim. Um evento forçado que sobrescreve um valor que não é nem o pressuposto nem o
+// alvo é conflito: sem confirmação válida (`confirmar` igual ao último evento), nada é gravado e volta um
+// `PedidoConfirmacao`; sem conflito, grava sempre.
 import { z } from 'zod';
 import { OperacaoZ, type Operacao } from '../../compartilhado/operacoes';
 import { ROTULO_VIDEO } from '../../compartilhado/rotulos';
-import type { Alvo, GrupoResumo, Mudou, VideoId } from '../../compartilhado/tipos';
+import type { Alvo, GrupoResumo, Mudou, PedidoConfirmacao, VideoId } from '../../compartilhado/tipos';
 import type { Banco } from './abrir';
-import { conferirAlvo, instrucao, lerGrupo, type EventoGravado, type RespostaGrupo } from './aplicar';
+import {
+  alvoComentario, atoresDeOrigem, canonico, COLUNA_SIMPLES, instrucao, lerAplicacao, lerAtores, lerColuna, lerGrupo, valorAplicacao,
+  type EventoGravado, type RespostaGrupo, type ValorAplicacao,
+} from './aplicar';
 import { RESPOSTAS_CONFERIDAS, respostasConferidas, sha256Respostas } from './conferidas';
-import { comporLote, ErroOperacao, type Contexto } from './motor';
+import { avisoForaDaOrigem, avisoJaRevisado, comporLote, ErroOperacao, type Contexto, type Emissor } from './motor';
 
 export const MENSAGEM_NAO_CONFERIDO = 'Este grupo aguarda a conferência do pesquisador.';
 export const MENSAGEM_SEM_RESPOSTA = 'Este grupo não tem resposta em bloco.';
@@ -157,18 +163,26 @@ function operacoesDaResposta(banco: Banco, lote: number, grupo: string, resposta
   return eventos.slice(i + 1).filter((e) => e.classe === 'dados');
 }
 
-/** No máximo tantos comentários citados na recusa por conflito; o resto vira "e mais N". */
-const MAX_CONFLITOS_CITADOS = 20;
+/** No máximo tantos rótulos num pedido de confirmação e num aviso agregado; o resto vira "e mais N". */
+export const MAX_ROTULOS = 20;
 
-/**
- * Recusa de `verificar.responder` quando comentários do grupo mudaram depois da resposta vigente: todos os comentários
- * em conflito (rótulo do vídeo e id, nunca texto), até 20, e "e mais N" para o resto.
- */
-export function mensagemDeConflito(rotulos: string[]): string {
-  const citados = rotulos.slice(0, MAX_CONFLITOS_CITADOS).join(', ');
-  const resto = rotulos.length - MAX_CONFLITOS_CITADOS;
-  const lista = resto > 0 ? `${citados} e mais ${resto}` : citados;
-  return `${lista} ${rotulos.length === 1 ? 'mudou' : 'mudaram'} depois da resposta atual; a resposta do grupo não foi trocada.`;
+/** Os rótulos, até 20, separados por vírgula, e "e mais N" para o resto. */
+export function listaDeRotulos(rotulos: readonly string[]): string {
+  const citados = rotulos.slice(0, MAX_ROTULOS).join(', ');
+  const resto = rotulos.length - MAX_ROTULOS;
+  return resto > 0 ? `${citados} e mais ${resto}` : citados;
+}
+
+/** Aviso das mudanças forçadas que não foram gravadas porque o alvo já estava como a resposta pede. */
+export const avisoJaEstavam = (n: number): string =>
+  n === 1 ? '1 mudança já estava como a resposta pede' : `${n} mudanças já estavam como a resposta pede`;
+
+/** Aviso dos comentários em conflito cujas mudanças a resposta confirmada substituiu (os mesmos do pedido). */
+export const avisoSubstituidas = (rotulos: readonly string[]): string => `Mudanças substituídas em: ${listaDeRotulos(rotulos)}`;
+
+/** Há conflito e a confirmação não vale: a transação é desfeita e o canal devolve o pedido. */
+class PedidoPendente extends Error {
+  override name = 'PedidoPendente';
 }
 
 function descricaoDaResposta(titulo: string, resposta: RespostaGrupo): string {
@@ -177,9 +191,13 @@ function descricaoDaResposta(titulo: string, resposta: RespostaGrupo): string {
   return `Limpar resposta: ${titulo}`;
 }
 
+const ultimoEvento = (banco: Banco): number => (instrucao(banco, 'SELECT max(n) AS n FROM evento').get() as { n: number | null }).n ?? 0;
+
 /**
  * Responde (ou limpa, com `null`) um grupo com respostas guardadas e conferidas. Vale no modo comum, mesmo removendo
- * códigos. Mesma resposta: nada é gravado (`lote: 0`) e volta um aviso. Conflito nos inversos recusa tudo.
+ * códigos. Mesma resposta: nada é gravado (`lote: 0`) e volta um aviso. Com comentário em conflito (contrato 3.2, v1.9)
+ * e `confirmar` diferente do último evento (ou ausente): nada é gravado e volta o `PedidoConfirmacao`; com `confirmar`
+ * igual ao último evento, grava o lote composto, que vale para o grupo inteiro. Sem conflito, grava sempre.
  */
 export function responderGrupo(
   banco: Banco,
@@ -187,7 +205,8 @@ export function responderGrupo(
   resposta: 'sim' | 'nao' | null,
   ctx: Contexto,
   conferidas: ReadonlyMap<string, string> = RESPOSTAS_CONFERIDAS,
-): { lote: number; avisos: string[]; alvos: Alvo[]; mudou: Mudou[] } {
+  confirmar?: number,
+): { lote: number; avisos: string[]; alvos: Alvo[]; mudou: Mudou[] } | PedidoConfirmacao {
   if (resposta !== 'sim' && resposta !== 'nao' && resposta !== null) throw new ErroOperacao('Resposta inválida.');
   const g = lerGrupo(banco, grupo);
   if (!g) throw new ErroOperacao(MENSAGEM_SEM_GRUPO);
@@ -201,34 +220,171 @@ export function responderGrupo(
       mudou: [],
     };
   const guardadas = lerRespostas(grupo, g.respostas);
-  // o "sim" das ampliações é composto na hora: Confiável para os membros, só os nao_revisado (`soNaoRevisados`); as
-  // operações guardadas seguem a regra comum
+  // o "sim" das ampliações é composto na hora: Confiável para os membros, só os nao_revisado (a definição do "sim")
   const doSim: Operacao[] = resposta === 'sim' ? membrosDoGrupo(banco, grupo).map((alvo): Operacao => ({ tipo: 'estado.mudar', alvo, valor: 'confiavel' })) : [];
   const operacoes: Operacao[] = resposta === null ? [] : resposta === 'nao' ? guardadas.nao : [...guardadas.sim, ...doSim];
+  const compostasPeloSim = new Set(doSim);
 
-  return comporLote(banco, { descricao: descricaoDaResposta(g.titulo, resposta), operacoes }, ctx, {
-    admin: 'dispensar',
-    pularForaDaOrigem: true,
-    soNaoRevisados: new Set(doSim),
-    antes: (emitir) => {
-      // (a) inversos das operações da resposta vigente, em ordem inversa, cada alvo conferido antes (contrato 3.3)
-      // todos os comentários em conflito vão na recusa (vídeo e id, sem texto); a transação desfaz o que já foi emitido
-      const lote = loteDaRespostaVigente(banco, grupo);
-      const vigentes = lote === null ? [] : operacoesDaResposta(banco, lote, grupo, g.resposta_atual);
-      const conflitos: string[] = [];
-      for (const ev of vigentes.reverse()) {
-        if (!conferirAlvo(banco, ev, 'depois')) {
-          const d = descreverAlvo(ev.alvo);
-          if (!conflitos.includes(d)) conflitos.push(d);
-          continue;
-        }
-        emitir(ev.tipo, ev.alvo, JSON.parse(ev.depois) as unknown, JSON.parse(ev.antes) as unknown);
+  // o último evento é lido dentro da transação (o primeiro passo de `antes`), depois do BEGIN IMMEDIATE
+  let evento = 0;
+  const conflitos: string[] = [];
+  const avisos: string[] = [];
+  let jaEstavam = 0;
+  const conflito = (alvo: string) => {
+    const d = descreverAlvo(alvo);
+    if (!conflitos.includes(d)) conflitos.push(d);
+  };
+
+  /**
+   * Leva a aplicação `v` do comentário `alvo` a inativa (o inverso de um `codigo.adicionar` em (a'), ou um
+   * `codigo.remover` de (c)). Ativa: um evento `tipo` que a desativa. Já inativa: "já estava", salvo a citação corrigida à
+   * mão (outra aplicação ativa do mesmo código e camada, acrescentada depois da origem pelo especialista): conflito, e
+   * essas também são desativadas. Um `SEM` já inativo não é contado (o programa o põe e tira sozinho) e nunca entra na
+   * exceção.
+   */
+  const desativar = (emitir: Emissor, alvo: string, v: ValorAplicacao, tipo: 'codigo.adicionar' | 'codigo.remover') => {
+    const atual = lerAplicacao(banco, v.aplicacaoId);
+    if (atual && atual.ativa === 1) {
+      emitir(tipo, alvo, v, null);
+      return;
+    }
+    // SEM já inativo: o programa o tira e põe sozinho (regra do SEM); não conta como mudança da resposta
+    if (v.codigo === 'SEM') return;
+    const c = alvoComentario(alvo);
+    const acrescentadas = instrucao(
+      banco,
+      `SELECT id FROM aplicacao WHERE video = ? AND comentario = ? AND codigo = ? AND camada = ? AND ativa = 1 AND id >= 1000000
+         AND fonte = 'especialista' AND id <> ? ORDER BY id`,
+    ).all(c.video, c.id, v.codigo, v.camada, v.aplicacaoId) as { id: number }[];
+    if (acrescentadas.length === 0) {
+      jaEstavam++;
+      return;
+    }
+    conflito(alvo);
+    for (const a of acrescentadas) emitir('codigo.remover', alvo, valorAplicacao(lerAplicacao(banco, a.id)!), null);
+  };
+
+  /** Valor atual de uma coluna simples ou da lista de atores do comentário (na forma do evento). */
+  const valorAtual = (tipo: string, alvo: string): unknown => {
+    const c = alvoComentario(alvo);
+    if (tipo === 'atores.mudar') return lerAtores(banco, c.video, c.id);
+    const v = lerColuna(banco, tipo, c.video, c.id);
+    if (v === undefined) throw new ErroOperacao(`comentário não encontrado: ${descreverAlvo(alvo)}`);
+    return v;
+  };
+
+  /** (a'): um evento compensado da resposta vigente, forçado. */
+  const compensar = (emitir: Emissor, ev: EventoGravado) => {
+    const antesDele = JSON.parse(ev.antes) as unknown;
+    const deixado = JSON.parse(ev.depois) as unknown;
+    if (COLUNA_SIMPLES[ev.tipo] || ev.tipo === 'atores.mudar') {
+      const atual = valorAtual(ev.tipo, ev.alvo);
+      if (canonico(atual) === canonico(antesDele)) {
+        jaEstavam++;
+        return;
       }
-      if (conflitos.length > 0) throw new ErroOperacao(mensagemDeConflito(conflitos));
-      // (b) um só verificar.responder; (c) as operações vêm depois, pelo compositor
-      emitir('verificar.responder', alvoDoGrupo(grupo), g.resposta_atual, resposta);
-    },
-  });
+      // sem mudança por fora, o evento é exatamente o inverso de (a), com os bytes guardados
+      if (canonico(atual) === canonico(deixado)) emitir(ev.tipo, ev.alvo, deixado, antesDele);
+      else {
+        conflito(ev.alvo);
+        emitir(ev.tipo, ev.alvo, atual, antesDele);
+      }
+      return;
+    }
+    if (ev.tipo === 'codigo.remover') {
+      // a resposta vigente desativou X: volta a ativa (aplicações são binárias: já ativa é "já estava")
+      const v = antesDele as ValorAplicacao;
+      const atual = lerAplicacao(banco, v.aplicacaoId);
+      if (atual && atual.ativa === 1) jaEstavam++;
+      else emitir('codigo.remover', ev.alvo, null, v);
+      return;
+    }
+    if (ev.tipo === 'codigo.adicionar') {
+      desativar(emitir, ev.alvo, deixado as ValorAplicacao, 'codigo.adicionar');
+      return;
+    }
+    throw new Error(`evento ${ev.n}: tipo inesperado numa resposta de Verificar: ${ev.tipo}`);
+  };
+
+  /** (c) forçado: uma operação da resposta nova, avaliada no estado depois de (a'). */
+  const forcar = (emitir: Emissor, op: Operacao) => {
+    switch (op.tipo) {
+      case 'codigo.remover': {
+        const a = lerAplicacao(banco, op.aplicacaoId);
+        // aplicação inexistente ou de outro comentário: pulada com aviso, como na v1.6
+        if (!a || a.video !== op.alvo.video || a.comentario !== op.alvo.id) {
+          avisos.push(avisoForaDaOrigem(op.alvo));
+          return;
+        }
+        if (a.codigo === 'SEM') throw new ErroOperacao('o SEM é posto e tirado pelo programa');
+        desativar(emitir, `${op.alvo.video}:${op.alvo.id}`, valorAplicacao(a), 'codigo.remover');
+        return;
+      }
+      case 'atores.mudar': {
+        const alvo = `${op.alvo.video}:${op.alvo.id}`;
+        valorAtual('estado.mudar', alvo); // o comentário existe (senão, recusa: nada de linha órfã em ator_comentario)
+        const atual = valorAtual(op.tipo, alvo);
+        const novo = op.valor.map((x) => ({ ator: x.ator, regra: x.regra }));
+        if (canonico(atual) === canonico(novo)) {
+          jaEstavam++;
+          return;
+        }
+        // pressuposto: a lista de atores de origem (contrato 2.3)
+        if (canonico(atual) !== canonico(atoresDeOrigem(banco, op.alvo.video, op.alvo.id))) conflito(alvo);
+        emitir(op.tipo, alvo, atual, novo);
+        return;
+      }
+      case 'posicao.mudar':
+      case 'ironia.mudar':
+      case 'estado.mudar':
+      case 'origem.mudar':
+      case 'comentario_rapido.mudar': {
+        const alvo = `${op.alvo.video}:${op.alvo.id}`;
+        const atual = valorAtual(op.tipo, alvo);
+        // o "sim" só leva a Confiável quem está em Não revisado; os outros ficam, com aviso, sem conflito
+        if (compostasPeloSim.has(op) && atual !== 'nao_revisado') {
+          avisos.push(avisoJaRevisado(op.alvo));
+          return;
+        }
+        if (atual === op.valor) {
+          jaEstavam++;
+          return;
+        }
+        emitir(op.tipo, alvo, atual, op.valor);
+        return;
+      }
+      default:
+        throw new ErroOperacao(`operação guardada fora das respostas de Verificar: ${op.tipo}`);
+    }
+  };
+
+  let r: { lote: number; avisos: string[]; alvos: Alvo[]; mudou: Mudou[] };
+  try {
+    r = comporLote(banco, { descricao: descricaoDaResposta(g.titulo, resposta), operacoes: [] }, ctx, {
+      admin: 'dispensar',
+      antes: (emitir) => {
+        evento = ultimoEvento(banco);
+        // (a') os eventos da resposta vigente, em ordem inversa, forçados
+        const lote = loteDaRespostaVigente(banco, grupo);
+        const vigentes = lote === null ? [] : operacoesDaResposta(banco, lote, grupo, g.resposta_atual);
+        for (const ev of vigentes.reverse()) compensar(emitir, ev);
+        // (b) um só verificar.responder
+        emitir('verificar.responder', alvoDoGrupo(grupo), g.resposta_atual, resposta);
+      },
+      forcadas: (emitir) => {
+        // (c) forçado, depois de (a'); a regra do SEM corre no fim, pelo compositor
+        for (const op of operacoes) forcar(emitir, op);
+        if (conflitos.length > 0 && confirmar !== evento) throw new PedidoPendente();
+      },
+    });
+  } catch (e) {
+    if (e instanceof PedidoPendente) return { confirmar: true, evento, comentarios: conflitos.slice(0, MAX_ROTULOS), total: conflitos.length };
+    throw e;
+  }
+  return {
+    ...r,
+    avisos: [...r.avisos, ...avisos, ...(jaEstavam > 0 ? [avisoJaEstavam(jaEstavam)] : []), ...(conflitos.length > 0 ? [avisoSubstituidas(conflitos)] : [])],
+  };
 }
 
 /** Lista com todos os grupos de respostas do banco (gancho de teste `SISTEMICA_CONFERIDAS=*`). */

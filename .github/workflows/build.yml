@@ -27,7 +27,18 @@ jobs:
       - run: npm ci
       - name: Nenhum dado real no repositório
         run: node scripts/checar-dados.mjs
-      - run: npm audit --audit-level=high
+      - name: Atalhos dos testes de ponta a ponta com ControlOrMeta
+        run: node scripts/checar-atalhos.mjs
+      # barra só o que vai dentro do programa: tudo no package.json é devDependency (o electron-vite embute as
+      # bibliotecas em out/), então `npm audit --omit=dev` não auditava nada (revisão final do Fable, I4). O script roda
+      # `npm audit --json` e falha só com alerta alto ou crítico que alcance, pelo package-lock.json, uma das bibliotecas
+      # empacotadas (exceljs, saxes, yauzl, yazl, zod, xlsx, react, react-dom, d3-hierarchy, @tanstack/react-virtual).
+      # Os alertas das ferramentas de build (electron-builder e cia.) aparecem no log sem barrar (decisão do Alexandre,
+      # 02/12/2026: o tar 7 do electron-builder só tem correção no 8)
+      - name: npm audit (bibliotecas empacotadas no programa)
+        run: node scripts/auditar-empacotadas.mjs
+      - name: npm audit (tudo, só informativo)
+        run: npm audit --audit-level=high || true
       - run: npm run tipos
       - run: npx vitest run
 

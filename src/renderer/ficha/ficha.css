@@ -44,6 +44,7 @@ body.tema-escuro .destaque { background: color-mix(in srgb, #f2c94c 38%, transpa
 .cartao-topo { display: flex; justify-content: space-between; gap: 6px; align-items: flex-start; }
 .cartao-nome { overflow-wrap: anywhere; }
 .cartao-meta { font-size: 0.82rem; overflow-wrap: anywhere; }
+.cartao-grupo { font-size: 0.82rem; overflow-wrap: anywhere; font-weight: 600; }
 .cartao-nota { font-size: 0.8rem; color: #8a5200; }
 body.tema-escuro .cartao-nota { color: #f0b45a; }
 .cartao-x { border: 0; background: transparent; font-size: 1.2rem; line-height: 1; padding: 0 4px; color: var(--suave); border-radius: 6px; }

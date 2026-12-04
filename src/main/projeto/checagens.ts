@@ -12,7 +12,7 @@ import { classificarFalhaDoBanco, MENSAGENS_BACKUP } from '../backup/backups';
 import { sha256DoArquivoSync } from '../backup/conferir';
 import type { Banco } from '../db/abrir';
 import { hashEvento, HASH_INICIAL } from '../db/eventos';
-import { ARQUIVOS_ORIGEM } from './pacote';
+import { ARQUIVOS_ORIGEM } from './pacote-formato';
 import { gravarInstalacao, INSTALACAO_VAZIA, lerInstalacao, videoInstalado } from './instalacao';
 
 export { gravarInstalacao, gravarVideoInstalado, lerInstalacao, videoInstalado, type Instalacao, type VideoInstalado } from './instalacao';
@@ -59,9 +59,10 @@ type LinhaEvento = {
 /**
  * Cadeia de eventos (contrato 3.1): `n` contíguo desde 1, `hash_anterior` igual ao `hash` do anterior (o primeiro com
  * `HASH_INICIAL`) e `hash` recalculado com os campos do evento e do lote igual ao guardado. Devolve o primeiro evento
- * que não confere. Erro do SQLite ao ler sobe (quem chama classifica).
+ * que não confere. Erro do SQLite ao ler sobe (quem chama classifica). `aoAvancar` é chamado a cada `cada` eventos
+ * (revisão dos Steps 4 a 6, Opus M2: zera o prazo de inatividade da thread).
  */
-export function conferirCadeia(banco: Banco): { ok: true } | { ok: false; evento: number } {
+export function conferirCadeia(banco: Banco, aoAvancar?: () => void, cada = 5000): { ok: true } | { ok: false; evento: number } {
   const linhas = banco
     .prepare(
       `SELECT e.n, e.lote, e.classe, e.tipo, e.versao, e.alvo, e.antes, e.depois, e.motivo, e.hash_anterior, e.hash,
@@ -86,6 +87,8 @@ export function conferirCadeia(banco: Banco): { ok: true } | { ok: false; evento
     }
     if (h !== e.hash) return { ok: false, evento: n };
     anterior = h;
+    // um banco grande (o trazido num pacote) não fica sem avisar o prazo de inatividade da thread
+    if (aoAvancar && esperado % cada === 0) aoAvancar();
     esperado++;
   }
   return { ok: true };

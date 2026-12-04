@@ -1,12 +1,15 @@
 import { useEffect, useState } from 'react';
 import { ROTULO_ESTADO, ROTULO_POSICAO } from '../../compartilhado/rotulos';
+import type { Esquema } from '../../compartilhado/esquema';
 import type { Alvo, AplicacaoFicha, CodigoInfo, EstadoRevisao, Ficha, Ironia, Posicao } from '../../compartilhado/tipos';
 import { EditorCodigos, AVISO_MODO_ADMIN } from '../componentes/EditorCodigos';
 import { Info } from '../componentes/Info';
 import { atualizar, desfazer, lojaApp, refazer } from '../estado/app';
+import { ir } from '../estado/navegacao';
 import { abrirDialogoPonto } from '../estado/salvamentos';
 import { useLoja } from '../estado/loja';
 import { aplicarLote, codigosEditaveis, operacaoDeAtores, operacoesDeCodigos } from './acoes';
+import type { GrupoDoCodigo } from './gruposDoEsquema';
 
 const ESTADOS_BOTAO: EstadoRevisao[] = ['confiavel', 'nao_confiavel', 'analisar', 'analisado'];
 const ROTULO_FONTE: Record<AplicacaoFicha['fonte'], string> = {
@@ -17,6 +20,9 @@ const ROTULO_FONTE: Record<AplicacaoFicha['fonte'], string> = {
   programa: 'programa',
 };
 
+const INFO_ESQUEMA =
+  'O grupo de cada código vem do esquema de agrupamento ativo, aplicado na janela Agrupar. A Ficha mostra sempre o esquema ativo: uma simulação no Painel ou no Agrupar não muda o que aparece aqui. Os códigos do comentário continuam os originais; o grupo é só uma camada de leitura e some quando o esquema é desfeito.';
+
 const INFO_ESTADOS =
   'Não revisado: ninguém olhou ainda. Analisar: precisa de uma segunda olhada. Não confiável: a codificação tem problema. Confiável: conferido e certo. Analisado: já entrou na análise.';
 
@@ -24,6 +30,9 @@ type Props = {
   ficha: Ficha;
   alvo: Alvo;
   codigos: CodigoInfo[];
+  /** O esquema de agrupamento ativo (nunca a simulação), ou `null`; com ele, cada código mostra o seu grupo. */
+  esquemaAtivo: Esquema | null;
+  grupos: Map<string, GrupoDoCodigo>;
   admin: boolean;
   somenteLeitura: boolean;
   historicoAberto: boolean;
@@ -69,7 +78,19 @@ function CampoTexto({ rotulo, valor, desligado, aoGravar, dica }: { rotulo: stri
   );
 }
 
-function Cartao({ a, codigos, podeEditar, aoRemover }: { a: AplicacaoFicha; codigos: Map<string, CodigoInfo>; podeEditar: boolean; aoRemover?: () => void }) {
+function Cartao({
+  a,
+  codigos,
+  grupo,
+  podeEditar,
+  aoRemover,
+}: {
+  a: AplicacaoFicha;
+  codigos: Map<string, CodigoInfo>;
+  grupo?: GrupoDoCodigo | undefined;
+  podeEditar: boolean;
+  aoRemover?: () => void;
+}) {
   const info = codigos.get(a.codigo);
   const nome = info?.nome ?? a.codigo;
   const nota = a.camada === 'r17' ? null : a.citacao === '' ? 'sem citação' : !a.citacaoLocalizada ? 'citação não localizada' : null;
@@ -94,13 +115,18 @@ function Cartao({ a, codigos, podeEditar, aoRemover }: { a: AplicacaoFicha; codi
         {info?.supercategoria ? `${info.supercategoria} · ` : ''}fonte: {ROTULO_FONTE[a.fonte]}
         {a.regra !== '' && ` · regra ${a.regra}`}
       </div>
+      {grupo && (
+        <div className="suave cartao-grupo" data-testid="cartao-grupo">
+          Grupo: {grupo.nome} ({grupo.modo})
+        </div>
+      )}
       {nota && <div className="cartao-nota">{nota}</div>}
     </li>
   );
 }
 
 /** Faixa de largura inteira: posição, ironia, atores, origem, estado, códigos, temas do vídeo e os botões da ficha. */
-export function FaixaCategorias({ ficha, alvo, codigos, admin, somenteLeitura, historicoAberto, aoAlternarHistorico }: Props) {
+export function FaixaCategorias({ ficha, alvo, codigos, esquemaAtivo, grupos, admin, somenteLeitura, historicoAberto, aoAlternarHistorico }: Props) {
   const pilha = useLoja(lojaApp, (s) => s.pilha);
   const [editorAberto, setEditorAberto] = useState(false);
   const { linha } = ficha;
@@ -109,6 +135,7 @@ export function FaixaCategorias({ ficha, alvo, codigos, admin, somenteLeitura, h
   const podeEditarCodigos = admin && !somenteLeitura;
   const literais = ficha.aplicacoes.filter((a) => a.camada === 'literal');
   const temas = ficha.aplicacoes.filter((a) => a.camada === 'r17');
+  const primeiroCodigo = literais[0]?.codigo;
 
   useEffect(() => {
     if (!editorAberto) return;
@@ -132,6 +159,14 @@ export function FaixaCategorias({ ficha, alvo, codigos, admin, somenteLeitura, h
       <div className="faixa-linha">
         <h2 id="ficha-titulo-categorias">Categorias</h2>
         <Info texto="Posição, ironia, atores e origem, o estado de revisão e os códigos deste comentário. Cada mudança é uma ação que o Desfazer volta." />
+        {esquemaAtivo && (
+          <>
+            <span className="pill" data-testid="esquema-ativo-ficha">
+              Esquema ativo: {esquemaAtivo.nome}
+            </span>
+            <Info texto={INFO_ESQUEMA} />
+          </>
+        )}
         <label className="pill-campo">
           <span>Posição:</span>
           <select
@@ -195,6 +230,7 @@ export function FaixaCategorias({ ficha, alvo, codigos, admin, somenteLeitura, h
             key={a.aplicacaoId}
             a={a}
             codigos={mapa}
+            grupo={grupos.get(a.codigo)}
             podeEditar={podeEditarCodigos}
             {...(a.codigo === 'SEM' ? {} : { aoRemover: () => lote('Remover código', [{ tipo: 'codigo.remover', alvo, aplicacaoId: a.aplicacaoId }]) })}
           />
@@ -224,7 +260,7 @@ export function FaixaCategorias({ ficha, alvo, codigos, admin, somenteLeitura, h
           </div>
           <ul className="cartoes">
             {temas.map((a) => (
-              <Cartao key={a.aplicacaoId} a={a} codigos={mapa} podeEditar={false} />
+              <Cartao key={a.aplicacaoId} a={a} codigos={mapa} grupo={grupos.get(a.codigo)} podeEditar={false} />
             ))}
           </ul>
         </div>
@@ -243,7 +279,10 @@ export function FaixaCategorias({ ficha, alvo, codigos, admin, somenteLeitura, h
         <button type="button" className="botao" aria-expanded={historicoAberto} onClick={aoAlternarHistorico}>
           Histórico da ficha
         </button>
-        <BotaoDesligado rotulo="Ver no livro de códigos" motivo="Chega numa próxima versão." />
+        <button type="button" className="botao" onClick={() => ir({ aba: 'livro', ...(primeiroCodigo ? { foco: primeiroCodigo } : {}) })}>
+          Ver no livro de códigos
+        </button>
+        <Info texto="Abre o livro de códigos, já no primeiro código deste comentário (ou no começo, se ele não tem código)." />
         <span className="faixa-espaco" />
         <button type="button" className="botao" disabled={somenteLeitura} title={somenteLeitura ? 'Aberto só para leitura.' : 'Marca o estado atual do projeto com um nome'} onClick={abrirDialogoPonto}>
           Criar ponto de salvamento

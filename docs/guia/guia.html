@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Guia do Sistemica {{versao}}</title>
+<!-- Modelo do guia. scripts/guia/montar-guia.mjs troca os marcadores entre chaves duplas: "tela:" pela captura real
+     (pacote fictício), "ilus:" pela ilustração de docs/guia/ilustracoes.html e "versao" pela versão do package.json. -->
+<style>
+  @page{size:A4;margin:16mm 16mm 18mm}
+  *{box-sizing:border-box}
+  body{margin:0 auto;max-width:780px;padding:24px 20px;font-family:-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;color:#1d1d1f;font-size:15px;line-height:1.55;background:#fff}
+  h1{font-size:28px;margin:0 0 6px}
+  .sub{color:#6a717b;margin:0 0 22px}
+  h2{font-size:21px;margin:34px 0 10px;padding-top:6px;border-top:2px solid #e6e8ec;break-after:avoid}
+  h3{font-size:16.5px;margin:22px 0 6px;break-after:avoid}
+  p{margin:0 0 10px}
+  ol,ul{margin:0 0 12px;padding-left:22px}
+  li{margin:0 0 6px}
+  figure{margin:10px 0 18px;break-inside:avoid;text-align:center}
+  .bloco{break-inside:avoid}
+  figure.tela img{max-width:72%}
+  figure.inicio img{max-width:80%}
+  figure img{max-width:62%;border-radius:8px;border:1px solid #e1e3e7}
+  figcaption{font-size:12.5px;color:#6a717b;margin-top:4px}
+  .caixa{background:#f3f6fa;border-left:4px solid #1f5fa8;padding:10px 14px;border-radius:6px;margin:12px 0;break-inside:avoid}
+  .alerta{background:#fdf1f0;border-left-color:#c4312b}
+  table{border-collapse:collapse;width:100%;margin:6px 0 14px;font-size:14px;break-inside:avoid}
+  td,th{border:1px solid #d6d9de;padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:#f3f4f6}
+  .quebra{break-before:page}
+  .lista td:first-child{width:28px;text-align:center}
+  kbd{font-family:inherit;border:1px solid #c9ccd1;border-bottom-width:2px;border-radius:4px;padding:0 5px;background:#fafafa;font-size:13px}
+</style></head><body>
+
+<h1>Guia do Sistemica {{versao}}</h1>
+<p class="sub">Como instalar, abrir o projeto da pesquisa e usar as telas principais.</p>
+
+<p>A versão {{versao}} traz todas as partes do programa: o Painel, a Tabela mestre, a Ficha com o vídeo, a Revisão com os grupos de Verificar, Tabelas e gráficos, Importar e exportar (inclusive para o ATLAS.ti), o Histórico e o Livro de códigos. Se você já usa o Sistemica no Mac, o trabalho feito continua: siga a parte 2. Se é a primeira vez neste computador, siga a parte 3 (Mac) ou a 4 (Windows).</p>
+
+<h2>1. O que tem na pasta</h2>
+<p>Abra o link da pasta no <b>Google Chrome</b> e baixe só os arquivos de que precisa (clique com o botão direito no arquivo e em <b>Fazer download</b>). Se você já usa o Sistemica no Mac, basta o programa novo, o .dmg. Num computador onde o projeto ainda não está, baixe o programa e o .zip do projeto. Use o Chrome porque o Safari costuma abrir o .zip por conta própria, e aí o programa não o encontra. Os arquivos vão para a pasta Downloads.</p>
+<figure>{{ilus:mac-arquivos}}</figure>
+<table>
+  <tr><th>Arquivo</th><th>Para quê</th></tr>
+  <tr><td>Mac com chip Apple (M1, M2, M3, M4) › <b>Sistemica-{{versao}}-Mac.dmg</b></td><td>O programa, para Mac com chip Apple. É o do seu MacBook Air.</td></tr>
+  <tr><td>Mac com Intel › <b>Sistemica-{{versao}}-Mac-Intel.dmg</b></td><td>O programa, para Mac antigo, com processador Intel.</td></tr>
+  <tr><td>Windows › <b>Sistemica-{{versao}}-Windows.exe</b></td><td>O programa, para Windows.</td></tr>
+  <tr><td>Projeto da pesquisa › <b>Sistemica-projeto-Laje-e-Eduardo.zip</b></td><td>A tabela mestre e os dois vídeos. Só serve num computador onde o projeto ainda não está. Não abra o arquivo: o Sistemica o abre sozinho.</td></tr>
+  <tr><td>LEIA-ME.txt e SHA256SUMS.txt</td><td>Um resumo desta página e as somas para conferir os arquivos (opcional).</td></tr>
+</table>
+<p>Para saber se o Mac é Apple ou Intel, veja a imagem abaixo.</p>
+<figure>{{ilus:mac-chip}}</figure>
+
+<h2>2. Já usa o Sistemica no Mac</h2>
+<p>Você só troca o programa. O projeto da pesquisa e tudo o que você já fez ficam guardados em outro lugar do Mac e continuam lá.</p>
+<ol>
+  <li>Feche o Sistemica, se estiver aberto (<kbd>⌘ Command</kbd> + <kbd>Q</kbd>).</li>
+  <li>Dê dois cliques em <b>Sistemica-{{versao}}-Mac.dmg</b> e arraste o Sistemica para a pasta azul (Applications), como da primeira vez.</li>
+  <li>O Mac pergunta se quer substituir o Sistemica que já existe. Clique em <b>Substituir</b>.</li>
+</ol>
+<figure>{{ilus:mac-substituir}}</figure>
+<ol start="4">
+  <li>Abra o Sistemica. Como o programa é novo, o Mac bloqueia de novo. Libere como na primeira vez, seguindo os passos 2, 3 e 4 da parte 3.</li>
+  <li>Clique em <b>Laje e Eduardo</b>. Na primeira abertura depois de atualizar, o programa faz uma cópia de segurança e atualiza o projeto. A tela fica parada por alguns segundos, sem aviso; espere sem fechar.</li>
+  <li>Se o Mac pedir a senha de início de sessão para "Sistemica Safe Storage", tanto faz permitir ou negar: o programa não usa esse item.</li>
+</ol>
+<div class="caixa">Não precisa abrir o arquivo .zip de novo. Se abrir, o programa avisa que o projeto já está instalado e não muda nada.</div>
+<div class="caixa alerta">Depois de abrir a versão nova, não abra mais a antiga. Se você clicar em "Manter Ambos" por engano, apague o Sistemica antigo (o que não tem o "2" no nome) e me avise.</div>
+
+<h2 class="quebra">3. Primeira vez no Mac</h2>
+<div class="bloco"><h3>Passo 1. Coloque o programa na pasta Aplicativos</h3>
+<p>Dê dois cliques em <b>Sistemica-{{versao}}-Mac.dmg</b>. Abre uma janela como esta. Arraste o Sistemica para a pasta azul (Applications) e solte. Depois pode fechar essa janela.</p>
+<figure>{{ilus:mac-arrastar}}</figure></div>
+
+<div class="bloco"><h3>Passo 2. Abra o Sistemica</h3>
+<p>No Finder, clique em <b>Aplicativos</b>, na coluna da esquerda, e dê dois cliques no <b>Sistemica</b>. Na primeira vez, o Mac bloqueia com um aviso parecido com o da imagem. Clique em <b>Concluído</b>.</p>
+<figure>{{ilus:mac-bloqueio}}</figure></div>
+
+<div class="bloco"><h3>Passo 3. Libere o programa</h3>
+<p>Clique na maçã no canto de cima da tela, depois em <b>Ajustes do Sistema</b>, depois em <b>Privacidade e Segurança</b>. Desça até a parte Segurança e clique em <b>Abrir Mesmo Assim</b>. O Mac pede a senha do computador, a mesma que você usa para entrar no Mac.</p>
+<figure>{{ilus:mac-privacidade}}</figure></div>
+
+<div class="bloco"><h3>Passo 4. Abra de novo</h3>
+<p>Dê dois cliques no Sistemica outra vez. Se o aviso voltar, agora com o botão <b>Abrir Mesmo Assim</b>, clique nele. Depois disso ele abre direto.</p>
+<figure>{{ilus:mac-confirmar}}</figure>
+<div class="caixa alerta">Se o Mac disser que o Sistemica "está danificado e não pode ser aberto", pare aqui e me mande um print. Não mova o programa para o Lixo.</div>
+<p>Depois siga a parte 5, "Primeiro uso".</p></div>
+
+<h2>4. No Windows</h2>
+<p>Dê dois cliques em <b>Sistemica-{{versao}}-Windows.exe</b>. O Windows mostra um aviso azul. Clique em <b>Mais informações</b>.</p>
+<figure>{{ilus:win-smartscreen}}</figure>
+<p>Aparece o botão <b>Executar assim mesmo</b>. Clique nele. O programa se instala sozinho, sem abrir. Depois abra o <b>Sistemica</b> pelo atalho da Área de Trabalho ou pelo menu Iniciar.</p>
+<figure>{{ilus:win-executar}}</figure>
+<div class="caixa alerta">Se aparecer um aviso do Controle Inteligente de Aplicativos sem o botão "Executar assim mesmo", pare aqui e me mande um print. Não mude configuração nenhuma do Windows.</div>
+<figure>{{ilus:win-bloqueado}}</figure>
+
+<h2 class="quebra">5. Primeiro uso</h2>
+<div class="bloco"><h3>Escreva seu nome</h3>
+<p>O nome vai junto com cada mudança que você fizer, para ficar no histórico. Escreva e clique em <b>Continuar</b>.</p>
+<figure class="inicio">{{tela:01-nome}}<figcaption>tela do Sistemica</figcaption></figure></div>
+
+<div class="bloco"><h3>Abra o projeto da pesquisa</h3>
+<p>Clique em <b>Abrir pacote</b>, escolha <b>Sistemica-projeto-Laje-e-Eduardo.zip</b> na pasta Downloads e clique em <b>Abrir</b>. Espere sem fechar nada: leva uns 20 segundos.</p>
+<figure class="inicio">{{tela:02-abrir-pacote}}<figcaption>tela do Sistemica</figcaption></figure>
+<p>Depois de instalar, o projeto abre sozinho. Se ele já estava neste computador, aparece "Este projeto já está instalado neste computador. Use o projeto da lista ou abra-o por aqui." É normal, porque o .zip só serve num computador novo. Clique em <b>Abrir o projeto instalado</b>.</p>
+<figure class="inicio">{{tela:03-ja-instalado}}<figcaption>tela do Sistemica</figcaption></figure></div>
+
+<div class="bloco"><h3>Das próximas vezes</h3>
+<p>É só abrir o Sistemica e clicar no projeto <b>Laje e Eduardo</b>.</p>
+<figure class="inicio">{{tela:04-inicio-projeto}}<figcaption>tela do Sistemica, com dados de exemplo</figcaption></figure></div>
+
+<h2 class="quebra">6. As telas principais</h2>
+<p>As imagens usam dados de exemplo. No seu computador aparecem os comentários da pesquisa. Em cada parte há um botão <b>i</b> que explica o que ela faz, e as mudanças se desfazem com <kbd>⌘ Command</kbd> + <kbd>Z</kbd> no Mac ou <kbd>Ctrl</kbd> + <kbd>Z</kbd> no Windows.</p>
+<div class="bloco"><h3>Painel</h3>
+<p>O Painel resume o projeto, com quantos comentários há, as supercategorias e categorias mais citadas, o estado da revisão e os grupos de Verificar. As abas de cima levam às outras partes; a barra da esquerda abre os gráficos (Bolhas, Agrupar, L × E e os outros) e, embaixo, as <b>Configurações</b>.</p>
+<figure class="tela">{{tela:05-painel}}</figure></div>
+
+<div class="bloco"><h3>Tabela mestre</h3>
+<p>Todos os comentários, com busca, filtros, ordenação e colunas à escolha. Para abrir um comentário na Ficha, role a tabela até o fim da linha e clique no botão <b>Abrir na ficha</b>.</p>
+<figure class="tela">{{tela:06-tabela}}</figure></div>
+
+<div class="bloco"><h3>Ficha</h3>
+<p>Um comentário por vez, com o vídeo no ponto da transcrição, as categorias, o estado (<b>Confiável</b>, <b>Não confiável</b>, <b>Analisar</b>, <b>Analisado</b>) e as anotações.</p>
+<figure class="tela">{{tela:07-ficha}}</figure></div>
+
+<div class="bloco"><h3>Revisão</h3>
+<p>Os comentários que pedem revisão, com <b>Só pendentes</b> marcado. A fileira de cima reúne os grupos de Verificar (por exemplo, "Dúvidas do codificador" ou "Apelidos da regra R10 (H4)"). <b>Revisar</b> abre o comentário ali mesmo; <b>Ficha completa</b> abre a Ficha.</p>
+<figure class="tela">{{tela:08-revisao}}</figure></div>
+
+<div class="bloco"><h3>Grupos de Verificar</h3>
+<p>Clique num grupo para ver os comentários dele e a pergunta. Quando o grupo já foi conferido, <b>Aprovar todos (sim)</b> e <b>Recusar todos (não)</b> respondem o grupo inteiro de uma vez; nos outros, os botões ficam desligados, ao lado de "Aguardando conferência do pesquisador", e cada comentário se revisa um por um. Esse aviso não pede nada a você; quer dizer que eu ainda não conferi a resposta daquele grupo.</p>
+<figure class="tela">{{tela:09-verificar-aguardando}}</figure></div>
+
+<div class="bloco"><h3>Importar e exportar</h3>
+<p>Leva a tabela mestre para o Excel (xlsx, csv ou ods), o QDPX para o ATLAS.ti e o pacote do projeto para outro computador. Para trazer de volta o que você mudou no Excel ou no ATLAS.ti, ligue o modo administrador em Configurações. Antes de trazer, o programa mostra cada diferença para você escolher, faz uma cópia de segurança e deixa desfazer tudo de uma vez.</p>
+<figure class="tela">{{tela:10-importar-exportar}}</figure></div>
+
+<div class="bloco"><h3>Histórico</h3>
+<p>Tudo o que foi feito no projeto, por quem e quando, com filtros e <b>Exportar o registro</b>. Mais abaixo ficam os <b>Salvamentos</b>: os pontos de salvamento e as cópias de segurança.</p>
+<figure class="tela">{{tela:11-historico}}</figure></div>
+
+<div class="bloco"><h3>Livro de códigos</h3>
+<p>Os códigos com quantos comentários têm cada um, as <b>Regras de aplicação</b> e as <b>Decisões de harmonização</b>. Com o modo administrador ligado, <b>Renomear</b> muda o nome de um código.</p>
+<figure class="tela">{{tela:12-livro}}</figure></div>
+
+<div class="bloco"><h3>Configurações</h3>
+<p>Seu nome, o <b>Modo administrador</b> (para mexer em códigos e importar), a frequência das cópias de segurança, as pastas, o tamanho da letra e, na parte <b>Ajuda</b>, o botão <b>Exportar diagnóstico</b>. No fim da página, <b>Sobre o Sistemica</b> mostra a versão.</p>
+<figure class="tela">{{tela:13-configuracoes}}</figure>
+<figure class="tela">{{tela:14-sobre}}</figure></div>
+
+<div class="caixa">Na primeira vez que você exportar um arquivo, ou importar um da pasta Downloads, o Mac pode perguntar se o Sistemica pode acessar a pasta Documentos ou Downloads. Clique em <b>Permitir</b>. Se clicou em "Não permitir" por engano, libere em Ajustes do Sistema › Privacidade e Segurança › Arquivos e Pastas › Sistemica.</div>
+
+<h2>7. O que ainda tem limite</h2>
+<ul>
+  <li>Em Verificar, as respostas em bloco só estão ligadas nos grupos que eu já conferi. Os outros mostram "Aguardando conferência do pesquisador", um aviso que não pede nada a você.</li>
+  <li>No ATLAS.ti, uma citação com reticências pode marcar um trecho um pouco maior que a citação.</li>
+  <li>Para voltar a um ponto anterior, use os pontos de salvamento e os backups em <b>Histórico › Salvamentos</b> (restaurar um backup pede o modo administrador), não o arquivo .zip.</li>
+  <li>Não instale uma versão mais antiga do Sistemica por cima desta.</li>
+  <li>A primeira abertura depois de atualizar demora alguns segundos a mais.</li>
+</ul>
+
+<h2>8. Se algo der errado</h2>
+<p>Clique em <b>Exportar diagnóstico</b>, em Configurações (ou no rodapé da tela de início, se o projeto não abrir), e salve o arquivo. Ele leva só números e o registro de erros, nunca o texto dos comentários. Me mande esse arquivo e um print da tela.</p>
+
+<h2 class="quebra">Lista da primeira abertura</h2>
+<p>Marque e me devolva (pode ser uma foto desta página).</p>
+<table class="lista">
+  <tr><td>☐</td><td>Modelo do Mac e versão do macOS (Sobre este Mac): ____________________</td></tr>
+  <tr><td>☐</td><td>Qual arquivo usei: ☐ Mac (chip Apple) ☐ Mac Intel ☐ Windows</td></tr>
+  <tr><td>☐</td><td>O .dmg abriu</td></tr>
+  <tr><td>☐</td><td>Arrastei para Aplicativos e cliquei em Substituir (ou era a primeira vez)</td></tr>
+  <tr><td>☐</td><td>Apareceu o aviso de bloqueio</td></tr>
+  <tr><td>☐</td><td>"Abrir Mesmo Assim" apareceu e funcionou</td></tr>
+  <tr><td>☐</td><td>Apareceu "danificado" (se sim, parei e mandei print)</td></tr>
+  <tr><td>☐</td><td>Apareceu a tela do nome ou o projeto Laje e Eduardo</td></tr>
+  <tr><td>☐</td><td>Do clique em Laje e Eduardo até aparecer o Painel levou mais ou menos ____ segundos</td></tr>
+  <tr><td>☐</td><td>O que eu já tinha marcado antes de atualizar continua lá</td></tr>
+  <tr><td>☐</td><td>No Histórico aparece "Banco atualizado da versão 1 para a 2" (só quem atualizou)</td></tr>
+  <tr><td>☐</td><td>A Tabela mestre mostra 4.335 comentários</td></tr>
+  <tr><td>☐</td><td>Um vídeo toca na Ficha</td></tr>
+  <tr><td>☐</td><td><kbd>⌘</kbd> + <kbd>Z</kbd> desfez uma mudança de estado</td></tr>
+  <tr><td>☐</td><td>Exportei o xlsx e ele abriu no Excel ou no Numbers</td></tr>
+  <tr><td>☐</td><td>"Exportar diagnóstico" gerou o arquivo</td></tr>
+  <tr><td>☐</td><td>O Mac pediu acesso à pasta Documentos ou Downloads (e eu cliquei em Permitir)</td></tr>
+  <tr><td>☐</td><td>O Mac pediu a senha para "Sistemica Safe Storage"</td></tr>
+</table>
+<p>Se alguma coisa sair diferente do que está aqui, me mande um print da tela.</p>
+</body></html>

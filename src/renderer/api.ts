@@ -9,7 +9,8 @@ export type RespostaDesfazer = Awaited<ReturnType<ApiSistemica['desfazer']>>;
  */
 export type ApiCasca = Pick<ApiSistemica, 'preferencias' | 'pilha' | 'desfazer' | 'refazer'> & {
   /** `embutido` só existe no preload real (o instalador "com projeto"); sem ele, o Início não espera nada. */
-  projeto: Pick<ApiSistemica['projeto'], 'abrirPacote' | 'listar' | 'abrir'> & Partial<Pick<ApiSistemica['projeto'], 'embutido' | 'restaurarGuiado'>>;
+  projeto: Pick<ApiSistemica['projeto'], 'abrirPacote' | 'listar' | 'abrir'> &
+    Partial<Pick<ApiSistemica['projeto'], 'embutido' | 'restaurarGuiado' | 'exportarPacote' | 'tamanhoPacote'>>;
   /** Tabela mestre (Tarefa 7): o principal real traz os três; a tela se vira sem eles. */
   tabela?: Pick<ApiSistemica['tabela'], 'obter'> & Partial<Pick<ApiSistemica['tabela'], 'linhas'>>;
   livro?: ApiSistemica['livro'];
@@ -30,6 +31,12 @@ export type ApiCasca = Pick<ApiSistemica, 'preferencias' | 'pilha' | 'desfazer' 
   atores?: ApiSistemica['atores'];
   /** Exportar tabela e gráfico (contrato 4, v1.8). */
   exportar?: ApiSistemica['exportar'];
+  /** O diagnóstico (contrato 4, v1.10): Configurações e a tela de início, com e sem projeto aberto. */
+  diagnostico?: ApiSistemica['diagnostico'];
+  /** Importar a planilha e o QDPX (contrato 2.9 e 4, v1.9; tela Importar e exportar). */
+  importar?: ApiSistemica['importar'];
+  /** Trabalhos fora da janela: o progresso (`tarefa.progresso`) e o cancelamento (contrato 4, v1.9). */
+  tarefa?: ApiSistemica['tarefa'];
   /** Descarga ao fechar a janela (só o preload real tem). */
   aoAntesDeFechar?: ApiSistemica['aoAntesDeFechar'];
 };

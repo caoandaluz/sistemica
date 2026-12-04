@@ -1,10 +1,11 @@
-import { mkdirSync, renameSync, rmSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { Writable } from 'node:stream';
 import ExcelJS from 'exceljs';
-import type { Banco } from '../main/db/abrir';
-import { comCopia, lerModelo, type Aba, type Marca } from './modelo';
+import { escaparXlsx, formaNaPlanilha, type Aba } from './modelo';
 
-export type OpcoesXlsx = Marca;
+/** Avisa quantas linhas a mais foram escritas: a cada `LINHAS_POR_AVANCO` e no fim de cada aba (progresso do trabalho). */
+export type Avancar = (linhas: number) => void;
+/** De quantas em quantas linhas o gravador avisa o progresso (e o trabalho olha o pedido de cancelar). */
+export const LINHAS_POR_AVANCO = 500;
 
 const ARIAL: Partial<ExcelJS.Font> = { name: 'Arial', size: 10 };
 const ARIAL_NEGRITO: Partial<ExcelJS.Font> = { name: 'Arial', size: 10, bold: true };
@@ -14,7 +15,7 @@ const FUNDO_CABECALHO: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgCol
 const QUEBRA_TOPO: Partial<ExcelJS.Alignment> = { wrapText: true, vertical: 'top' };
 const QUEBRA_CENTRO: Partial<ExcelJS.Alignment> = { wrapText: true, vertical: 'middle' };
 
-function escreverAba(wb: ExcelJS.stream.xlsx.WorkbookWriter, aba: Aba): void {
+function escreverAba(wb: ExcelJS.stream.xlsx.WorkbookWriter, aba: Aba, avancar?: Avancar): void {
   const ws = wb.addWorksheet(aba.nome, {
     state: aba.oculta ? 'hidden' : 'visible',
     views: aba.congelar > 0 ? [{ state: 'frozen', xSplit: 0, ySplit: aba.congelar }] : [],
@@ -28,7 +29,7 @@ function escreverAba(wb: ExcelJS.stream.xlsx.WorkbookWriter, aba: Aba): void {
       if (v === null || v === '') return;
       const c = linha.getCell(j + 1);
       // Texto é sempre texto: o ExcelJS só trata como fórmula um objeto { formula }, nunca uma cadeia que comece com "=".
-      c.value = typeof v === 'object' ? { formula: v.formula, result: v.valor } : v;
+      c.value = typeof v === 'object' ? { formula: v.formula, result: v.valor } : typeof v === 'string' ? escaparXlsx(formaNaPlanilha(v, 'xlsx')) : v;
       if (aba.estilo === 'leia') {
         c.font = n === 1 && !aba.oculta ? TITULO : ARIAL;
         c.alignment = QUEBRA_TOPO;
@@ -46,27 +47,33 @@ function escreverAba(wb: ExcelJS.stream.xlsx.WorkbookWriter, aba: Aba): void {
       if (aba.percentual && n >= aba.percentual.de && n <= aba.percentual.ate && aba.percentual.colunas.includes(j + 1)) c.numFmt = '0.0%';
     });
     linha.commit();
+    if (n % LINHAS_POR_AVANCO === 0) avancar?.(LINHAS_POR_AVANCO);
   });
   if (aba.filtro) ws.autoFilter = aba.filtro;
   ws.commit();
+  avancar?.(aba.linhas.length % LINHAS_POR_AVANCO);
 }
 
 /**
- * Exporta o banco para xlsx, como a v1.4 mais as colunas do Sistemica. Lê de uma cópia instantânea do banco (nunca da conexão viva),
- * grava em fluxo (ExcelJS WorkbookWriter) num arquivo `.parcial` e só então dá o nome final.
+ * O xlsx das abas (contrato 2.8): como a v1.4, mais as colunas novas e a aba oculta `_sistemica`. Grava em fluxo
+ * (ExcelJS `WorkbookWriter`) e devolve os bytes; quem grava o arquivo é o principal. Texto vai sempre como célula de
+ * texto, intacto (o ExcelJS só trata como fórmula um objeto `{ formula }`); as fórmulas de Contagens são do programa.
  */
-export async function exportarXlsx(banco: Banco, destino: string, opcoes: OpcoesXlsx): Promise<void> {
-  const abas = comCopia(banco, (copia) => lerModelo(copia, opcoes));
-  mkdirSync(dirname(destino), { recursive: true });
-  const parcial = `${destino}.parcial`;
-  rmSync(parcial, { force: true });
-  try {
-    const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ filename: parcial, useStyles: true, useSharedStrings: true });
-    for (const aba of abas) escreverAba(wb, aba);
-    await wb.commit();
-    renameSync(parcial, destino);
-  } catch (e) {
-    rmSync(parcial, { force: true });
-    throw e;
-  }
+export async function gerarXlsx(abas: Aba[], avancar?: Avancar): Promise<Uint8Array> {
+  const partes: Buffer[] = [];
+  const saida = new Writable({
+    write(parte: Buffer, _codificacao, pronto) {
+      partes.push(parte);
+      pronto();
+    },
+  });
+  const terminou = new Promise<void>((pronto, falhou) => {
+    saida.on('finish', pronto);
+    saida.on('error', falhou);
+  });
+  const wb = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: saida, useStyles: true, useSharedStrings: true });
+  for (const aba of abas) escreverAba(wb, aba, avancar);
+  await wb.commit();
+  await terminou;
+  return Buffer.concat(partes);
 }

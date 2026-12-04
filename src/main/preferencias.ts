@@ -34,11 +34,15 @@ export const PreferenciasZ = z
     filtrosSalvos: z.record(z.string(), z.array(z.object({ nome: z.string(), filtro: FiltroTabelaZ }).strict())),
     // v1.6: arquivo sem o campo continua válido e vale null
     pastaCopias: z.string().min(1).nullable().default(null),
+    // v1.9: pasta inicial dos diálogos de salvar das exportações; só exportar.escolherPasta grava; sem o campo, null
+    pastaExportacao: z.string().min(1).nullable().default(null),
+    // v1.9: minutos do backup periódico, só 15, 30 ou 60 (não há "desligado"); sem o campo, 30
+    intervaloBackup: z.union([z.literal(15), z.literal(30), z.literal(60)]).default(30),
   })
   .strict() satisfies z.ZodType<Preferencias>;
 
 function padrao(): Preferencias {
-  return { formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {}, pastaCopias: null };
+  return { formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {}, pastaCopias: null, pastaExportacao: null, intervaloBackup: 30 };
 }
 
 /** Nome livre para guardar o arquivo ilegível: `.invalido`, ou com data e hora se já houver um (nunca substitui). */
@@ -126,6 +130,8 @@ export class ErroPreferencia extends Error {}
 export function mudarPreferencia(arquivo: string, chave: keyof Preferencias, valor: unknown): Preferencias {
   // a pasta de cópias só vem do diálogo do principal (contrato 2.4, v1.6): a interface nunca manda caminho
   if (chave === 'pastaCopias') throw new ErroPreferencia('A pasta de cópias de segurança só pode ser escolhida pelo botão "Escolher…".');
+  // a pasta das exportações também (contrato 2.4, v1.9): só pelo canal exportar.escolherPasta
+  if (chave === 'pastaExportacao') throw new ErroPreferencia('A pasta das exportações só pode ser escolhida pelo botão "Escolher…".');
   const atual = lerPreferencias(arquivo);
   if (!Object.hasOwn(atual, chave)) throw new ErroPreferencia(`Preferência desconhecida: ${String(chave)}.`);
   const r = PreferenciasZ.safeParse({ ...atual, [chave]: valor });
@@ -138,6 +144,16 @@ export function mudarPreferencia(arquivo: string, chave: keyof Preferencias, val
 export function gravarPastaCopias(arquivo: string, pasta: string): Preferencias {
   // valida antes de gravar: caminho inválido sobe sem tocar o arquivo
   const p = PreferenciasZ.parse({ ...lerPreferencias(arquivo), pastaCopias: pasta });
+  gravarPreferencias(arquivo, p);
+  return p;
+}
+
+/**
+ * Grava a pasta das exportações (`exportar.escolherPasta`, contrato 2.4, v1.9): a escolhida no diálogo do principal, ou
+ * `null` para voltar ao padrão (Documentos/Sistemica).
+ */
+export function gravarPastaExportacao(arquivo: string, pasta: string | null): Preferencias {
+  const p = PreferenciasZ.parse({ ...lerPreferencias(arquivo), pastaExportacao: pasta });
   gravarPreferencias(arquivo, p);
   return p;
 }

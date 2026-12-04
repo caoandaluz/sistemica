@@ -341,4 +341,24 @@ describe('Pilha: gravações seguidas de uma anotação num passo só', () => {
     expect(nota(b, 1)).toEqual({ texto: 'outro', ativa: 1 });
     expect(p.estado(b).desfazer).toBe('Anotar');
   });
+
+  test('conflito no segundo lote compensado: o primeiro, já aplicado na transação, volta também; nada gravado', () => {
+    const { banco: b } = novoProjeto();
+    const ctx = contexto();
+    const p = new Pilha();
+    acao(b, p, ctx, 'Anotar', [{ tipo: 'anotacao.criar', alvo: L('C0001'), texto: 'a' }]);
+    const meio = editar(b, p, ctx, 1, 'ab');
+    editar(b, p, ctx, 1, 'abc');
+    // pelas operações, um passo de uma anotação só tem conflito no último lote (o primeiro a ser compensado); para
+    // provar que um conflito mais adiante desfaz o que já foi compensado, o registro do lote do meio passa a dizer que
+    // ele deixou outro texto: a compensação do último (abc → ab) passa e a do meio (zz → a) encontra "ab"
+    b.prepare("UPDATE evento SET depois = json_set(depois, '$.texto', 'zz') WHERE lote = ? AND tipo = 'anotacao.editar'").run(meio);
+    const lotes = conta(b, 'SELECT count(*) n FROM lote');
+    const evs = conta(b, 'SELECT count(*) n FROM evento');
+    expect(p.desfazer(b, ctx)).toEqual({ recusado: true, motivo: 'Não foi possível desfazer "Anotar": L C0001 mudou depois desta ação.' });
+    expect(conta(b, 'SELECT count(*) n FROM lote')).toBe(lotes);
+    expect(conta(b, 'SELECT count(*) n FROM evento')).toBe(evs);
+    expect(nota(b, 1)).toEqual({ texto: 'abc', ativa: 1 });
+    expect(p.estado(b)).toMatchObject({ desfazer: 'Anotar', refazer: null });
+  });
 });

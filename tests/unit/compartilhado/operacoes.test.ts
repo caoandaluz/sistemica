@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EntradaLoteZ, OperacaoZ } from '../../../src/compartilhado/operacoes';
+import { EntradaLoteZ, MAXIMO_ATORES, OperacaoZ } from '../../../src/compartilhado/operacoes';
 import { chaveAlvo } from '../../../src/compartilhado/tipos';
 
 const alvo = { video: 'L', id: 'C0001' } as const;
@@ -60,6 +60,14 @@ describe('OperacaoZ', () => {
     expect(OperacaoZ.safeParse({ tipo: 'anotacao.criar', alvo, texto: demais }).success).toBe(false);
     expect(OperacaoZ.safeParse({ tipo: 'origem.mudar', alvo, valor: demais }).success).toBe(false);
     expect(OperacaoZ.safeParse({ tipo: 'comentario_rapido.mudar', alvo, valor: demais }).success).toBe(false);
+  });
+
+  it('limita a lista de atores de atores.mudar a 200 (o real tem no máximo 29 por comentário; o fictício, 3)', () => {
+    const lista = (n: number) => Array.from({ length: n }, (_, i) => ({ ator: `Ator ${i}`, regra: '' }));
+    expect(MAXIMO_ATORES).toBe(200);
+    expect(OperacaoZ.safeParse({ tipo: 'atores.mudar', alvo, valor: [] }).success).toBe(true);
+    expect(OperacaoZ.safeParse({ tipo: 'atores.mudar', alvo, valor: lista(200) }).success).toBe(true);
+    expect(OperacaoZ.safeParse({ tipo: 'atores.mudar', alvo, valor: lista(201) }).success).toBe(false);
   });
 
   it('recusa campo a mais (strict), inclusive no alvo', () => {

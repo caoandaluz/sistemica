@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeEach, expect, test } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { abrirBanco, backupPara, copiaInstantanea, type Banco } from '../../../src/main/db/abrir';
 import { limparTemporarias, temporaria } from '../../temporarias';
 
@@ -119,6 +120,54 @@ test('cópia instantânea com apóstrofo no destino', () => {
   expect(c.prepare('SELECT a FROM t').get()).toEqual({ a: 'olá 🇧🇷 "x"' });
   c.fechar();
   expect(() => copiaInstantanea(b, destino)).toThrow(); // não sobrescreve
+  b.fechar();
+});
+
+/**
+ * Espia o `VACUUM INTO` da conexão: anota o `PRAGMA synchronous` em vigor no momento da cópia e, com `falhar`, faz o
+ * VACUUM lançar (disco cheio no meio da cópia).
+ */
+function espiarVacuum(falhar = false): { durante: unknown[] } {
+  const visto = { durante: [] as unknown[] };
+  const original = DatabaseSync.prototype.prepare;
+  vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (this: DatabaseSync, sql: string) {
+    if (/^VACUUM INTO/i.test(sql)) {
+      visto.durante.push((original.call(this, 'PRAGMA synchronous').get() as { synchronous: number }).synchronous);
+      if (falhar) throw Object.assign(new Error('database or disk is full'), { code: 'ERR_SQLITE_ERROR', errcode: 13 });
+    }
+    return original.call(this, sql);
+  });
+  return visto;
+}
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+test('cópia instantânea sem flush: synchronous=OFF só durante o VACUUM INTO, e volta a FULL (2) logo depois', () => {
+  const b = novo();
+  const visto = espiarVacuum();
+  copiaInstantanea(b, tmp('copia/sem-flush.sqlite'));
+  expect(visto.durante).toEqual([0]);
+  expect(b.pragma('synchronous')).toBe(2);
+  b.fechar();
+});
+
+test('cópia instantânea: synchronous volta a FULL (2) também quando o VACUUM INTO lança', () => {
+  const b = novo();
+  const visto = espiarVacuum(true);
+  expect(() => copiaInstantanea(b, tmp('copia/falha.sqlite'))).toThrow('database or disk is full');
+  expect(visto.durante).toEqual([0]);
+  expect(b.pragma('synchronous')).toBe(2);
+  b.fechar();
+});
+
+test('backupPara: a cópia sem flush do VACUUM (o .parcial ganha o sync explícito depois) e synchronous de volta a FULL (2)', async () => {
+  const b = novo();
+  const visto = espiarVacuum();
+  const r = await backupPara(b, tmp('backups/sem-flush.sqlite'));
+  expect(r.integro).toBe(true);
+  expect(visto.durante).toEqual([0]);
+  expect(b.pragma('synchronous')).toBe(2);
   b.fechar();
 });
 

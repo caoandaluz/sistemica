@@ -73,12 +73,15 @@ export function BarraEsquema({ livro, ativo, salvos, aoMudarSalvos, comparando, 
 
   const devolverFocoAoMenu = () =>
     requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="menu-esquemas"] button')?.focus());
-  // depois de aplicar, tirar ou apagar, o botão usado fica desligado ou some: o foco que caiu no corpo vai para o seletor
+  // depois de aplicar, tirar ou apagar, o botão usado fica desligado ou some: o foco que caiu no corpo vai para o seletor.
+  // Perdido é também o foco que ainda está no botão desligado ou num elemento que saiu da página: quando o Chromium o
+  // passa ao corpo (depois de um ou de alguns quadros) não é garantido, e ninguém olharia de novo
   const focoSePerdido = () =>
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const a = document.activeElement;
-        if (a === null || a === document.body) document.querySelector<HTMLElement>('[data-testid="menu-esquemas"] button')?.focus();
+        if (a === null || a === document.body || !a.isConnected || a.matches(':disabled'))
+          document.querySelector<HTMLElement>('[data-testid="menu-esquemas"] button')?.focus();
       }),
     );
 
@@ -435,7 +438,9 @@ function DialogoSalvar({
           </div>
           <div className="campo">
             <label htmlFor={idNome}>Nome do esquema</label>
-            <input id={idNome} ref={campo} type="text" value={nome} onChange={(e) => setNome(e.target.value)} aria-describedby={erro ? idErro : undefined} autoComplete="off" />
+            {/* a recusa é anunciada uma vez só, pelo alerta; o campo (onde o foco volta depois de Substituir) não a repete na
+                descrição (revisão da Etapa 3) */}
+            <input id={idNome} ref={campo} type="text" value={nome} onChange={(e) => setNome(e.target.value)} aria-invalid={erro !== null} autoComplete="off" />
             <span className={tamanho > MAXIMO_NOME ? 'contador contador-excedido' : 'contador suave'}>
               {tamanho}/{MAXIMO_NOME}
             </span>

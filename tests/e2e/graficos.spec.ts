@@ -298,16 +298,24 @@ test('Tabelas e gráficos: as nove análises, cada uma com "i", exportação e l
     await indice(page, 'atores-pais').click();
     const paises = page.locator('tr[data-nivel=pais]');
     expect(await paises.count()).toBeGreaterThan(0);
-    const primeiroPais = paises.first().getByRole('button');
+    const primeiroPais = paises.first().getByRole('button', { name: /^Ver os comentários do país / });
     const nomePais = (await primeiroPais.textContent())!;
     await primeiroPais.click();
     await expect(page.getByTestId('lista-comentarios-contagem')).toBeVisible();
     const totalPais = Number((await paises.first().locator('td.tg-num').last().textContent())!.replace(/\./g, ''));
     await expect(page.getByTestId('lista-comentarios-contagem')).toHaveText(comentariosDe(totalPais));
-    const primeiroAtor = page.locator('tr[data-nivel=ator]').first().getByRole('button');
+    const linhaAtor = page.locator('tr[data-nivel=ator]').first();
+    const primeiroAtor = linhaAtor.getByRole('button', { name: /^Ver os comentários do ator / });
     const nomeAtor = (await primeiroAtor.textContent())!;
     await primeiroAtor.click();
     await expect(page.getByRole('heading', { name: `Ator: ${nomeAtor}` })).toBeVisible();
+    // cada número (menos o zero) abre os comentários daquele vídeo (revisão da Etapa 3)
+    const numeroAtor = linhaAtor.locator('td.tg-num button').first();
+    const valorAtor = Number((await numeroAtor.textContent())!.replace(/\./g, ''));
+    const colunaAtor = (await numeroAtor.getAttribute('aria-label'))!.split(', ').at(-1)!.split(':')[0]!;
+    await numeroAtor.click();
+    await expect(page.getByRole('heading', { name: colunaAtor === 'Os dois' ? `Ator: ${nomeAtor}` : `Ator: ${nomeAtor} — ${colunaAtor}`, exact: true })).toBeVisible();
+    await expect(page.getByTestId('lista-comentarios-contagem')).toHaveText(comentariosDe(valorAtor));
     const xa = await lerXlsx(await exportar(page, pasta, 'Atores por país', 'xlsx'));
     expect(xa.linhas[1]).toEqual(['País', 'Ator', 'Tipo', 'Laje', 'Eduardo', 'Os dois', 'Temas mais ligados']);
     expect(xa.linhas[2]![0]).toBe(nomePais);

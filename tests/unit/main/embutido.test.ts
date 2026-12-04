@@ -32,7 +32,7 @@ afterAll(() => {
   limparAjuda();
 });
 
-const PREFS = { formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {}, pastaCopias: null } as const;
+const PREFS = { formato: 1, nome: '', modoAdministrador: false, tamanhoFonte: 'normal', tema: 'claro', ultimoProjeto: null, abertoEm: {}, filtrosSalvos: {}, pastaCopias: null, pastaExportacao: null, intervaloBackup: 30 } as const;
 
 /** Uma instalação nova: `<base>/resources/projeto/<nome>` (cópia do pacote fictício), raiz e registro vazios. */
 function cenario(zip: string | null = zipFicticio, nome = NOME_EMBUTIDO): OpcoesEmbutido & { pasta: string } {

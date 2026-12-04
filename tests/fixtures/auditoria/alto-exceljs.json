@@ -1,0 +1,26 @@
+{
+  "auditReportVersion": 2,
+  "vulnerabilities": {
+    "exceljs": {
+      "name": "exceljs",
+      "severity": "high",
+      "isDirect": true,
+      "via": ["uuid"],
+      "effects": [],
+      "range": "*",
+      "nodes": ["node_modules/exceljs"],
+      "fixAvailable": false
+    },
+    "uuid": {
+      "name": "uuid",
+      "severity": "high",
+      "isDirect": false,
+      "via": [{ "source": 1, "name": "uuid", "dependency": "uuid", "title": "alerta fictício", "url": "https://example.invalid/1", "severity": "high", "range": "<99.0.0" }],
+      "effects": ["exceljs"],
+      "range": "<99.0.0",
+      "nodes": ["node_modules/uuid"],
+      "fixAvailable": false
+    }
+  },
+  "metadata": { "vulnerabilities": { "info": 0, "low": 0, "moderate": 0, "high": 2, "critical": 0, "total": 2 } }
+}
